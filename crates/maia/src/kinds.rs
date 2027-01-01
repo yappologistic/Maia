@@ -15,7 +15,7 @@ const APPLICATION: &str = "app";
 
 /// The kinds that a list of Finder has several words for, the longest first. It takes the first ones
 /// that have room, and where none have the last. They are the same in macOS 15 and 26.
-const IN_LISTS: [&[&str]; 21] = [
+const IN_LISTS: [&[&str]; 26] = [
     &["Plain Text Document", "Plain Text", "Text"],
     &["PDF Document", "PDF"],
     &["Rich Text Document", "RTF Document", "RTF"],
@@ -34,7 +34,25 @@ const IN_LISTS: [&[&str]; 21] = [
         "Office spreadsheet",
         "Spreadsheet",
     ],
+    &[
+        "Office Open XML word processing document",
+        "Office word processing document",
+    ],
+    &[
+        "Microsoft Word Open XML word processing document",
+        "Microsoft word processing document",
+        "Word document",
+        "Word",
+    ],
+    &[
+        "Rich Text Document with Attachments",
+        "RTF Document with Attachments",
+        "RTF with Attachments",
+        "RTFD",
+    ],
+    &["Keynote Document", "Keynote"],
     &["Numbers Spreadsheet", "Numbers"],
+    &["Numbers Document", "Numbers"],
     &["Pages Document", "Pages"],
     &["Pages Publication", "Pages"],
     &["Objective-C Source", "Objective-C", "ObjC"],
@@ -45,7 +63,7 @@ const IN_LISTS: [&[&str]; 21] = [
 /// About the width of a letter in a list.
 pub const LETTER: f32 = 7.0;
 /// The room for a kind in a list that nobody changed.
-const USUAL: f32 = 102.5;
+const USUAL: f32 = 101.5;
 
 /// What a list of Finder says in `room` points where the system says `words`.
 pub fn in_list(words: String, room: f32) -> String {
@@ -131,6 +149,7 @@ mod tests {
             ("MPEG-4 movie", "MPEG-4 movie"),
             ("Electronic Publication (EPUB)", "EPUB"),
             ("Office Open XML spreadsheet", "Spreadsheet"),
+            ("Keynote Document", "Keynote"),
             ("HTML document", "HTML document"),
             ("Application", "Application"),
             ("Markdown Document", "Markdown Document"),

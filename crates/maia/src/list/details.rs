@@ -320,7 +320,7 @@ fn between_chosen(look: &Look, tab: &Tab, item: &Item<'_>, row: usize, active: b
 
 /// What a kind has of the room after it in the style of macOS. So "JSON Document" is whole, as in
 /// Finder.
-const MORE_FOR_KINDS: f32 = 3.0;
+const MORE_FOR_KINDS: f32 = 2.0;
 
 /// The row of the item `id`, whose stripe is so far from the `side`s in the style of macOS.
 fn item_row(
