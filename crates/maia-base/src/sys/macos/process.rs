@@ -5,7 +5,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::process::{Child, Command};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use rustix::event::kqueue::{Event, EventFilter, EventFlags, ProcessEvents, kevent, kqueue};
@@ -16,7 +16,28 @@ pub(crate) use super::super::unix::process::{Given, Group, on_its_own};
 
 /// Prepares a program that is ended with us. The system has no way to do that when we crash.
 pub(crate) fn ends_with_us(command: &mut Command, _gently: bool) {
-    own_session(command);
+    static HAS_TERMINAL: OnceLock<bool> = OnceLock::new();
+    lead_a_group(command, *HAS_TERMINAL.get_or_init(has_terminal));
+}
+
+/// Whether we were started from a terminal, which the programs we start could then ask something in.
+fn has_terminal() -> bool {
+    File::open("/dev/tty").is_ok()
+}
+
+/// Has the child lead a group of its own, and not read from a terminal that we have.
+///
+/// A session does both, but only between `fork` and `exec` can one be made, and `fork` is not safe
+/// while another thread is in a framework of the system for the first time: the system itself then
+/// ends the child, and says that Maia crashed. A group of its own is made by the system as it starts
+/// the program, without `fork`. Without a terminal that is all there is to do: a program that no
+/// terminal was given finds none.
+fn lead_a_group(command: &mut Command, has_terminal: bool) {
+    if has_terminal {
+        own_session(command);
+    } else {
+        on_its_own(command);
+    }
 }
 
 /// Held while a pipe or a terminal is made and while a program starts. The system can only make one
@@ -175,4 +196,81 @@ pub(crate) fn nameless() -> io::Result<File> {
         .open(&path)?;
     fs::remove_file(path)?;
     Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    use std::time::Instant;
+
+    use rustix::process::{getpgid, getsid};
+
+    use super::*;
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "what every other program is started by is tried here"
+    )]
+    fn program(at: &str, arguments: &[&str]) -> Command {
+        let mut command = Command::new(at);
+        command.args(arguments).stdin(Stdio::null());
+        command
+    }
+
+    /// A shell that started another program, and the number of that.
+    fn start(has_terminal: bool) -> (Child, Pid) {
+        let mut command = program("/bin/sh", &["-c", "sleep 60 & echo $!; wait"]);
+        command.stdout(Stdio::piped());
+        lead_a_group(&mut command, has_terminal);
+        let mut child = spawn(&mut command).unwrap();
+        let mut line = String::new();
+        let out = child.stdout.take().unwrap();
+        BufReader::new(out).read_line(&mut line).unwrap();
+        let second = Pid::from_raw(line.trim().parse().unwrap()).unwrap();
+        (child, second)
+    }
+
+    /// How a program is, in the letters of `ps`. Empty when it is gone.
+    fn state(pid: Pid) -> String {
+        let pid = pid.as_raw_nonzero().to_string();
+        let mut ps = program("/bin/ps", &["-o", "state=", "-p", &pid]);
+        let said = ps.output().unwrap().stdout;
+        String::from_utf8(said).unwrap().trim().to_owned()
+    }
+
+    fn comes_to(what: &str, is: impl Fn() -> bool) {
+        let begun = Instant::now();
+        while !is() {
+            assert!(begun.elapsed() < Duration::from_secs(10), "{what}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn a_program_is_stopped_and_ended_with_what_it_started() {
+        for has_terminal in [false, true] {
+            let (mut child, second) = start(has_terminal);
+            let first = Pid::from_raw(i32::try_from(child.id()).unwrap()).unwrap();
+            assert_eq!(getpgid(Some(first)).unwrap(), first);
+            assert_eq!(getpgid(Some(second)).unwrap(), first);
+            let is_ours = getsid(Some(first)).unwrap() == getsid(None).unwrap();
+            assert_ne!(is_ours, has_terminal, "a session costs a fork");
+            let group = Group::of(&child);
+            group.pause();
+            comes_to("both stand still", || {
+                [first, second].iter().all(|it| state(*it).contains('T'))
+            });
+            group.resume();
+            comes_to("both go on", || {
+                [first, second].iter().all(|it| !state(*it).contains('T'))
+            });
+            group.kill();
+            child.wait().unwrap();
+            comes_to("the second is gone too", || {
+                let state = state(second);
+                state.is_empty() || state.contains('Z')
+            });
+        }
+    }
 }
