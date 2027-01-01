@@ -277,6 +277,10 @@ pub struct Settings {
     pub mac_alt_rows: bool,
     /// Boxes to select items by, in that manner.
     pub mac_selection_boxes: bool,
+    /// Folders before files, in that manner. Finder has them among the files.
+    pub mac_folders_first: bool,
+    /// Whether folders are added up, in that manner. Finder does not say how large they are.
+    pub mac_folder_sizes: bool,
     /// Files, folders and drives with the icons of macOS, in that manner.
     pub mac_icons: bool,
     /// The fonts of macOS, in that manner.
@@ -409,6 +413,8 @@ impl Default for Settings {
             mac_follow_system_theme: true,
             mac_alt_rows: true,
             mac_selection_boxes: false,
+            mac_folders_first: false,
+            mac_folder_sizes: false,
             mac_icons: true,
             mac_fonts: true,
             mac_signs: true,

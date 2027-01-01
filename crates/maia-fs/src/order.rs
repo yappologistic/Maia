@@ -11,7 +11,7 @@ use maia_base::{names, work};
 
 use crate::facts::{ByType, Facts};
 use crate::listing::{Item, Listing};
-use crate::look::SortKey;
+use crate::look::{Folders, SortKey};
 use crate::marks::Marks;
 
 /// How to order.
@@ -20,7 +20,7 @@ pub(crate) struct Order<'a> {
     pub(crate) facts: &'a dyn Facts,
     pub(crate) key: SortKey,
     pub(crate) desc: bool,
-    pub(crate) folders_first: bool,
+    pub(crate) folders: Folders,
     /// Items that stay before all others.
     pub(crate) pinned: &'a Marks,
     /// Items that come next.
@@ -104,7 +104,11 @@ impl Order<'_> {
             let later = [
                 !self.pinned.has(id),
                 !self.recent.has(id),
-                item.is_folder() != self.folders_first,
+                match self.folders {
+                    Folders::First => !item.is_folder(),
+                    Folders::Last => item.is_folder(),
+                    Folders::Among => false,
+                },
                 missing,
             ];
             let first = later.iter().fold(tier.unsigned_abs(), |sum, &later| {

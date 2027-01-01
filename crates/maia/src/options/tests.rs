@@ -47,11 +47,13 @@ const OF_THE_STYLE: [&str; 7] = [
 ];
 
 /// The options that have a setting of their own while the window is in the style of macOS.
-const OF_MACOS: [(&str, &str); 4] = [
+const OF_MACOS: [(&str, &str); 6] = [
     ("Colour theme", "mac_theme"),
     ("Follow the desktop", "mac_follow_system_theme"),
     ("Striped rows", "mac_alt_rows"),
     ("Selection boxes", "mac_selection_boxes"),
+    ("Folders first", "mac_folders_first"),
+    ("Add up folders", "mac_folder_sizes"),
 ];
 
 #[test]

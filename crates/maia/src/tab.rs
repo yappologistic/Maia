@@ -28,7 +28,7 @@ use maia_fs::facts::Facts;
 use maia_fs::gather::{Branches, Gather, Piece};
 use maia_fs::kind::Kind;
 use maia_fs::listing::{Batch, Item, Listing};
-use maia_fs::look::{SaveScope, ViewSettings};
+use maia_fs::look::{Folders, SaveScope, ViewSettings};
 use maia_fs::query::Filter;
 use maia_fs::smart::{Skip, SmartFolder};
 use maia_fs::tags::Tags;
@@ -76,8 +76,8 @@ pub struct Rules {
     pub show_hidden: bool,
     /// What programs leave behind.
     pub show_system: bool,
-    /// Folders before files.
-    pub folders_first: bool,
+    /// Folders before files, after them or among them.
+    pub folders: Folders,
     /// Whether a search below a folder goes on into other drives.
     pub other_disks: bool,
     /// Kept before everything else.

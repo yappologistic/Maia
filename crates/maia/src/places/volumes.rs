@@ -20,6 +20,9 @@ use rune::Icon;
 
 use crate::place;
 
+/// What the disk is called that the system runs from.
+const SYSTEM: &str = "System";
+
 /// What a volume is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum On {
@@ -51,6 +54,20 @@ pub struct Volume {
 }
 
 impl Volume {
+    /// Calls the disk of the system by the name that it has itself, as Finder does, or by what it is.
+    /// True when that is another name than before.
+    pub fn name_system(&mut self, by_its_own: bool) -> bool {
+        if self.on != On::System {
+            return false;
+        }
+        let own = self.drive.as_ref().map(|drive| drive.label.trim());
+        let own = own.filter(|own| by_its_own && !own.is_empty());
+        let name = own.unwrap_or(SYSTEM);
+        let is_new = self.name != name;
+        name.clone_into(&mut self.name);
+        is_new
+    }
+
     /// Whether it has a folder now.
     pub fn is_mounted(&self) -> bool {
         place::unmounted(&self.path).is_none()
@@ -224,7 +241,7 @@ fn volume(mount: Mount, snapshot: &Snapshot, rooms: &Rooms) -> Volume {
     let is_root = mount.path == Path::new("/");
     let label = drive.as_ref().map(|drive| drive.label.trim().to_owned());
     let name = match label {
-        _ if is_root => "System".into(),
+        _ if is_root => SYSTEM.into(),
         Some(label) if !label.is_empty() => label,
         _ => place::name(&mount.path),
     };

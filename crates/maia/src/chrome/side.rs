@@ -81,6 +81,7 @@ pub fn side(app: &App, rect: Rect) -> El {
         .size(rect.w, high)
         .px(if is_mac { rows::BESIDE } else { 8.0 })
         .scroll(ScrollSpec::default())
+        .opacity(super::mac::faded(&app.look))
         .child(list);
     let grip = rune::el()
         .key("side-grip")

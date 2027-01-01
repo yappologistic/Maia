@@ -6,7 +6,7 @@ use maia_fs::look::GroupBy;
 use maia_ui::{Look, icons, line};
 use rune::{El, Icon, TextStyle, Tx};
 
-use super::{ABOVE, GLASS, TOOL, Tool, bar_inks, on_glass, toggle};
+use super::{ABOVE, GLASS, TOOL, Tool, bar_inks, on_glass, said_ink, toggle};
 use crate::app::App;
 use crate::chrome::commands::press;
 use crate::chrome::tools::{self, is_filtered, split_command};
@@ -243,9 +243,8 @@ fn parting(look: &Look) -> El {
 fn title(app: &App, panel: &Panel) -> El {
     let (tab, id) = (panel.tab(), panel.id);
     let path = tab.path.clone();
-    let name = line(app.title_of(tab), TITLE, bar_inks(&app.look)[0])
-        .truncate()
-        .min_w(0.0);
+    let ink = said_ink(&app.look, bar_inks(&app.look)[0]);
+    let name = line(app.title_of(tab), TITLE, ink).truncate().min_w(0.0);
     let row = rune::row()
         .key(format!("title/{id}"))
         .grow(1.0)

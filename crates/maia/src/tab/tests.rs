@@ -21,7 +21,7 @@ impl Bench {
         let rules = Rules {
             show_hidden: false,
             show_system: false,
-            folders_first: true,
+            folders: Folders::First,
             other_disks: true,
             pinned: Arc::default(),
             recent: Arc::default(),
