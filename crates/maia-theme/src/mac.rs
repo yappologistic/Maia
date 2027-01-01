@@ -32,11 +32,21 @@ const GREEN: Tone = Tone([0x34c759, 0x30d158, 0x008932, 0x4ad968]);
 
 /// The darkest and the lightest that large glass of macOS is, over black and over white.
 const GLASS_ENDS: [[u32; 2]; 2] = [[0xaeaeae, 0xfafaf9], [0x0f0f0f, 0x5d5d5d]];
+/// The same where less transparency is wanted. macOS has one grey there, f2f2f2 or 141414, with a
+/// little of the colours behind it: green and blue make it as bright or as dark as this.
+const FLAT_ENDS: [[u32; 2]; 2] = [[0xeeeeee, 0xf8f8f8], [0x0b0b0b, 0x212121]];
+/// And where more contrast is wanted, with what strong colours behind it do.
+const STRONG_ENDS: [[u32; 2]; 2] = [[0xdddddd, 0xfafafa], [0x0a0a0a, 0x565656]];
 
-/// Between which two colours glass is in a `dark` window or a light one, whatever is behind it.
-pub fn ends_of_glass(dark: bool) -> [Color; 2] {
-    let [light, night] = GLASS_ENDS;
-    (if dark { night } else { light }).map(Color::srgb)
+/// Between which two colours glass is in a window with these colours, whatever is behind it. It is
+/// `clear` unless less transparency is wanted.
+pub fn ends_of_glass(colors: &Colors, clear: bool) -> [Color; 2] {
+    let [light, night] = match (clear, colors.strong) {
+        (false, _) => FLAT_ENDS,
+        (true, true) => STRONG_ENDS,
+        (true, false) => GLASS_ENDS,
+    };
+    (if colors.dark { night } else { light }).map(Color::srgb)
 }
 
 /// Large glass over the window itself, light or `dark`: what it mostly is.
