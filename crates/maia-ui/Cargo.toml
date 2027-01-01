@@ -29,7 +29,9 @@ rune = { workspace = true, features = ["metal-backend", "aat", "desktop-shell"] 
 
 [features]
 # What tests and pictures of the window need: drawing without a display.
-tooling = ["rune/tooling"]
+tooling = ["rune/tooling", "glass"]
+# Glass on systems that do not have it, so that tests and pictures show it everywhere.
+glass = ["maia-glass/everywhere"]
 
 # Every part on one page, for pictures.
 [[example]]
