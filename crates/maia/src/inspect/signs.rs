@@ -317,6 +317,27 @@ impl App {
         hue.map(|hue| rune::icon(icon, size).color(look.colors.either(hue)))
     }
 
+    /// The folder or drive at `path` as Finder draws it, in the style of macOS. Until its own icon is
+    /// there it has that of any folder, or Maia's. `None` for what is neither.
+    pub fn path_sign(&self, path: &Path, size: f32) -> Option<El> {
+        if !self.look.is_mac() || place::is_drawn(path) || place::unmounted(path).is_some() {
+            return None;
+        }
+        let drive = self.volume_at(path);
+        let usual = match drive {
+            _ if self.bin_at(path).is_some() => SystemIcon::Bin,
+            Some(drive) => SystemIcon::Drive(drive.system_icon()?),
+            None => SystemIcon::Folder,
+        };
+        let own = SystemIcon::Own(path.to_owned(), None);
+        let icon = self.system_sign(&own, size);
+        let icon = icon.or_else(|| self.system_sign(&usual, size));
+        Some(icon.unwrap_or_else(|| match drive {
+            Some(drive) => maia_ui::drive_sign(&self.look, size, drive.icon()).a11y_hidden(),
+            None => self.folder_at(path, size),
+        }))
+    }
+
     /// What stands for the Timeline beside places with icons of the system, which has none for it.
     pub fn timeline_sign(&self, size: f32) -> Option<El> {
         let is_beside = self.look.is_windows() && self.has_system_signs();

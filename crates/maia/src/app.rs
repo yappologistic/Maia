@@ -677,6 +677,7 @@ impl App {
         changed |= self.poll_dialog(tx);
         changed |= self.poll_early(tx);
         changed |= self.poll_held(tx);
+        self.poll_answer(tx);
         changed |= self.poll_daily(tx);
         changed |= self.notices.poll(self.is_covered(), self.is_asking(), tx);
         changed |= self.poll_hints(tx);

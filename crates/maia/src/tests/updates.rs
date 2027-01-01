@@ -7,6 +7,7 @@ use maia_desktop::update::State;
 use rune::Tx;
 
 use super::Stage;
+use crate::app::App;
 use crate::start::VERSION;
 
 /// What GitHub says of a release of `version` that has a build for every system.
@@ -231,4 +232,25 @@ fn the_page_says_by_itself_how_far_an_update_is() {
     }
     assert!(polls(&mut stage), "what it says now is another thing");
     assert!(!polls(&mut stage), "and then it is known");
+}
+
+/// The program that put an update in place takes the version before away as soon as it is answered.
+/// Where no window can be opened that one has to come back.
+#[test]
+fn an_update_is_answered_once_the_window_was_drawn_and_not_before() {
+    let mut is_to_answer = false;
+    let mut stage = Stage::with((900.0, 600.0), &["a.txt"], |around, home| {
+        let mut app = App::open(around, &[home]);
+        app.greet();
+        is_to_answer = app.setup.is_to_answer;
+        app
+    });
+    assert!(is_to_answer, "before there is a window");
+    stage.soon("it is answered", |stage| !stage.app().setup.is_to_answer);
+    // And as it is closed, if it was never drawn.
+    let app = stage.app();
+    app.greet();
+    assert!(app.setup.is_to_answer);
+    app.finish();
+    assert!(!app.setup.is_to_answer);
 }

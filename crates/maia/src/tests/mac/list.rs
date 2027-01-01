@@ -225,3 +225,55 @@ fn a_list_nobody_changed_has_the_columns_of_finder_and_a_choice_stays() {
         ViewSettings::default().columns
     );
 }
+
+#[test]
+fn a_narrow_list_goes_on_sideways_with_the_columns_of_finder_and_stripes_to_its_edge() {
+    let mut stage = styled((560.0, 420.0), &FILES);
+    stage.run(Command::ViewTree);
+    assert_eq!(titles(&stage), ["Name", "Modified", "Size", "Type"]);
+    let list = stage.rect(&crate::list::key(stage.window.state.tab()));
+    let stripes = |stage: &Stage| {
+        let ink = stage.window.state.look.colors.stripe;
+        let elements = stage.window.elements();
+        let all = elements.iter().filter(|el| el.fill == ink);
+        all.map(|el| el.rect[0]).collect::<Vec<_>>()
+    };
+    let at = stripes(&stage);
+    assert!(at.len() > 3);
+    assert!(at.iter().all(|x| (x - list[0]).abs() < 0.6), "{at:?}");
+    let mut stage = styled((1100.0, 560.0), &FILES);
+    stage.run(Command::ViewTree);
+    let list = stage.rect(&crate::list::key(stage.window.state.tab()));
+    let at = stripes(&stage);
+    assert!(at.len() > 3);
+    assert!(
+        at.iter().all(|x| (x - list[0] - 10.0).abs() < 0.6),
+        "{at:?}"
+    );
+}
+
+#[test]
+fn of_columns_the_folder_is_told_of_that_new_folders_land_in() {
+    let mut stage = styled((1100.0, 560.0), &["work/plans/a.txt", "work/b.txt"]);
+    stage.go("work");
+    stage.run(Command::ViewColumns);
+    let heading = |stage: &mut Stage| {
+        stage.rest();
+        let id = stage.app().panels.active();
+        let within = format!("title%2F{id}");
+        let elements = stage.window.elements();
+        let mut words = elements.iter().filter(|el| el.path.contains(&within));
+        words.find_map(|el| el.text.clone()).expect("a heading")
+    };
+    stage.select(&["plans"]);
+    assert_eq!(heading(&mut stage), "work");
+    assert!(stage.shows("1 of 2 selected"));
+    // Paste goes where a new folder does.
+    stage.run(Command::NewFolder);
+    stage.write("box");
+    stage.press("enter");
+    stage.rest();
+    assert!(stage.path("work/box").is_dir());
+    assert!(!stage.is("work/plans/box"));
+    assert_eq!(heading(&mut stage), "work");
+}

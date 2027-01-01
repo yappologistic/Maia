@@ -10,7 +10,7 @@ use crate::chrome;
 use crate::git::demo;
 use crate::list::Mode;
 use crate::places::volumes::{On, Volume};
-use crate::scenes::manner::put_on;
+use crate::scenes::manner::{put_on, put_on_mac};
 
 /// The keys of the elements on screen that have `part` in them.
 fn keys(stage: &Stage, part: &str) -> Vec<String> {
@@ -229,7 +229,12 @@ fn at_the_foot_of(mut stage: Stage, is_windows: bool, has_jobs: bool) -> Stage {
 
 /// Gives the window this width, on a drive that says how much is free.
 fn as_wide(stage: &mut Stage, wide: u16) {
-    stage.window.set_viewport((f32::from(wide), 700.0), 1.0);
+    as_wide_at(stage, wide, 1.0);
+}
+
+/// The same on a screen of this `scale`.
+fn as_wide_at(stage: &mut Stage, wide: u16, scale: f32) {
+    stage.window.set_viewport((f32::from(wide), 700.0), scale);
     stage.rest();
     let drive = Volume {
         name: "Disk".into(),
@@ -505,4 +510,74 @@ fn the_foot_of_the_style_has_words_and_no_ring_of_colours() {
     let told = elements.iter().find(|el| el.key.as_ref() == Some(&words));
     let help = told.and_then(|el| el.help.clone());
     assert!(help.is_some_and(|help| help.contains('%')));
+}
+
+/// What lies on something else at the foot in the style of macOS, or beyond its edge, or has lost
+/// all its words.
+fn amiss_at_the_mac_foot(stage: &Stage) -> Option<String> {
+    let id = stage.window.state.panels.active();
+    let foot = stage.rect(&format!("foot/{id}"));
+    let parts = [
+        format!("branch/{id}"),
+        format!("changes/{id}"),
+        format!("said/{id}"),
+        "kinds".to_owned(),
+        "transfers".to_owned(),
+        format!("icon-size-{id}"),
+    ];
+    let there: Vec<(String, [f32; 4])> = parts
+        .into_iter()
+        .filter_map(|key| stage.finds(&key).map(|rect| (key, rect)))
+        .filter(|(_, [_, y, ..])| *y >= foot[1])
+        .collect();
+    let mut end = foot[0];
+    for (key, [x, _, wide, _]) in &there {
+        if *x < end - 0.6 || x + wide > foot[0] + foot[2] + 0.6 {
+            return Some(format!("{key}: {there:?} in {foot:?}"));
+        }
+        if key.starts_with("said") && *wide < 30.0 {
+            return Some(format!("no words are left: {there:?}"));
+        }
+        end = x + wide;
+    }
+    // Nor does what is in a button go beyond it.
+    let elements = stage.window.elements();
+    let texts = elements.iter().filter(|el| el.text.is_some());
+    let mut inside = texts.filter_map(|el| {
+        let (_, button) = there.iter().find(|(key, _)| {
+            let within = format!("{}/", key.replace('/', "%2F"));
+            el.path.contains(&within)
+        })?;
+        let [x, _, wide, _] = el.rect;
+        let is_in = x >= button[0] - 0.6 && x + wide <= button[0] + button[2] + 0.6;
+        (!is_in).then(|| format!("{:?} at {:?} in {button:?}", el.text, el.rect))
+    });
+    inside.next()
+}
+
+#[test]
+fn nothing_lies_on_something_else_at_the_foot_of_the_style_of_macos() {
+    for (has_git, has_jobs) in [(true, false), (false, true), (true, true)] {
+        let mut stage = at_the_foot(false, has_jobs);
+        put_on_mac(stage.app(), Scheme::Light, false);
+        if !has_git {
+            std::fs::create_dir(stage.path("plain")).unwrap();
+            std::fs::write(stage.path("plain/a.txt"), "words").unwrap();
+            stage.go(&stage.path("plain").to_string_lossy());
+        }
+        for (view, scale) in [(Command::ViewLarge, 1.0), (Command::ViewDetails, 2.0)] {
+            stage.run(view);
+            for wide in (420..=1300).step_by(20) {
+                as_wide_at(&mut stage, wide, scale);
+                let foot = stage.rect(&format!("foot/{}", stage.window.state.panels.active()));
+                let amiss = amiss_at_the_mac_foot(&stage);
+                let case = format!("git {has_git}, jobs {has_jobs}, {view:?}, {wide}, {scale}");
+                assert_eq!(amiss, None, "{case}, {foot:?}");
+            }
+            // All of it is there where it has room, and the words in the middle.
+            assert_eq!(!keys(&stage, "branch/").is_empty(), has_git);
+            assert_eq!(!keys(&stage, "transfers").is_empty(), has_jobs);
+            assert_eq!(keys(&stage, "kinds").len(), 1);
+        }
+    }
 }

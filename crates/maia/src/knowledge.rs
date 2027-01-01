@@ -21,7 +21,7 @@ use maia_media::colours::ColourOrder;
 use maia_media::facts::{Fact, Facts as Insides};
 
 use crate::app::App;
-use crate::kinds::Kinds;
+use crate::kinds::{Kinds, in_usual_list};
 use crate::manner;
 
 /// Everything a list may ask.
@@ -77,7 +77,7 @@ impl Knowledge {
         let types = self.catalogue.types();
         let is_mac = lock(&self.settings).mac_style;
         if let Some(words) = is_mac.then(|| self.kinds.of(&types, name, shape)).flatten() {
-            return words;
+            return if full { words } else { in_usual_list(words) };
         }
         let words = if full {
             types.label(name, shape)
@@ -85,6 +85,16 @@ impl Knowledge {
             types.short(name, shape)
         };
         words.into_owned()
+    }
+
+    /// Whether the system has words for the kind of `item`, which a list shows in its own way.
+    pub fn has_system_kind(&self, item: &Item<'_>) -> bool {
+        let is_mac = lock(&self.settings).mac_style;
+        let name = item.text();
+        is_mac
+            && (self.kinds)
+                .of(&self.catalogue.types(), &name, shape(item))
+                .is_some()
     }
 
     /// Whether the person wants the folder at `path` added up. That reads every folder below it.
@@ -155,6 +165,7 @@ impl App {
         known.folder_sizes = manner::adds_up(&known);
         known.mac_style = is_mac;
         *lock(&self.engines.knowledge.settings) = Arc::new(known);
+        self.sidebar.wear_mac(is_mac);
         if self.sidebar.name_system(is_mac) {
             self.drives_changed();
         }

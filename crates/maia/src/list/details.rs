@@ -145,9 +145,13 @@ pub(super) fn details(app: &App, panel: &Panel, room: [f32; 2], nothing: Option<
         cells::NAMES
     };
     let ends = Ends::of(look, tab).all();
-    let columns = cells::fit(columns, room[0] - ends, names, |column| {
-        cells::is_ordered_by(tab, column) || (column == Column::Size && !tab.shows_drives())
-    });
+    let columns = if look.is_mac() && !tab.shows_drives() {
+        cells::fit_as_finder(columns, room[0] - ends)
+    } else {
+        cells::fit(columns, room[0] - ends, names, |column| {
+            cells::is_ordered_by(tab, column) || (column == Column::Size && !tab.shows_drives())
+        })
+    };
     let wide = columns.iter().map(|(_, width)| width).sum::<f32>() + ends;
     // Halves of points add up to a little more than there is.
     let is_wider = wide > room[0] + 0.5;
@@ -169,10 +173,11 @@ pub(super) fn details(app: &App, panel: &Panel, room: [f32; 2], nothing: Option<
         8.0
     };
     let laid = Arc::new(lay(&tab.view, look));
-    let rows = tells_what_is_seen(rows(app, panel, columns, wide, &laid), id, tab.id, &laid);
+    let size = [wide, if is_wider { 0.0 } else { MAC_EDGE }];
+    let rows = tells_what_is_seen(rows(app, panel, columns, size, &laid), id, tab.id, &laid);
     let left = below[1] - above(look) - laid.flow.height() as f32;
     let empty = (look.is_mac() && left > beyond && manner::has_stripes(&app.settings))
-        .then(|| empty_rows(look, &tab.view, laid.flow.lines(), [wide, left]));
+        .then(|| empty_rows(look, &tab.view, laid.flow.lines(), ([wide, left], size[1])));
     let list = rune::col()
         .size(below[0], below[1])
         .scroll(ScrollSpec::default())
@@ -192,12 +197,13 @@ pub(super) fn details(app: &App, panel: &Panel, room: [f32; 2], nothing: Option<
     page(keeps_place(look, list, panel, ways))
 }
 
-/// Every row of the list, `wide` points wide; only those that are seen are made.
+/// Every row of the list, `wide` points wide; only those that are seen are made. In the style of
+/// macOS their stripes begin and end so far from the `side`s.
 fn rows(
     app: &App,
     panel: &Panel,
     columns: Arc<[(Column, f32)]>,
-    wide: f32,
+    [wide, side]: [f32; 2],
     laid: &Arc<Laid>,
 ) -> El {
     let (tab, id, high) = (panel.tab(), panel.id, app.look.row());
@@ -223,7 +229,9 @@ fn rows(
                     return rune::el().h(high);
                 };
                 match panel.tab().view.row(row) {
-                    Some(Row::Item(item)) => app.seek(item_row(app, panel, item, row, &columns)),
+                    Some(Row::Item(item)) => {
+                        app.seek(item_row(app, panel, item, (row, side), &columns))
+                    }
                     Some(Row::Group(at)) => {
                         let high = of_head(at);
                         app.seek(rune::row().h(high).px(edge).child(heading(
@@ -255,20 +263,26 @@ fn is_striped(look: &Look, view: &View, row: usize) -> bool {
     row % 2 == usize::from(!is_moved)
 }
 
-/// The stripes go on in the `room` below the last of so many `lines`, as in Finder.
-fn empty_rows(look: &Look, view: &View, lines: usize, room: [f32; 2]) -> El {
+/// The ground of every other row of the style of macOS. Where a list goes on beyond its `side`s it
+/// has no corners, as in Finder.
+fn stripe(look: &Look, el: El, side: f32) -> El {
+    let corner = if side > 0.0 { MAC_CORNER } else { 0.0 };
+    el.radius(look.corner(corner))
+        .continuous_corners()
+        .fill(look.colors.stripe)
+}
+
+/// The stripes go on in the `room` below the last of so many `lines`, as in Finder, and begin so far
+/// from its `side`s.
+fn empty_rows(look: &Look, view: &View, lines: usize, (room, side): ([f32; 2], f32)) -> El {
     let high = look.row();
     let count = (room[1] / high).ceil().max(0.0) as usize;
     let stripes = (0..count)
         .filter(|at| is_striped(look, view, lines + at))
         .map(|at| {
             let top = at as f32 * high;
-            rune::el()
-                .pin(Some(MAC_EDGE), Some(top), Some(MAC_EDGE), None)
-                .h(high)
-                .radius(look.corner(MAC_CORNER))
-                .continuous_corners()
-                .fill(look.colors.stripe)
+            let el = rune::el().pin(Some(side), Some(top), Some(side), None);
+            stripe(look, el.h(high), side)
         });
     rune::el()
         .key("empty")
@@ -304,8 +318,18 @@ fn between_chosen(look: &Look, tab: &Tab, item: &Item<'_>, row: usize, active: b
     })
 }
 
-/// The row of the item `id`.
-fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f32)]) -> El {
+/// What a kind has of the room after it in the style of macOS. So "JSON Document" is whole, as in
+/// Finder.
+const MORE_FOR_KINDS: f32 = 2.0;
+
+/// The row of the item `id`, whose stripe is so far from the `side`s in the style of macOS.
+fn item_row(
+    app: &App,
+    panel: &Panel,
+    id: u32,
+    (row, side): (usize, f32),
+    columns: &[(Column, f32)],
+) -> El {
     let (look, tab) = (&app.look, panel.tab());
     let high = look.row();
     let Some(item) = tab.item(id) else {
@@ -321,6 +345,12 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
         if column == Column::Name {
             return names(app, panel, id, &item, width, inks);
         }
+        let is_mac_kind = look.is_mac() && column == Column::Type && !tab.shows_drives();
+        let after = if is_mac_kind {
+            after - MORE_FOR_KINDS
+        } else {
+            after
+        };
         let cell = rune::row()
             .size(width, high)
             .shrink()
@@ -333,7 +363,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
             _ => {
                 let room = cells::room_for_date(look, width);
                 let mut text = cells::say_in(app, tab, id, &item, (column, room));
-                if look.is_mac() && column == Column::Type && !tab.shows_drives() {
+                if is_mac_kind {
                     let whole = cells::whole_kind(app, &item, width - before - after);
                     text = whole.unwrap_or(text);
                 }
@@ -341,7 +371,13 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
                     // As Finder says that it does not say it.
                     text.push_str("--");
                 }
-                let text = line(text, types(look)[0], inks.more).truncate();
+                let text = line(text, types(look)[0], inks.more);
+                // Of a kind Finder leaves out the middle.
+                let text = if look.is_mac() && column == Column::Type {
+                    text.truncate_middle()
+                } else {
+                    text.truncate()
+                };
                 if column.is_number() {
                     cell.justify_end().child(text.align(Align::End))
                 } else {
@@ -366,6 +402,9 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
         .children(cells);
     // A ticked box says it by itself.
     let has_bar = !boxes::is_ticked(app, tab, id);
+    let has_stripe =
+        !chosen && manner::has_stripes(&app.settings) && is_striped(look, &tab.view, row);
+    let is_cut = look.is_mac() && side < ends.edge;
     let mut body = if chosen {
         let body = super::on_chosen(look, body, active).corners(corners(look, tab, row));
         let body = if look.is_mac() {
@@ -382,7 +421,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
         } else {
             body.radius(look.corner(style::CONTROL)).hover_fill(c.hover)
         };
-        if manner::has_stripes(&app.settings) && is_striped(look, &tab.view, row) {
+        if has_stripe && !is_cut {
             body.fill(c.stripe)
         } else {
             body
@@ -395,6 +434,11 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
     let body = crate::files::lands_on_item(app, tab, id, &item, body);
     let body = handled(panel.id, id, body, chosen && !app.has_band(panel.id));
     let row = rune::row().h(high).w_full().px(ends.edge).py(apart);
+    let row = if has_stripe && is_cut {
+        stripe(look, row, side)
+    } else {
+        row
+    };
     row.child(body)
 }
 

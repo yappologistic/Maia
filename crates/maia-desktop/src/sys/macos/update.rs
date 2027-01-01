@@ -11,7 +11,8 @@
 
 use std::ffi::OsString;
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{self, Read};
+use std::os::fd::AsFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -152,7 +153,8 @@ impl Means {
             return Err("No other version is ready".into());
         };
         let started = Tool::program(&app.join(PROGRAM)).and_then(|tool| {
-            tool.arg(FINISH)
+            tool.input_file(next.hand_over()?)
+                .arg(FINISH)
                 .args([self.waiting.as_os_str(), app.as_os_str()])
                 .args([&next.number, &next.sum])
                 .within(&self.home)
@@ -206,7 +208,9 @@ pub(crate) fn finish(arguments: &[OsString]) -> Result<(), String> {
         tools: Tools::system(),
     };
     let place = real.place(Path::new(app), Path::new(waiting));
-    place.finish(number, sum, VERSION)
+    let turn = io::stdin().as_fd().try_clone_to_owned().map(File::from);
+    let turn = turn.ok().filter(|turn| place.is_turn(turn));
+    place.finish(&turn.ok_or_else(wrong)?, number, sum, VERSION)
 }
 
 /// How the last update went, told once. `version` is that of the Maia that runs.
@@ -346,7 +350,8 @@ impl Mac for Real {
         if read.is_err() || !has_both_processors(&start) {
             return Err("The new version isn't for every Mac".into());
         }
-        // That nothing was changed or added since it was packed, and that it is signed as Maia.
+        // That nothing was changed or added since it was packed, and that it calls itself Maia. Who
+        // packed it is not in this signature: for that there are the checksums of the release.
         let is_maia = format!("=identifier \"{MAIA}\"");
         let options = ["--verify", "--deep", "--strict", "-R", &is_maia];
         self.ask("codesign", &options, Some(app), LONGEST)

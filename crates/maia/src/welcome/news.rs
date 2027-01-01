@@ -218,7 +218,7 @@ pub static VERSIONS: [Version; 9] = [
                     only(
                         On::Mac,
                         &icons::KEYBOARD,
-                        "In the macOS style, Command with 1 to 4 shows a folder as icons, a list, columns or a stack, and the kinds of files have Finder's words",
+                        "In the macOS style, Command with 1 to 4 shows a folder as icons, a list, columns or a stack, and the kinds of files have the words of macOS",
                     )
                     .go(Go::Option("macOS style")),
                     only(

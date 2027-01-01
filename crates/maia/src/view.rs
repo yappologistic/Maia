@@ -19,6 +19,7 @@ use crate::terminal;
 pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     let look = &app.look;
     app.engines.pictures.textures.begin();
+    app.is_drawn();
     app.heed_text_scale(cx.system_text_scale());
     cx.zoom(app.zoom());
     // Scrolling to something and all that changes its place is there at once. What moves so that
