@@ -42,5 +42,9 @@ required-features = ["tooling"]
 name = "signs"
 required-features = ["tooling"]
 
+[[test]]
+name = "lists"
+required-features = ["tooling"]
+
 [lints]
 workspace = true

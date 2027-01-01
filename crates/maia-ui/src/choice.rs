@@ -349,6 +349,15 @@ pub const LISTS: &str = "lists";
 const CHOICE: f32 = 28.0;
 /// The ground of the arrows of a list on a card of macOS.
 const ROUND: f32 = 20.0;
+/// A list of choices is never higher. Longer ones scroll.
+const HIGHEST: f32 = 320.0;
+
+/// How much of the list stands above the line that is over the field, where the one `at` holds. Of a
+/// list that is cut that is its last line at most, so that it never stands apart from the field.
+fn lines_above(at: Option<usize>) -> f32 {
+    let above = at.unwrap_or_default() as f32 * mac::LINE;
+    above.min(HIGHEST - 10.0 - mac::LINE)
+}
 
 /// One of many, in a list that opens under the field.
 pub struct Select<'a> {
@@ -444,8 +453,7 @@ impl<'a> Select<'a> {
         let is_mac = self.look.is_mac();
         // On macOS the one that holds is over the field, so that its name stays where it was.
         let apart = if is_mac {
-            let above = self.at.unwrap_or_default() as f32 * mac::LINE;
-            -(self.look.high() + 5.0 + above)
+            -(self.look.high() + 5.0 + lines_above(self.at))
         } else {
             4.0
         };
@@ -453,7 +461,7 @@ impl<'a> Select<'a> {
             .key(format!("{}/list", self.key))
             .anchored(self.key, Side::Bottom, Align::Start, apart)
             .w(self.width.max(160.0))
-            .max_h(320.0)
+            .max_h(HIGHEST)
             .padding(if is_mac { 5.0 } else { 4.0 })
             .raise()
             .modal(true, move |state: &mut S| show(state, false))
