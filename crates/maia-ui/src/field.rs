@@ -325,7 +325,7 @@ pub fn secret_field<S: 'static>(
 impl Look {
     /// The room before the text in a field.
     fn beside_text(&self) -> f32 {
-        if self.is_mac() { 7.0 } else { 9.0 }
+        if self.is_mac() { 6.0 } else { 9.0 }
     }
 }
 

@@ -47,14 +47,21 @@ pub(crate) fn stand(look: &Look, key: &str, panel: El) -> El {
     let panel = look.float(panel, style::SHEET).clip_soft(0.0);
     let panel = look.grows(panel);
     let above = rune::el().h_frac(ABOVE).max_h(ABOVE_MOST).shrink_by(0.0);
-    scrim(look, format!("{key}/scrim"))
+    let behind = scrim(look, format!("{key}/scrim"));
+    // The search of macOS opens over a screen that stays as light as it was.
+    let behind = if look.is_mac() {
+        behind.fill(Color::TRANSPARENT)
+    } else {
+        behind
+    };
+    behind
         .px(16.0)
         .pb(16.0)
         .child(above)
         .child(panel.max_w_full().shrink().min_h(0.0))
 }
 
-/// The same in the middle of the window, as dialogs of Windows and macOS are.
+/// The same in the middle of the window, as dialogs of Windows are.
 fn stand_in_middle(look: &Look, key: &str, panel: El) -> El {
     let panel = look.float(panel, style::SHEET).clip_soft(0.0);
     let panel = look.grows(panel);
@@ -67,12 +74,11 @@ fn stand_in_middle(look: &Look, key: &str, panel: El) -> El {
 /// `window`, which is drawn like a window of its own, over the window it belongs to, with corners of
 /// `corner` points and the shadow of a window.
 pub fn as_window(look: &Look, key: &str, window: El, corner: f32) -> El {
-    let c = &look.colors;
     let window = look.window_ground(window, corner).clip_soft(0.0);
     scrim(look, format!("{key}/scrim"))
         .padding(16.0)
         .justify_center()
-        .fill(c.shade.alpha(c.shade.a * 0.5))
+        .fill(Color::TRANSPARENT)
         .child(look.grows(window).max_w_full().shrink().min_h(0.0))
 }
 
@@ -115,6 +121,7 @@ pub struct Dialog<'a> {
     about: String,
     icon: Option<&'static Icon>,
     sign: Option<El>,
+    stamp: Option<El>,
     width: f32,
     height: Option<f32>,
     alert: bool,
@@ -135,6 +142,7 @@ impl<'a> Dialog<'a> {
             about: String::new(),
             icon: None,
             sign: None,
+            stamp: None,
             width: 460.0,
             height: None,
             alert: false,
@@ -164,6 +172,14 @@ impl<'a> Dialog<'a> {
     #[must_use]
     pub fn sign(mut self, sign: El) -> Self {
         self.sign = Some(sign);
+        self
+    }
+
+    /// The sign of the program, which an alert of macOS has in place of any other. Nothing that has
+    /// parts of its own shows it.
+    #[must_use]
+    pub fn stamp(mut self, stamp: Option<El>) -> Self {
+        self.stamp = stamp;
         self
     }
 

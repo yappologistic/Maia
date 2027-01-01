@@ -136,13 +136,10 @@ impl App {
                     continue;
                 }
                 Entry::Do(command) => (command, command.info().title.to_owned()),
-                Entry::As(command, name) => (command, name.to_owned()),
-                Entry::Part(command, name) => {
-                    let verb = match self.is_on(command) {
-                        Some(true) => "Hide",
-                        _ => "Show",
-                    };
-                    (command, format!("{verb} {name}"))
+                Entry::As(command, name) => (command, self.word_of(command, name).to_owned()),
+                Entry::Either(command, [off, on]) => {
+                    let is_on = self.is_on(command) == Some(true);
+                    (command, String::from(if is_on { on } else { off }))
                 }
             };
             if !command.is_here() {
@@ -154,13 +151,13 @@ impl App {
                 .find_map(|[chord]| equivalent(chord))
                 .filter(|keys| !taken.contains(keys));
             taken.extend(keys.clone());
-            let is_part = matches!(entry, Entry::Part(..));
+            let says_it = matches!(entry, Entry::Either(..));
             lines.push(Line::Item(Item {
                 does: Does::Run(command),
                 title,
                 keys,
                 can: is_free && self.can(command),
-                on: self.is_on(command).filter(|_| !is_part),
+                on: self.is_on(command).filter(|_| !says_it),
             }));
         }
         lines

@@ -5,17 +5,17 @@ use std::sync::Arc;
 
 use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
-use maia_fs::view::Row;
-use maia_ui::{icons, style, words};
-use rune::{Align, Current, El, ScrollPos, ScrollSpec, Tx};
+use maia_fs::view::{Row, View};
+use maia_ui::{Look, icons, style, words};
+use rune::{Align, Color, Current, El, ScrollPos, ScrollSpec, Tx};
 
 use super::{Strip, column_key, strip_key};
 use crate::app::App;
 use crate::files::{self, Target};
 use crate::finder::How;
-use crate::inspect::{ROW, sign_of};
-use crate::list::named::{marked_name, named};
-use crate::list::{self, Keys, Nothing, band, item_key};
+use crate::inspect::sign_of;
+use crate::list::named::{marked_name, named, sign_side};
+use crate::list::{self, Keys, Laid, Nothing, band, details, item_key};
 use crate::panel::Panel;
 use crate::panels::Id;
 use crate::pointer::Carried;
@@ -24,6 +24,55 @@ use crate::tab::{Moment, Tab, Trouble};
 /// Between the edge of a column and its rows, and inside a row at its ends.
 const EDGE: f32 = 6.0;
 const INSIDE: f32 = 8.0;
+
+/// The same in the style of macOS, as in Finder, with how high a row is and what is above the first.
+/// Its rows are higher than those of a list with titles.
+const MAC_EDGE: f32 = 10.0;
+const MAC_INSIDE: [f32; 2] = [6.0, 3.0];
+const MAC_ROW: f32 = 22.0;
+const MAC_ABOVE: f32 = 6.0;
+
+/// How the rows of a column lie.
+pub fn lay(view: &View, look: &Look) -> Laid {
+    if look.is_mac() {
+        {
+            let high = row_high(look);
+            details::lay_rows(view, high, [high; 2], MAC_ABOVE)
+        }
+    } else {
+        details::lay(view, look)
+    }
+}
+
+/// How high a row of a column is.
+fn row_high(look: &Look) -> f32 {
+    if look.is_mac() {
+        (MAC_ROW * look.room).round()
+    } else {
+        look.row()
+    }
+}
+
+/// A row, `high` points high, in its place in the column.
+fn placed(look: &Look, body: El, high: f32) -> El {
+    let edge = if look.is_mac() { MAC_EDGE } else { EDGE };
+    rune::row()
+        .h(high)
+        .w_full()
+        .items_center()
+        .px(edge)
+        .child(body)
+}
+
+/// What the ground of a row is as large as. Those of macOS touch each other.
+fn ground(look: &Look, high: f32) -> El {
+    if look.is_mac() {
+        let [start, end] = MAC_INSIDE;
+        rune::row().h(high).w_full().pl(start).pr(end)
+    } else {
+        rune::row().h(high - 1.0).w_full().px(INSIDE)
+    }
+}
 
 /// The columns of `panel` in `room`.
 pub fn columns(app: &App, panel: &Panel, room: [f32; 2]) -> El {
@@ -45,9 +94,10 @@ pub fn columns(app: &App, panel: &Panel, room: [f32; 2]) -> El {
             )
     };
     let size = [wide - 1.0, room[1]];
+    let under = panel.under(&app.look);
     let beside = |path: &PathBuf| {
         let body = match strip.side(path) {
-            Some((side, leads)) => side_column(app, panel.id, number, side, leads, size),
+            Some((side, leads)) => side_column(app, panel.id, number, side, leads, (size, under)),
             None => rune::el().size(size[0], size[1]),
         };
         column(path, body)
@@ -77,7 +127,7 @@ fn rows(
     find: impl for<'a> Fn(&'a App) -> Option<&'a Tab> + 'static,
     draw: impl Fn(&App, &Tab, Row, f32) -> El + 'static,
 ) -> El {
-    let high = app.look.row();
+    let high = row_high(&app.look);
     let view = Arc::clone(&tab.view);
     rune::col()
         .key("rows")
@@ -104,11 +154,12 @@ fn rows(
 /// The column of the folder that the tab is in.
 fn own_column(app: &App, panel: &Panel, [wide, high]: [f32; 2]) -> El {
     let (look, tab, id) = (&app.look, panel.tab(), panel.id);
-    let number = tab.id;
+    let (number, under) = (tab.id, panel.under(look));
     if let Some(why) = short_word(app, tab).or_else(|| list::nothing(app, panel)) {
         let why = rune::col()
             .key(list::key(tab))
             .size(wide, high)
+            .pt(under)
             .child(why)
             .on_background_press(move |app: &mut App, tx: &mut Tx| app.blank_pressed(id, tx))
             .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| {
@@ -141,7 +192,7 @@ fn own_column(app: &App, panel: &Panel, [wide, high]: [f32; 2]) -> El {
     let seen = rune::col()
         .size(wide, high)
         .scroll(ScrollSpec::default())
-        .pt(2.0)
+        .pt(laid.inset[0] + under)
         .pb(beyond)
         .child(rows);
     let seen = band::starts(seen, id)
@@ -163,7 +214,7 @@ fn own_column(app: &App, panel: &Panel, [wide, high]: [f32; 2]) -> El {
     let body = rune::el()
         .size(wide, high)
         .clip_soft(0.0)
-        .child(list::keeps_place(look, seen, id, tab, list::Ways::Down))
+        .child(list::keeps_place(look, seen, panel, list::Ways::Down))
         .children(bands);
     files::lands_in_list(app, id, tab, body)
 }
@@ -181,13 +232,19 @@ fn short_word(app: &App, tab: &Tab) -> Option<El> {
 
 /// What comes after the words of a row: its labels, its mark, and the arrow that says that there is
 /// more to the right.
-fn after(app: &App, tab: &Tab, id: u32, item: &Item<'_>) -> Vec<El> {
+/// `quiet` is the ink of what stands at the end of this row.
+fn after(app: &App, tab: &Tab, id: u32, item: &Item<'_>, quiet: Color) -> Vec<El> {
     let look = &app.look;
+    let ink = if look.is_mac() {
+        quiet
+    } else {
+        look.colors.faint
+    };
     let mut after = list::label_dots(app, &tab.path_of(id).unwrap_or_default());
     after.push(rune::el().grow(1.0));
     after.extend(crate::git::at_end(look, tab, id));
     if item.is_folder() && !item.is_broken() || item.kind() == Kind::Archive {
-        after.push(rune::icon(&icons::CHEVRON_RIGHT, 13.0).color(look.colors.faint));
+        after.push(rune::icon(&icons::CHEVRON_RIGHT, 13.0).color(ink));
     }
     after
 }
@@ -198,26 +255,18 @@ fn own_row(app: &App, panel: &Panel, id: u32, high: f32) -> El {
     let Some(item) = tab.item(id) else {
         return rune::el().h(high);
     };
-    let c = &app.look.colors;
+    let look = &app.look;
     let chosen = tab.choice.marks.has(id);
-    let inks = c.inks(chosen);
-    let body = rune::row()
+    let inks = list::inks_of(look, chosen, app.list_has_keys(panel.id));
+    let body = ground(look, high)
         .key(item_key(tab, id))
-        .h(high - 1.0)
-        .w_full()
-        .px(INSIDE)
         .items_center()
         .hover_group_pointer()
         .child(named(app, panel.id, tab, (id, &item), high, inks))
-        .children(after(app, tab, id, &item));
+        .children(after(app, tab, id, &item, inks.more));
     let body = list::dressed(app, panel, id, &item, body);
     let body = list::handled(panel.id, id, body, chosen && !app.has_band(panel.id));
-    rune::row()
-        .h(high)
-        .w_full()
-        .items_center()
-        .px(EDGE)
-        .child(body)
+    placed(look, body, high)
 }
 
 /// The column of a folder beside the one that the tab is in.
@@ -227,13 +276,13 @@ fn side_column(
     number: u64,
     side: &Tab,
     leads: Option<u32>,
-    [wide, high]: [f32; 2],
+    ([wide, high], under): ([f32; 2], f32),
 ) -> El {
     let path = side.path.clone();
     let key = column_key(number, &path);
     let (go, asked, seen) = (path.clone(), path.clone(), path.clone());
     let body = if let Some(word) = short_word(app, side) {
-        rune::col().size(wide, high).child(word)
+        rune::col().size(wide, high).pt(under).child(word)
     } else {
         let found = path.clone();
         let keys = Keys::beside(number, side);
@@ -255,7 +304,7 @@ fn side_column(
         rune::col()
             .size(wide, high)
             .scroll(ScrollSpec::default())
-            .pt(2.0)
+            .pt(lay(&side.view, &app.look).inset[0] + under)
             .pb(8.0)
             .child(rows)
     };
@@ -273,7 +322,7 @@ fn side_column(
             app.menu_at(None, tx);
         });
     // As the column of the tab is, so that a row is the same one when the tab goes there.
-    let body = list::with_bars(&app.look, body, list::Ways::Down);
+    let body = list::with_bars(&app.look, body, list::Ways::Down, under);
     let body = rune::el().size(wide, high).clip_soft(0.0).child(body);
     files::lands(app, body, Target::Folder(path))
 }
@@ -291,16 +340,19 @@ fn side_row(
         return rune::el().h(high);
     };
     let (look, c) = (&app.look, &app.look.colors);
-    let sign = list::pale_sign(app, side, id, sign_of(app, side, id, &item, ROW));
-    let name = marked_name(app, side, (id, &item), Some(sign), high, c.inks(false));
+    let sign = list::pale_sign(
+        app,
+        side,
+        id,
+        sign_of(app, side, id, &item, sign_side(look)),
+    );
+    let inks = c.inks(false);
+    let name = marked_name(app, side, (id, &item), Some(sign), high, inks);
     let folder = item.is_folder();
-    let body = rune::row()
+    let body = ground(look, high)
         .key(key)
-        .h(high - 1.0)
-        .w_full()
-        .px(INSIDE)
         .items_center()
-        .radius(look.corner(style::CONTROL))
+        .radius(list::row_corner(look))
         .role("option")
         .label(item.text())
         // As the rows of the tab's own column.
@@ -310,8 +362,16 @@ fn side_row(
         // The name takes a press by itself in the column of the tab: so that the second of two is
         // on the same thing as the first, it does here.
         .child(pressed(name, panel, &path, folder))
-        .children(after(app, side, id, &item));
-    let body = if leads {
+        .children(after(app, side, id, &item, inks.more));
+    let body = if look.is_mac() {
+        // The way to the folder is the grey of what is chosen without the keyboard.
+        let body = body.continuous_corners();
+        if leads {
+            list::on_chosen(look, body, false).current(Current::True)
+        } else {
+            body
+        }
+    } else if leads {
         body.fill(c.hover).current(Current::True)
     } else {
         body.hover_fill(c.hover)
@@ -319,12 +379,7 @@ fn side_row(
     let body = list::pale_whole(app, side, id, body);
     let body = pressed(body, panel, &path, folder);
     let body = files::lands_on_item(app, side, id, &item, body);
-    rune::row()
-        .h(high)
-        .w_full()
-        .items_center()
-        .px(EDGE)
-        .child(body)
+    placed(look, body, high)
 }
 
 /// `el` with what the pointer can do to the item at `path`, which stands beside the list.

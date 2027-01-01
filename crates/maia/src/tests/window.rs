@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use maia_config::keys::Keymap;
 use maia_config::settings::CharKeyAction;
-use rune::{PhysicalInput, PhysicalKeyCode};
+use rune::{A11yAuditOptions, PhysicalInput, PhysicalKeyCode};
 
 use super::*;
 use crate::list::Mode;
@@ -82,6 +82,12 @@ fn keys_with_shift_are_known_by_what_they_type_without_it() {
     assert_eq!(hold(PhysicalKeyCode::Digit2, '"', '2'), Mode::Tree);
 }
 
+/// The least width and height of what can be pressed in the style of macOS, in points. Every other
+/// style has the 24 of WCAG 2.5.8, which the audit asks for by itself. Apple asks for less on a Mac,
+/// "Minimum control size: macOS 20x20 pt", and rows in the Finder are as high as that:
+/// <https://developer.apple.com/design/human-interface-guidelines/accessibility#Mobility>.
+const LEAST_OF_MAC: f32 = 20.0;
+
 /// What is wrong with a scene, in a line each.
 fn wrong_with(name: &str, scene: fn(&mut App)) -> String {
     let mut wrong = String::new();
@@ -108,7 +114,12 @@ fn wrong_with(name: &str, scene: fn(&mut App)) -> String {
         if asks && at.ends_with("/close") {
             writeln!(wrong, "{name} {size:?}: the keyboard begins at {at}").unwrap();
         }
-        for issue in stage.window.a11y_audit() {
+        let asked = if stage.app().look.is_mac() {
+            A11yAuditOptions::new().min_target_size(LEAST_OF_MAC)
+        } else {
+            A11yAuditOptions::new()
+        };
+        for issue in stage.window.a11y_audit_with(&asked) {
             let on = issue.key.unwrap_or_default();
             // A line of code is as high as code is, and keys go through the lines too.
             if on.contains("/line/") {

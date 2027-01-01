@@ -35,7 +35,8 @@ impl Dialog for Remove {
             .icon(&icons::TAG)
             .about(about)
             .width(420.0)
-            .alert();
+            .alert()
+            .stamp(crate::welcome::stamp(app));
         let no = Button::new(look, "tag-remove/no", "Cancel")
             .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
             .el();

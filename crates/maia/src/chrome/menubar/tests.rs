@@ -10,7 +10,7 @@ use crate::tests::Stage;
 fn commands(entries: &[Entry], found: &mut Vec<Command>) {
     for entry in entries {
         match *entry {
-            Entry::Do(command) | Entry::As(command, _) | Entry::Part(command, _) => {
+            Entry::Do(command) | Entry::As(command, _) | Entry::Either(command, _) => {
                 found.push(command);
             }
             Entry::More(_, inner) => commands(inner, found),
@@ -63,11 +63,9 @@ fn every_command_stands_in_one_menu_or_is_left_out_for_a_reason() {
 #[test]
 fn no_menu_begins_with_a_line_or_has_two_in_a_row() {
     fn look(name: &str, entries: &[Entry]) {
-        // The system's own items come before those in "Window".
-        assert!(
-            name == "Window" || !matches!(entries[0], Entry::Rule),
-            "{name}"
-        );
+        // The system's own items come before those in these two.
+        let is_below = name == "Edit" || name == "Window";
+        assert!(is_below || !matches!(entries[0], Entry::Rule), "{name}");
         for two in entries.windows(2) {
             assert!(!matches!(two, [Entry::Rule, Entry::Rule]), "{name}");
         }
@@ -207,6 +205,12 @@ fn a_bookmark_is_said_as_it_is_made() {
             assert_eq!(app.can(Command::ToggleBookmark), !folders.is_empty());
             let on = app.is_bookmarked(&folders);
             assert_eq!(app.is_on(Command::ToggleBookmark), Some(on), "{chosen:?}");
+            let does = if on {
+                "Remove Bookmark"
+            } else {
+                "Add Bookmark"
+            };
+            assert_eq!(of(&mut stage, Command::ToggleBookmark).title, does);
         }
     });
 }

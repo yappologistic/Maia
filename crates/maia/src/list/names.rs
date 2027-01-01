@@ -30,11 +30,13 @@ pub(super) fn lay(view: &View, look: &Look, room: [f32; 2]) -> Laid {
         wide: high,
         high: wide,
         head: APART,
+        first: APART,
         across,
     };
     Laid {
         flow: Flow::new(view, sizes),
         sizes,
+        free: [0.0; 2],
         along: true,
         inset: [EDGE, EDGE + above],
     }
@@ -88,13 +90,7 @@ pub(super) fn names(app: &App, panel: &Panel, room: [f32; 2]) -> El {
             tx.live_only();
             true
         });
-    keeps_place(
-        &app.look,
-        super::band::starts(list, id),
-        id,
-        tab,
-        Ways::Along,
-    )
+    keeps_place(&app.look, super::band::starts(list, id), panel, Ways::Along)
 }
 
 /// The key of a line: its first item's, which stays while the lines above change.

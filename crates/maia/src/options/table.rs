@@ -399,7 +399,7 @@ const HIDDEN: &str = if can::DOTS_HIDE {
 pub static ALL: &[Opt] = &[
     on_windows(opt(Part::Look, "Style", "Windows style", "Shapes, colours, icons and font in the manner of Windows 11. Off, what was there before is back.", "fluent winui mica look design", Deed::Switch(|now| now.windows_style, manner::turn))),
     on_windows(below(|now| now.windows_style, opt(Part::Look, "Style", "Command bar", "New, cut, copy, paste, rename and delete below the path.", "toolbar buttons ribbon", switch!(command_bar)))),
-    on_mac(opt(Part::Look, "Style", "macOS style", "Glass, shapes, colours, icons and font in the manner of macOS 26. Off, all is as it was before.", "liquid glass apple tahoe look design", switch!(mac_style))),
+    on_mac(opt(Part::Look, "Style", "macOS style", "Glass, shapes, colours, icons and font in the manner of macOS 26. Return renames, and Command with the arrow down opens. Off, all is as it was before.", "liquid glass apple tahoe look design", switch!(mac_style))),
     on_mac(below(|now| now.mac_style, opt(Part::Look, "Style", "Icons of macOS", "Files, folders and drives look as in the Finder.", "system finder", switch!(mac_icons)))),
     on_mac(below(|now| now.mac_style, opt(Part::Look, "Style", "Fonts of macOS", "San Francisco for words and SF Mono for code, where no other font is named.", "san francisco system typeface sf", switch!(mac_fonts)))),
     on_mac(below(|now| now.mac_style, opt(Part::Look, "Style", "Buttons as on macOS", "The signs on buttons that programs of macOS have.", "sf symbols system icons", switch!(mac_signs)))),

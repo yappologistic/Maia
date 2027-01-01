@@ -12,7 +12,7 @@ use maia_ui::{IconButton, Look, icons};
 use rune::{Color, Cx, El, Icon, TextStyle, Titlebar, Tx};
 
 pub use bar::bar;
-pub use foot::{HIGH as FOOT, foot};
+pub use foot::{HIGH as FOOT, foot, size_key};
 pub use tabs::strip;
 
 use crate::app::App;
@@ -30,7 +30,7 @@ const ABOVE: f32 = 8.0;
 /// The system's buttons: where the first begins, how high they are, and where the room that they
 /// take ends.
 const LIGHTS: [f32; 2] = [19.0, 14.0];
-const AFTER_LIGHTS: f32 = 96.0;
+pub const AFTER_LIGHTS: f32 = 96.0;
 
 /// Tells the window how high the toolbar is and where the system's buttons are in it, and returns
 /// where the toolbar begins that has no sidebar beside it.
@@ -73,12 +73,7 @@ pub const fn stand_in(_: &App) -> Option<El> {
 
 /// What glass has to know of this window.
 pub fn around(look: &Look) -> Environment {
-    Environment {
-        dark: look.colors.dark,
-        increase_contrast: look.colors.strong,
-        reduce_motion: look.still,
-        ..Environment::default()
-    }
+    look.around()
 }
 
 /// `el` on a piece of glass that is round at its ends, as a group of the toolbar is.

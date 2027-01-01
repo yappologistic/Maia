@@ -272,6 +272,37 @@ impl Keymap {
         Self(keys.collect())
     }
 
+    /// The same with Return as Finder has it: it gives a file a name, and Command with the arrow down
+    /// opens it. Somebody who chose keys for one of the two has those, and the other as it was.
+    pub fn as_in_finder(chosen: &BTreeMap<String, Vec<String>>) -> Self {
+        /// Opening has to have a key on every system, also where the style is only tried out.
+        const OPENS: &str = "Ctrl+Down";
+        let mut keymap = Self::new(chosen);
+        let pair = [Command::Activate, Command::Rename];
+        let (Some(enter), Some(opens)) = (parse("Enter"), parse(OPENS)) else {
+            return keymap;
+        };
+        let is_free = |binding: &Binding, for_it| {
+            let owner = keymap.owner(binding, for_it);
+            owner.is_none_or(|owner| owner == Command::Activate)
+        };
+        let is_usual = pair.iter().all(|it| !chosen.contains_key(it.info().id));
+        if !is_usual || !is_free(&enter, Command::Rename) || !is_free(&opens, Command::Activate) {
+            return keymap;
+        }
+        for (command, bindings) in &mut keymap.0 {
+            match command {
+                Command::Activate => {
+                    bindings.retain(|binding| *binding != enter && *binding != opens);
+                    bindings.insert(0, opens.clone());
+                }
+                Command::Rename => bindings.insert(0, enter.clone()),
+                _ => {}
+            }
+        }
+        keymap
+    }
+
     /// The keys of `command`.
     pub fn bindings(&self, command: Command) -> &[Binding] {
         // They lie in the order of the commands.
@@ -322,6 +353,30 @@ impl Keymap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn return_gives_a_name_as_in_finder_and_a_choice_wins() {
+        let enter = parse("Enter").unwrap();
+        let down = parse("Ctrl+Down").unwrap();
+        let does = |keymap: &Keymap, keys: &Binding| keymap.find(keys);
+        let finder = Keymap::as_in_finder(&BTreeMap::new());
+        assert_eq!(does(&finder, &enter), Match::Command(Command::Rename));
+        assert_eq!(does(&finder, &down), Match::Command(Command::Activate));
+        // Nothing else has other keys, and no command lost its last one.
+        let usual = Keymap::new(&BTreeMap::new());
+        for &command in Command::ALL {
+            if !matches!(command, Command::Activate | Command::Rename) {
+                assert_eq!(finder.bindings(command), usual.bindings(command));
+            }
+        }
+        for (command, keys) in [("activate", "Enter"), ("rename", "F2"), ("trash", "Enter")] {
+            let own = BTreeMap::from([(command.to_owned(), vec![keys.to_owned()])]);
+            let (own, usual) = (Keymap::as_in_finder(&own), Keymap::new(&own));
+            for &command in Command::ALL {
+                assert_eq!(own.bindings(command), usual.bindings(command));
+            }
+        }
+    }
 
     #[test]
     fn what_is_written_reads_back() {

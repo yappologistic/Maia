@@ -5,7 +5,8 @@
 //!
 //! `PARTS_LOOK` is the look of a scene that has none of its own, such as `mac dark`, and
 //! `PARTS_ACCENT` an accent such as `ffb900`. `PARTS_FONT` names a font to look for before
-//! Maia's. The scene `match` has the parts at the places of a page that was made for it on macOS.
+//! Maia's. With `PARTS_FLAT` nothing is seen through glass. The scenes `match`, `menus`, `two` and
+//! `three` have what pages that were made for it on macOS have, at the same places.
 
 use maia_theme::{OF_MAC, OF_WINDOWS};
 use maia_ui::{
@@ -33,6 +34,11 @@ enum Over {
     List,
     /// Nothing but the parts of [`compared`].
     Match,
+    /// Nothing but [`menus`].
+    Menus,
+    /// The alerts of a page of macOS.
+    Two,
+    Three,
 }
 
 fn main() {
@@ -64,10 +70,15 @@ fn main() {
             ("sheet", |page| page.over = Over::Sheet),
             ("list", |page| page.over = Over::List),
             ("match", |page| page.over = Over::Match),
+            ("menus", |page| page.over = Over::Menus),
+            ("two", |page| page.over = Over::Two),
+            ("three", |page| page.over = Over::Three),
         ],
         ..AppSpec::new("Parts", (1180.0, 860.0), Page::new, view)
     };
-    rune::App::new(spec).run();
+    rune::App::new(spec)
+        .effect_compositor(maia_ui::glass::Painting::default())
+        .run();
 }
 
 impl Page {
@@ -117,9 +128,16 @@ impl Page {
         let theme = maia_theme::by_id(theme).with_accent(accent);
         self.look = Look {
             style,
+            glass: glass(style),
             ..Look::new(theme.colors())
         };
     }
+}
+
+/// Glass where there is any, unless `PARTS_FLAT` is set.
+fn glass(style: Style) -> f32 {
+    let is_flat = std::env::var_os("PARTS_FLAT").is_some();
+    f32::from(u8::from(style == Style::Mac && !is_flat))
 }
 
 /// The look of macOS where more contrast is wanted.
@@ -144,6 +162,9 @@ fn view(page: &Page, cx: &mut Cx<Page>) -> El {
             .size(size.0, size.1)
             .fill(look.colors.sheet)
             .children(compared(page));
+    }
+    if page.over == Over::Menus {
+        return menus(page);
     }
     let page_of = rune::row()
         .padding(20.0)
@@ -363,6 +384,52 @@ fn menu(page: &Page) -> El {
         .el(none, none, none)
 }
 
+/// The two menus of a page of macOS.
+fn menus(page: &Page) -> El {
+    let act = |label: &str, keys: &[&str]| {
+        Item::act(label).keyed(keys.iter().map(|key| (*key).to_owned()).collect())
+    };
+    let first = [
+        Item::Head("Section".into()),
+        act("Open", &["Ctrl", "O"]).signed(&icons::SQUARE_ARROW_OUT_UP_RIGHT),
+        act("Off", &["Ctrl", "X"])
+            .signed(&icons::SCISSORS)
+            .off_when(true),
+        Item::Rule,
+        act("Plain", &["Ctrl", "P"]),
+        Item::act("Checked").turned(true),
+        Item::act("More").with(|entry: &mut Entry| entry.more = true),
+    ];
+    let second = [
+        act("Open", &["Ctrl", "O"]),
+        act("New Folder", &["Ctrl", "Shift", "N"]),
+        act("Paste Here", &["Ctrl", "Alt", "V"]),
+        act("Trash", &["Ctrl", "Backspace"]),
+        act("All", &["Ctrl", "Alt", "Shift", "Control", "C"]),
+        act("Down", &["Ctrl", "Down"]),
+        act("Return", &["Ctrl", "Enter"]),
+        act("F2", &["F2"]),
+        act("Space", &["Space"]),
+        act("Plus", &["Ctrl", "+"]),
+        act("Esc", &["Esc"]),
+        act("Comma", &["Ctrl", ","]),
+        act("Delete", &["Delete"]),
+    ];
+    let menu = |key: &str, items: &[Item], width: f32, left: f32| {
+        let none = |_: &mut Page, _: usize, _: &mut Tx| {};
+        let menu = Menu::new(&page.look, key, items).width(width);
+        let menu = menu.el(none, none, none);
+        menu.pin(Some(left), Some(35.0), None, None)
+    };
+    rune::el()
+        .key("window")
+        .w_full()
+        .h_full()
+        .fill(page.look.colors.sheet)
+        .child(menu("first", &first, 164.0, 40.0))
+        .child(menu("second", &second, 188.0, 460.0))
+}
+
 /// The dialog that is open.
 fn over(page: &Page) -> Option<El> {
     let look = &page.look;
@@ -385,7 +452,25 @@ fn over(page: &Page) -> Option<El> {
                 button("Don\u{2019}t Save").el(),
                 button("Save").kind(Kind::Main).el(),
             ]),
-        Over::Nothing | Over::List | Over::Match => return None,
+        Over::Two => Dialog::new(look, "two", "Replace the item?")
+            .about("One with the same name is there.")
+            .alert()
+            .foot([
+                button("Cancel").el(),
+                button("Replace").kind(Kind::Main).el(),
+            ]),
+        Over::Three => {
+            let asked = "Do you want to keep the changes you made to \u{201c}Letter\u{201d}?";
+            Dialog::new(look, "three", asked)
+                .about("Your changes will be lost if you don\u{2019}t save them.")
+                .alert()
+                .foot([
+                    button("Cancel").el(),
+                    button("Delete").kind(Kind::Danger).el(),
+                    button("Save").kind(Kind::Main).el(),
+                ])
+        }
+        Over::Nothing | Over::List | Over::Match | Over::Menus => return None,
     };
     Some(dialog.el(|_: &mut Page, _: &mut Tx| {}))
 }

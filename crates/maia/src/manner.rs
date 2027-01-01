@@ -15,7 +15,7 @@
 
 use maia_base::can;
 use maia_base::time::{self, Patterns, Room};
-use maia_config::Settings;
+use maia_config::{Keymap, Settings};
 use maia_desktop::appearance::Appearance;
 use maia_theme::{Colors, OF_MAC, OF_WINDOWS, Theme};
 use maia_ui::Style;
@@ -26,12 +26,24 @@ use crate::app::App;
 const STRONGEST: (&str, &str) = ("HighContrastLight", "HighContrastDark");
 
 /// What of the desktop's own choices the look follows besides light and dark.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Told {
     /// The accent colour, each part from 0 to 1.
     accent: Option<[f32; 3]>,
     /// Whether the strongest contrast is wanted, which has a way of its own.
     strong: bool,
+    /// Whether anything may be seen through what lies over something else.
+    clear: bool,
+}
+
+impl Default for Told {
+    fn default() -> Self {
+        Self {
+            accent: None,
+            strong: false,
+            clear: true,
+        }
+    }
 }
 
 impl Told {
@@ -39,6 +51,17 @@ impl Told {
         Self {
             accent: now.accent,
             strong: now.high_contrast,
+            clear: now.translucent,
+        }
+    }
+
+    /// How strong the glass is with `settings`: only the style of macOS has any, where macOS is not
+    /// asked to see nothing through things.
+    pub fn glass(self, settings: &Settings) -> f32 {
+        if worn(settings) == Style::Mac && self.clear {
+            1.0
+        } else {
+            0.0
         }
     }
 
@@ -96,6 +119,15 @@ pub fn worn(settings: &Settings) -> Style {
         Some(Style::Windows) if settings.windows_style => Style::Windows,
         Some(Style::Mac) if settings.mac_style => Style::Mac,
         _ => Style::Own,
+    }
+}
+
+/// Which keys do what: those the person chose, and in the style of macOS Return as in Finder.
+pub fn keymap(settings: &Settings) -> Keymap {
+    if worn(settings) == Style::Mac {
+        Keymap::as_in_finder(&settings.hotkeys)
+    } else {
+        Keymap::new(&settings.hotkeys)
     }
 }
 

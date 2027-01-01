@@ -194,7 +194,7 @@ impl App {
         } else {
             // One of several: which of them stay is decided when the button comes up, since a
             // drag takes them all.
-            tab.choice.cursor = Some(id);
+            tab.choice.is_now_at(id);
         }
         self.choice_moved(panel);
     }
@@ -305,7 +305,7 @@ impl App {
             return;
         };
         if tab.choice.marks.has(id) {
-            tab.choice.cursor = Some(id);
+            tab.choice.is_now_at(id);
         } else {
             tab.choice.only(id);
         }

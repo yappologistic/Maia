@@ -11,7 +11,7 @@ use rune::Tx;
 use crate::app::App;
 use crate::chrome;
 use crate::early::Early;
-use crate::list::{Mode, STOPS};
+use crate::list::{MAC_USUAL, Mode, STOPS};
 use crate::panels::Id;
 use crate::popup::Lines;
 use crate::size;
@@ -81,11 +81,12 @@ fn order_of(command: Command) -> Option<(SortKey, Option<bool>)> {
 impl App {
     pub(super) fn run_look(&mut self, command: Command, tx: &mut Tx) -> bool {
         if let Some(zoom) = zoom_of(command) {
-            self.set_zoom(zoom);
+            let is_finder = self.look.is_mac() && command == Command::ViewMedium;
+            self.set_zoom(if is_finder { MAC_USUAL } else { zoom });
             return true;
         }
         if let Some(group) = group_of(command) {
-            self.tab_mut().group_by(group);
+            self.group_by(group);
             return true;
         }
         if let Some((key, desc)) = order_of(command) {
@@ -210,6 +211,20 @@ impl App {
         settings.smooth_animations = !(settings.animations && settings.smooth_animations);
         settings.animations |= settings.smooth_animations;
         self.keep_settings();
+    }
+
+    /// Parts the list into groups. In the style of macOS a list of rows is the tree without groups and
+    /// has no arrows with them, as in Finder: one goes into the other by itself.
+    fn group_by(&mut self, group: GroupBy) {
+        let is_mac = self.look.is_mac();
+        let tab = self.tab_mut();
+        let (was, mode) = (tab.settings.group, tab.mode());
+        match (mode, group == GroupBy::None) {
+            (Mode::Tree, false) if is_mac => tab.set_zoom(STOPS[0]),
+            (Mode::Details, true) if is_mac && was != GroupBy::None => tab.set_zoom(STOPS[1]),
+            _ => {}
+        }
+        tab.group_by(group);
     }
 
     /// Shows the list in this size, from rows at 0 to the largest pictures at 1.

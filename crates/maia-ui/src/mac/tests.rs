@@ -168,3 +168,75 @@ fn a_row_that_a_list_is_at_changes_only_in_this_style() {
         }
     }
 }
+
+#[test]
+fn words_on_glass_can_be_read_whatever_is_behind_it() {
+    for (who, plain) in looks() {
+        let look = Look {
+            glass: 1.0,
+            ..plain
+        }
+        .on_glass();
+        let c = &look.colors;
+        let grounds = if look.has_glass() {
+            maia_theme::ends_of_glass(c.dark)
+        } else {
+            [c.raised; 2]
+        };
+        for ground in grounds {
+            for (what, ink) in [
+                ("words", c.ink),
+                ("quiet words", c.quiet),
+                ("a link", c.accent_text),
+                ("what is wrong", c.danger),
+            ] {
+                let got = contrast(seen(ink, ground), ground);
+                assert!(got >= 4.5, "{who}: {what} on glass {got:.2}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_red_button_can_be_read_on_glass_whatever_is_behind_it() {
+    for (who, plain) in looks() {
+        let look = Look {
+            glass: 1.0,
+            ..plain
+        };
+        let harm = look.mac_harm();
+        for below in maia_theme::ends_of_glass(look.colors.dark) {
+            if !look.colors.strong {
+                read(
+                    &who,
+                    "a red button on glass",
+                    harm.ink,
+                    harm.rest,
+                    below,
+                    4.5,
+                );
+                read(&who, "the same pressed", harm.ink, harm.pressed, below, 4.5);
+            }
+        }
+    }
+}
+
+#[test]
+fn who_wants_less_transparency_or_more_contrast_sees_through_nothing() {
+    for (who, look) in looks() {
+        let strong = look.colors.strong;
+        let (clear, flat) = (
+            Look {
+                glass: 1.0,
+                ..look.clone()
+            },
+            Look { glass: 0.0, ..look },
+        );
+        assert!(
+            !flat.has_glass() && flat.around().reduce_transparency,
+            "{who}"
+        );
+        assert_eq!(clear.has_glass(), !strong && maia_glass::DRAWN, "{who}");
+        assert_eq!(clear.around().increase_contrast, strong, "{who}");
+    }
+}

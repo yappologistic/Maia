@@ -19,6 +19,9 @@ const NEARLY: f32 = 3.0;
 /// The contrast that is worked out for text: a screen rounds colours, and it is to be as readable then.
 const DRAWN: f32 = READABLE + 0.05;
 
+/// How much of the accent lies under a line that is written in it.
+const OWN: f32 = 0.07;
+
 /// One of the colours of the system as it has it on light and on dark grounds, and on both once more
 /// where more contrast is wanted.
 struct Tone([u32; 4]);
@@ -26,6 +29,20 @@ struct Tone([u32; 4]);
 const RED: Tone = Tone([0xff383c, 0xff4245, 0xe9152d, 0xff6165]);
 const ORANGE: Tone = Tone([0xff8d28, 0xff9230, 0xc55300, 0xffa056]);
 const GREEN: Tone = Tone([0x34c759, 0x30d158, 0x008932, 0x4ad968]);
+
+/// The darkest and the lightest that large glass of macOS is, over black and over white.
+const GLASS_ENDS: [[u32; 2]; 2] = [[0xaeaeae, 0xfafaf9], [0x0f0f0f, 0x5d5d5d]];
+
+/// Between which two colours glass is in a `dark` window or a light one, whatever is behind it.
+pub fn ends_of_glass(dark: bool) -> [Color; 2] {
+    let [light, night] = GLASS_ENDS;
+    (if dark { night } else { light }).map(Color::srgb)
+}
+
+/// Large glass over the window itself, light or `dark`: what it mostly is.
+pub fn usual_glass(dark: bool) -> Color {
+    Color::srgb(if dark { 0x1a1a1a } else { 0xfafaf9 })
+}
 
 /// The grounds: the window with its lists and pages, and glass that lets nothing through, which is
 /// under the sidebar, menus and dialogs.
@@ -218,6 +235,9 @@ impl Theme {
         let (loud, on_loud) = written_and_seen(made.plain, &grounds, dark);
         let (selected, on_selected) = written_on(made.selected);
         let ink = written(as_seen(TEXT));
+        // Words in the accent also stand on a little of it, as the heading of a change does.
+        let mut with_tint = grounds.clone();
+        with_tint.push(seen(loud.alpha(OWN), window));
         Colors {
             dark,
             strong,
@@ -238,7 +258,8 @@ impl Theme {
             accent: loud,
             tint,
             on_tint,
-            accent_text: written(made.plain),
+            lit: made.plain,
+            accent_text: readable(made.plain, &with_tint, DRAWN, dark),
             on_accent: on_loud,
             ink,
             quiet: written(as_seen(QUIET)),
@@ -387,10 +408,13 @@ mod tests {
             };
             read("on_accent", c.on_accent, c.accent, READABLE);
             read("on_tint", c.on_tint, c.tint, READABLE);
+            read("a tick", c.on_tint, c.lit, VISIBLE);
             for ink in [c.on_selected, c.quiet_on_selected, c.found_on_selected] {
                 read("what is selected", ink, c.selected, READABLE);
             }
             read("selected letters", c.ink, c.marked, READABLE);
+            let own = seen(c.accent.alpha(OWN), c.sheet);
+            read("the accent on a little of it", c.accent_text, own, READABLE);
             read("what the keyboard is at", c.cursor, c.sheet, VISIBLE);
             for ground in [c.ground, c.desk, c.sheet, c.raised] {
                 for ink in [c.ink, c.quiet, c.accent_text, c.danger, c.warn, c.good] {

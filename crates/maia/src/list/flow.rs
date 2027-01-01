@@ -26,6 +26,8 @@ pub struct Sizes {
     pub high: f32,
     /// How high a heading is.
     pub head: f32,
+    /// How high the first one is, with nothing above it to be told from.
+    pub first: f32,
     /// How many are beside each other.
     pub across: usize,
 }
@@ -81,9 +83,18 @@ impl Flow {
         });
         self.lines += rows + usize::from(head.is_some());
         self.high += rows as f64 * f64::from(self.sizes.high);
-        if head.is_some() {
-            self.high += f64::from(self.sizes.head);
-        }
+        self.high += self.high_of(head);
+    }
+
+    /// How high the heading of the group with this number is.
+    fn high_of(&self, head: Option<usize>) -> f64 {
+        head.map_or(0.0, |at| {
+            f64::from(if at == 0 {
+                self.sizes.first
+            } else {
+                self.sizes.head
+            })
+        })
     }
 
     /// How many lines there are.
@@ -131,6 +142,7 @@ impl Flow {
     /// How high `line` is.
     pub fn line_height(&self, line: usize) -> f32 {
         match self.line(line) {
+            Some(Line::Head(0)) => self.sizes.first,
             Some(Line::Head(_)) => self.sizes.head,
             _ => self.sizes.high,
         }
@@ -144,11 +156,7 @@ impl Flow {
     }
 
     fn head_of(&self, run: &Run) -> f64 {
-        if run.head.is_some() {
-            f64::from(self.sizes.head)
-        } else {
-            0.0
-        }
+        self.high_of(run.head)
     }
 
     /// Where the item at `place` begins and ends from the top.
@@ -277,6 +285,7 @@ mod tests {
             wide: 100.0,
             high: 50.0,
             head: 20.0,
+            first: 20.0,
             across,
         }
     }
@@ -303,6 +312,26 @@ mod tests {
             group(5, 2, false, 7),
         ];
         view
+    }
+
+    #[test]
+    fn a_lower_first_heading_moves_all_that_comes_after_it() {
+        let lower = Sizes {
+            first: 5.0,
+            ..sizes(3)
+        };
+        let (flow, usual) = (
+            Flow::new(&grouped(), lower),
+            Flow::new(&grouped(), sizes(3)),
+        );
+        // The first item of the line of each.
+        for (place, first) in [0, 0, 0, 3, 3, 5, 5].into_iter().enumerate() {
+            let [[top, _], [then, _]] = [&flow, &usual].map(|flow| flow.span(place).unwrap());
+            assert_eq!(then - top, 15.0, "{place}");
+            assert_eq!(flow.nearest(top + 1.0, 0.0), Some(first));
+        }
+        let summed: f32 = (0..flow.lines()).map(|line| flow.line_height(line)).sum();
+        assert_eq!(f64::from(summed), flow.height());
     }
 
     #[test]

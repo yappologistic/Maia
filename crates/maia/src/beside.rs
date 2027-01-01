@@ -43,10 +43,17 @@ pub fn body(app: &App, panel: &Panel, rect: Rect, top: f32) -> El {
             None => None,
         },
     };
+    // It may begin higher, under the toolbar. What stands beside it does not.
+    let under = if panel.under(&app.look) > 0.0 {
+        top
+    } else {
+        0.0
+    };
     let list = beside.as_ref().map_or([room.w, room.h], |it| it.list);
+    let list = [list[0], list[1] + under];
     // The list is the same one with and without something beside it, and stays where it is.
     let body = rune::el()
-        .size(room.w, room.h)
+        .size(room.w, room.h + under)
         .child(listed(app, panel, list).key("listed"));
     let look = &app.look;
     // What glides in from the edge or back there is not to be seen beyond it.
@@ -59,13 +66,23 @@ pub fn body(app: &App, panel: &Panel, rect: Rect, top: f32) -> El {
         return body;
     };
     let (from, side, far) = if line.beside {
-        ([list[0], 0.0], Whence::Right, room.w - list[0])
+        ([list[0], under], Whence::Right, room.w - list[0])
     } else {
-        ([0.0, list[1]], Whence::Below, room.h - list[1])
+        ([0.0, list[1]], Whence::Below, room.h + under - list[1])
     };
     let at = rune::el().pin(Some(from[0]), Some(from[1]), None, None);
     let at = look.slides(at.key("beside"), side, far);
-    let line = look.slides(line.el(look, room), side, far);
+    let line = line.el(look, room);
+    let line = if under > 0.0 {
+        rune::el()
+            .key("line")
+            .pin(Some(0.0), Some(under), None, None)
+            .size(room.w, room.h)
+            .child(line)
+    } else {
+        line
+    };
+    let line = look.slides(line, side, far);
     body.child(at.child(el.instant_changes())).child(line)
 }
 

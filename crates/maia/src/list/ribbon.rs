@@ -142,7 +142,7 @@ impl App {
         let Some(panel) = self.panels.get_mut(id) else {
             return;
         };
-        panel.ribbon.long = at.max[1] + at.viewport[1];
+        panel.ribbon.long = at.max[1] + at.viewport[1] - panel.under(&self.look);
         if panel.ribbon.is_shown() {
             self.say_month(id, at);
         }
@@ -176,6 +176,7 @@ impl App {
         let (tab, high) = (panel.tab(), at.viewport[1]);
         let Some(key) = date_of(tab) else { return };
         let laid = super::lay(tab, &self.look, panel.room);
+        let high = high - panel.under(&self.look);
         let middle = f64::from(at.offset[1] + high * 0.5 - laid.inset[0]);
         let id_there = laid
             .flow

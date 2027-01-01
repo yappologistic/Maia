@@ -50,6 +50,8 @@ const TITLED: Share = ([0.702, 0.898], [1.0, 1.0]);
 /// Under the place that is shown, in a list that does not have the keyboard, and in the sidebar.
 const RESTING: Share = ([0.137, 0.177], [0.22, 0.25]);
 const PLACE: Share = ([0.045, 0.078], [0.15, 0.15]);
+/// What lies over the accent in a box that is on.
+const BOXED: Share = ([0.024, 0.024], [0.086, 0.073]);
 /// The line around a field.
 const FRAME: Share = ([0.047, 0.044], [0.655, 0.645]);
 /// The line around a control where more contrast is wanted.
@@ -144,6 +146,23 @@ pub(crate) fn tick(partly: bool, ink: Color) -> El {
     rune::el().size(16.0, 16.0).shape(sign)
 }
 
+/// The line of a check in a menu, and of the arrow of a line there that opens another menu.
+const CHOSEN: [[f32; 2]; 3] = [[1.25, 6.5], [4.35, 10.25], [9.15, 2.75]];
+const MORE: [[f32; 2]; 3] = [[0.9, 1.0], [4.6, 4.9], [0.9, 8.8]];
+const SIGN: f32 = 1.5;
+
+/// The check before a line of a menu that is on.
+pub(crate) fn chosen(ink: Color) -> El {
+    let sign = Shape::new().stroke(CHOSEN.to_vec(), SIGN, ink);
+    rune::el().size(12.0, 12.0).shape(sign)
+}
+
+/// The arrow at the end of a line of a menu that opens another.
+pub(crate) fn more(ink: Color) -> El {
+    let sign = Shape::new().stroke(MORE.to_vec(), SIGN, ink);
+    rune::el().size(5.5, 9.8).shape(sign)
+}
+
 /// The two arrows that say that a list opens over what they are in.
 pub(crate) fn arrows(ink: Color) -> El {
     let sign = Shape::new()
@@ -192,14 +211,29 @@ impl Look {
     }
 
     /// That of something that destroys: red words on a little of their red.
+    ///
+    /// That of macOS lets the glass through and has words in bright red: 2.45 to 1 on light glass,
+    /// 1.3 to 1 over something dark. This one looks the same on light glass and stays so over all
+    /// else, and its words are as dark a red as it takes to read them.
     pub(crate) fn mac_harm(&self) -> Ground {
         let c = &self.colors;
         let [rest, pressed] = HARM;
+        let over = |share| {
+            let red = c.danger.alpha(share);
+            if self.has_glass() {
+                maia_theme::seen(red, maia_theme::usual_glass(c.dark))
+            } else {
+                red
+            }
+        };
+        let (rest, pressed) = (over(rest), over(pressed));
+        let on = [c.sheet, c.raised].map(|below| maia_theme::seen(pressed, below));
+        let ink = c.on_own_tint(c.danger, HARM[1]);
         Ground {
-            rest: c.danger.alpha(rest),
-            pressed: c.danger.alpha(pressed),
-            off: c.danger.alpha(rest * 0.5),
-            ink: c.on_own_tint(c.danger, pressed),
+            rest,
+            pressed,
+            off: rest.alpha(rest.a * 0.5),
+            ink: maia_theme::readable(ink, &on, 4.55, c.dark),
         }
     }
 
@@ -263,6 +297,23 @@ impl Look {
         el.shadow(down, blur, Color::BLACK.alpha(of(shadow)))
     }
 
+    /// `el`, which is glass, with the thin dark line around it and the shadow of `edge`.
+    fn lifted_by(&self, el: El, edge: Edge) -> El {
+        let of = |[light, dark]: [f32; 2]| if self.colors.dark { dark } else { light };
+        let line = Shadow {
+            spread: 0.5,
+            color: Color::BLACK.alpha(of(edge.line)),
+            ..Shadow::default()
+        };
+        let shadow = Color::BLACK.alpha(of(edge.shadow));
+        el.box_shadow(line).shadow(edge.down, edge.blur, shadow)
+    }
+
+    /// The ground of a box and of a round button that is on.
+    pub(crate) fn mac_box(&self) -> Color {
+        maia_theme::seen(self.over(BOXED), self.colors.lit)
+    }
+
     pub(crate) fn mac_place(&self) -> Color {
         self.over(PLACE)
     }
@@ -323,18 +374,77 @@ impl Look {
     ///
     /// Where no glass is wanted it is a solid ground with an edge.
     pub fn glass_ground(&self, el: El, pane: Pane, corner: f32) -> El {
-        let c = &self.colors;
         let corner = if self.round { corner } else { 0.0 };
-        if self.glass > 0.0 && !c.strong {
-            let around = Environment {
-                dark: c.dark,
-                reduce_motion: self.still,
-                strength: self.glass,
-                ..Environment::default()
-            };
-            return Glass::regular().radius(corner).on(el, around);
+        if !self.has_glass() {
+            return self.solid_ground(el, pane, corner);
         }
-        let el = el.fill(c.raised).radius(corner).continuous_corners();
+        let glass = Glass::regular().radius(corner);
+        let edge = match pane {
+            Pane::Panel | Pane::Bar => return glass.on(el, self.around()),
+            Pane::Menu => SMALL,
+            Pane::Dialog => LARGE,
+        };
+        // What opens over the window throws the shadow of a window, and the light at the rim is
+        // that of the glass.
+        let el = glass.without_shadow().on(el, self.around());
+        self.lifted_by(el, edge)
+    }
+
+    /// Whether anything is seen through glass: not where more contrast or less transparency is
+    /// wanted, nor in a program that cannot draw it.
+    pub fn has_glass(&self) -> bool {
+        maia_glass::DRAWN && self.glass > 0.0 && !self.colors.strong
+    }
+
+    /// What glass has to know of this window.
+    pub fn around(&self) -> Environment {
+        Environment {
+            dark: self.colors.dark,
+            increase_contrast: self.colors.strong,
+            reduce_transparency: self.glass <= 0.0,
+            reduce_motion: self.still,
+            strength: self.glass,
+            ..Environment::default()
+        }
+    }
+
+    /// The same look for what stands on glass over the content: whatever is behind it, a picture of
+    /// the night in a light window too, its words can be read.
+    #[must_use]
+    pub fn on_glass(&self) -> Self {
+        if !self.is_mac() || !self.has_glass() {
+            return self.clone();
+        }
+        let c = &self.colors;
+        let ends = maia_theme::ends_of_glass(c.dark);
+        // As pale as macOS has it or as little stronger as it takes. It lets the glass through, so
+        // that it is paler where the glass is light.
+        let over = if c.dark { Color::WHITE } else { Color::BLACK };
+        let is_read = |ink: &Color| {
+            let on = |ground| maia_theme::contrast(maia_theme::seen(*ink, ground), ground);
+            ends.iter().all(|ground| on(*ground) >= 4.55)
+        };
+        let mut shares = (50..=100_u8).map(|share| over.alpha(f32::from(share) / 100.0));
+        let quiet = shares.find(is_read).unwrap_or(over);
+        let read = |ink| maia_theme::readable(ink, &ends, 4.55, c.dark);
+        let colors = maia_theme::Colors {
+            quiet,
+            accent_text: read(c.accent_text),
+            danger: read(c.danger),
+            warn: read(c.warn),
+            good: read(c.good),
+            ..*c
+        };
+        Self { colors, ..*self }
+    }
+
+    /// `el` on the colour that stands in for glass, with its edge and its shadow.
+    pub(crate) fn solid_ground(&self, el: El, pane: Pane, corner: f32) -> El {
+        let corner = if self.round { corner } else { 0.0 };
+        let el = el
+            .fill(self.colors.raised)
+            .radius(corner)
+            .continuous_corners();
         match pane {
             Pane::Panel | Pane::Bar => self.edged(el, PANEL),
             Pane::Menu => self.edged(el, SMALL),

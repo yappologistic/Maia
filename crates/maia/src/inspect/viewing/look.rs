@@ -8,7 +8,7 @@ use maia_media::camera::{Camera, Place as Frame, wheel_factor};
 use maia_media::thumbnail::{Wanted, side_for};
 use maia_media::viewer::{Compare, Scene, Sight, Viewer};
 use maia_theme::{around_pictures, over_pictures};
-use maia_ui::{IconButton, Look, dot, icons, line, spinner, style};
+use maia_ui::{IconButton, Look, Pane, dot, icons, line, spinner, style};
 use rune::{Color, Cursor, Drag, El, Pixels, PointerEvent, SurfaceFit, Tx, WheelEvent};
 
 use super::{Deed, Pointer, Viewing};
@@ -154,7 +154,7 @@ impl App {
             .is_sliding()
             .then(|| rune::icon(&icons::PLAY, 13.0).color(c.accent_text));
         let taken = if wide >= ROOMY { 380.0 } else { 110.0 };
-        pill(look)
+        pill(look, 40.0)
             .key("viewer/name")
             .pin(Some(PAD), Some(PAD), None, None)
             .h(40.0)
@@ -556,7 +556,7 @@ fn names(look: &Look, viewer: &Viewer, size: [f32; 2], half: [f32; 2]) -> Vec<El
             .w(wide)
             .center()
             .child(
-                pill(look).px(12.0).h(28.0).max_w(wide - 24.0).child(
+                pill(look, 28.0).px(12.0).h(28.0).max_w(wide - 24.0).child(
                     line(words, style::META, look.colors.ink)
                         .truncate()
                         .min_w(0.0)
@@ -573,7 +573,7 @@ fn names(look: &Look, viewer: &Viewer, size: [f32; 2], half: [f32; 2]) -> Vec<El
 
 /// The ground of buttons. It has the pointer also where that rests on one of them.
 fn buttons_pill(look: &Look) -> El {
-    pill(look)
+    pill(look, 40.0)
         .px(4.0)
         .py(4.0)
         .on_hover_change(|app: &mut App, is_here: bool, _: &mut Tx| {
@@ -586,8 +586,12 @@ fn buttons_pill(look: &Look) -> El {
         })
 }
 
-/// A small dark ground for what lies over a picture.
-fn pill(look: &Look) -> El {
+/// A small dark ground, `high` points high, for what lies over a picture.
+fn pill(look: &Look, high: f32) -> El {
+    if look.is_mac() {
+        // On glass, and round at the ends, as buttons over content are there.
+        return look.glass_ground(rune::row().items_center(), Pane::Bar, high / 2.0);
+    }
     rune::row()
         .items_center()
         .radius(look.corner(style::CONTROL + 4.0))

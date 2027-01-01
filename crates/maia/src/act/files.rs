@@ -213,6 +213,7 @@ impl App {
 
     fn make(&mut self, folder: bool) {
         let into = self.tab().path.clone();
+        self.underway.named_last = None;
         let task = if folder {
             Task::NewFolder(into, "New folder".into())
         } else {
