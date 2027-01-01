@@ -315,7 +315,7 @@ mod tests {
         for name in ["letter.txt", "page.html", "tool", "code.ps1"] {
             std::fs::write(at.join(name), "").unwrap();
         }
-        let scripts = ["a & b.cmd", "50%.bat", "a^b.cmd", "me@home.BAT"];
+        let scripts = ["a & b.cmd", "50%.bat", "a^b.cmd", "a @.BAT"];
         for name in scripts {
             std::fs::write(at.join(name), "").unwrap();
         }
