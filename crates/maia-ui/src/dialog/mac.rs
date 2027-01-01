@@ -51,6 +51,18 @@ fn is_way_out(part: &El) -> bool {
     )
 }
 
+/// `foot` with the button that closes the dialog before all else in it for the keyboard. It stands in
+/// for the button in the corner that the other styles have: where nothing else asks for the keyboard
+/// it is there first, and also when what had it is gone. Return must not do something just because
+/// there is no button in the corner.
+fn with_the_way_out(mut foot: Vec<El>) -> Vec<El> {
+    if let Some(at) = foot.iter().position(is_way_out) {
+        let part = foot.remove(at);
+        foot.insert(at, part.tab_index(1));
+    }
+    foot
+}
+
 /// The element of `dialog`, which is not flush.
 pub(super) fn el<S: 'static>(
     dialog: Dialog<'_>,
@@ -114,11 +126,12 @@ pub(super) fn el<S: 'static>(
     let head = head.w_full().px(ROOM).pt(ROOM);
 
     let is_answered = dialog.alert || !dialog.foot.is_empty();
-    let foot = (!dialog.foot.is_empty()).then(|| {
+    let parts = with_the_way_out(dialog.foot);
+    let foot = (!parts.is_empty()).then(|| {
         if is_alert {
-            foot_of_alert(look, dialog.foot, wide - 2.0 * EDGE)
+            foot_of_alert(look, parts, wide - 2.0 * EDGE)
         } else {
-            foot(look, dialog.foot)
+            foot(look, parts)
         }
     });
     let mut panel = rune::col()
