@@ -95,6 +95,7 @@ impl<'a> Slider<'a> {
                 .size((to - from).max(0.0), way)
                 .radius(look.corner(way / 2.0))
         };
+        let way_of = |bar: El| if is_mac { look.mac_outlined(bar) } else { bar };
         let knob = rune::el()
             .pin(Some(at), Some((HIGH - knob_high) / 2.0), None, None)
             .size(knob_wide, knob_high)
@@ -157,12 +158,12 @@ impl<'a> Slider<'a> {
                 let to = ((to / step).round() * step).clamp(least, most);
                 pulled(state, to, drag.phase == Phase::Up, tx);
             })
-            .child(bar(0.0, width).fill(if is_mac {
+            .child(way_of(bar(0.0, width).fill(if is_mac {
                 look.mac_track()
             } else {
                 c.faint.mix(c.sheet, 0.45)
-            }))
-            .child(bar(0.0, at + knob_wide / 2.0).fill(c.tint))
+            })))
+            .child(way_of(bar(0.0, at + knob_wide / 2.0).fill(c.tint)))
             .child(knob)
     }
 }

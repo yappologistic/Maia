@@ -116,6 +116,9 @@ pub fn chord(keys: &str) -> String {
 
 /// `keys` as they are on a keyboard.
 pub fn key_caps(look: &Look, keys: &[String]) -> El {
+    if look.is_mac() {
+        return keys_at_end(look, keys, None);
+    }
     let c = &look.colors;
     let cap = |key: &String| {
         rune::row()
@@ -142,10 +145,11 @@ pub fn key_caps(look: &Look, keys: &[String]) -> El {
 
 /// `keys` at the end of a line that does what they do: as they are on a keyboard, or in the manner
 /// of Windows as quiet words, and in that of macOS as signs one after the other.
-pub(crate) fn keys_at_end(look: &Look, keys: &[String]) -> El {
+pub(crate) fn keys_at_end(look: &Look, keys: &[String], ink: Option<Color>) -> El {
     if look.is_mac() {
+        let ink = ink.unwrap_or(look.colors.quiet);
         let signs: String = keys.iter().map(|key| cap(key)).collect();
-        return line(signs, look.label(), look.colors.quiet).a11y_hidden();
+        return line(signs, look.label(), ink).a11y_hidden();
     }
     if !look.is_windows() {
         return key_caps(look, keys);
@@ -159,16 +163,17 @@ const TINT: f32 = 0.13;
 
 /// A few letters or a number on a ground of its own.
 pub fn badge(look: &Look, words: impl Into<String>, ink: Color) -> El {
+    let (ground, ink) = look.own_tint(ink, TINT);
     rune::row()
         .h(18.0)
         .px(6.0)
         .center()
         .radius(look.corner(9.0))
-        .fill(ink.alpha(TINT))
+        .fill(ground)
         .child(
             rune::text(words.into())
                 .font(style::SMALL)
-                .color(look.colors.on_own_tint(ink, TINT))
+                .color(ink)
                 .nowrap(),
         )
 }

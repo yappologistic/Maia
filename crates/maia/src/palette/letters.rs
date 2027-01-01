@@ -174,8 +174,9 @@ impl Finds for Marks {
             "Not there any more".to_owned()
         };
         let own = key.clone();
+        let on_row = &look.in_mac_row(shown.marked, true);
         let forget = IconButton::new(
-            look,
+            on_row,
             format!("marks/forget/{key}"),
             &icons::X,
             format!("Forget {letter}"),
@@ -196,7 +197,7 @@ impl Finds for Marks {
         let label = format!("{letter}, {name}, {more}");
         let parts = vec![
             // Letters are not all as wide.
-            rune::row().w(24.0).child(key_caps(look, &[letter])),
+            rune::row().w(24.0).child(key_caps(on_row, &[letter])),
             line(name, style::TEXT, ink).shrink(),
             rows::behind_name(line(more, style::META, inks.more).truncate_head()),
             rune::spacer(),

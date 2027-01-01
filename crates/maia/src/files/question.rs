@@ -318,7 +318,11 @@ fn choice(look: &Look, choice: Choice, first: bool) -> El {
         ))
         .a11y_hidden();
     // Who answers this often no longer reads it, so what cannot be taken back looks different.
-    let ink = if is_final { c.danger } else { c.quiet };
+    let ink = if is_final {
+        c.danger
+    } else {
+        look.quiet_on(look.answer_ground())
+    };
     // Return takes the first, which loses nothing.
     let row = if first {
         rune::row().autofocus()
@@ -344,7 +348,7 @@ fn choice(look: &Look, choice: Choice, first: bool) -> El {
                 .child(line(label, style::LABEL, c.ink))
                 .child(words(what, style::META, ink)),
         );
-    look.outlined(look.answers(row, Some(c.field)))
+    look.outlined(look.answers(row, Some(look.answer_ground())))
         .on_press(move |app: &mut App, tx: &mut Tx| {
             // The next question comes where this one was, under the second press of a double click.
             let is_read = app

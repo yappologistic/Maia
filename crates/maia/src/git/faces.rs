@@ -182,10 +182,11 @@ pub fn disc(look: &Look, picture: Option<&Pixels>, who: (&str, &str), size: f32)
         ..style::HEAD.lh(size)
     };
     let tint = if look.colors.dark { 0.28 } else { 0.16 };
-    disc.fill(own.alpha(tint)).child(
+    let (ground, ink) = look.own_tint(own, tint);
+    disc.fill(ground).child(
         rune::text(people::initials(name))
             .font(font)
-            .color(look.colors.on_own_tint(own, tint))
+            .color(ink)
             .nowrap(),
     )
 }
