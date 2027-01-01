@@ -11,7 +11,7 @@ mod table;
 use rune_core::Color;
 
 pub use accent::{OF_MAC, OF_WINDOWS};
-pub use mac::{closing_light, window_buttons};
+pub use mac::{closing_light, ends_of_glass, window_buttons};
 pub use table::{Shade, THEMES, Theme};
 
 /// The contrast text has to have, as WCAG AA asks for it.
@@ -310,6 +310,7 @@ impl Theme {
             accent: readable(accent, &grounds, VISIBLE, dark),
             tint: readable(accent, &grounds, VISIBLE, dark),
             on_tint: on(readable(accent, &grounds, VISIBLE, dark), Color::WHITE),
+            lit: readable(accent, &grounds, VISIBLE, dark),
             accent_text: written(accent),
             on_accent: on(readable(accent, &grounds, VISIBLE, dark), Color::WHITE),
             ink,
@@ -381,6 +382,9 @@ pub struct Colors {
     pub tint: Color,
     /// Text and signs on that.
     pub on_tint: Color,
+    /// The accent as the system has it, for what holds a sign in `on_tint` and no words: ticks,
+    /// switches and the ways of sliders.
+    pub lit: Color,
     /// Text in the accent.
     pub accent_text: Color,
     /// Text on the accent.

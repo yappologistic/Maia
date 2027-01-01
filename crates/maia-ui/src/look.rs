@@ -187,7 +187,7 @@ impl Look {
             } else {
                 Pane::Menu
             };
-            return self.glass_ground(el, pane, corner);
+            return self.solid_ground(el, pane, corner);
         }
         let el = el.fill(c.raised).radius(self.corner(corner));
         if self.is_windows() {
@@ -196,6 +196,20 @@ impl Look {
         el.border(1.0, c.edge)
             .shadow(2.0, 6.0, c.shadow.alpha(0.5))
             .shadow(12.0, 36.0, c.shadow)
+    }
+
+    /// The same for a menu, an alert or a note: where there is glass it stands on that.
+    pub fn floats(&self, el: El, corner: f32) -> El {
+        if !self.is_mac() {
+            return self.float(el, corner);
+        }
+        let corner = self.corner(corner);
+        let pane = if corner > mac::MENU {
+            Pane::Dialog
+        } else {
+            Pane::Menu
+        };
+        self.glass_ground(el, pane, corner)
     }
 
     /// `el` as something that can be pressed: what lies under it when the pointer is at it, when

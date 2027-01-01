@@ -3,9 +3,11 @@
 use maia_base::can;
 use maia_config::settings::WindowGround;
 use maia_desktop::appearance::{Appearance, Watch};
+use maia_ui::Style;
 use rune::WindowBackdrop;
 
 use super::Stage;
+use crate::manner;
 use crate::options::Options;
 
 /// What this system has, if it has any.
@@ -131,4 +133,22 @@ fn the_title_is_quieter_while_another_window_has_the_keyboard() {
         &["a.txt"]
     )));
     assert!(!quieter(Stage::new(&["a.txt"])), "Maia's own stays");
+}
+
+#[test]
+fn glass_goes_with_the_transparency_of_the_system_and_only_the_style_of_macos_has_it() {
+    let mut stage = Stage::new(&["a.txt"]);
+    for (style, translucent, glass) in [
+        (Style::Mac, true, 1.0),
+        (Style::Mac, false, 0.0),
+        (Style::Own, true, 0.0),
+    ] {
+        manner::play(Some(Style::Mac));
+        stage.app().settings.mac_style = style == Style::Mac;
+        desktop(&mut stage, translucent, false);
+        stage.app().settings_changed();
+        stage.pause();
+        assert_eq!(stage.app().look.glass, glass, "{style:?} {translucent}");
+    }
+    manner::play(None);
 }

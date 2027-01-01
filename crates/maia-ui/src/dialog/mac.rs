@@ -7,20 +7,22 @@
 
 use rune::{El, Tx};
 
-use super::{Dialog, body, main_first, stand_in_middle};
+use super::{Dialog, body, main_first, scrim};
 use crate::button::IconButton;
 use crate::icons;
 use crate::look::Look;
 use crate::mac;
 use crate::show::words;
+use crate::style;
 
 /// An alert, and how wide one is that has more to say.
 const WIDE: f32 = 260.0;
 const WIDER: f32 = 340.0;
 /// More letters than this are too many for the narrow one: it would be a column.
 const MANY: usize = 220;
-/// From the edges to what is said, and to the buttons.
+/// From the edges to what is said, in an alert more so at its sides, and to the buttons.
 const ROOM: f32 = 20.0;
+const ALERT: f32 = 22.0;
 const EDGE: f32 = 16.0;
 /// Between buttons beside each other, and below each other.
 const BESIDE: f32 = 8.0;
@@ -68,12 +70,14 @@ pub(super) fn el<S: 'static>(
     dialog: Dialog<'_>,
     close: impl Fn(&mut S, &mut Tx) + Clone + 'static,
 ) -> El {
-    let look = dialog.look;
-    let c = &look.colors;
     let is_alert = !dialog.foot.is_empty()
         && dialog.body.is_empty()
         && dialog.head.is_empty()
         && dialog.height.is_none();
+    // An alert is glass. A sheet with parts of its own has the ground of a window.
+    let on_glass = dialog.look.on_glass();
+    let look = if is_alert { &on_glass } else { dialog.look };
+    let c = &look.colors;
     let letters = dialog.about.chars().count();
     let wide = match (is_alert, letters > MANY) {
         (false, _) => dialog.width,
@@ -123,7 +127,8 @@ pub(super) fn el<S: 'static>(
             .children(shut)
             .pb(if dialog.body.is_empty() { ROOM } else { 12.0 })
     };
-    let head = head.w_full().px(ROOM).pt(ROOM);
+    let side = if is_alert { ALERT } else { ROOM };
+    let head = head.w_full().px(side).pt(ROOM);
 
     let is_answered = dialog.alert || !dialog.foot.is_empty();
     let parts = with_the_way_out(dialog.foot);
@@ -152,7 +157,16 @@ pub(super) fn el<S: 'static>(
     if let Some(height) = dialog.height {
         panel = panel.h(height);
     }
-    stand_in_middle(look, &dialog.key, panel)
+    let panel = if is_alert {
+        look.floats(panel, style::SHEET)
+    } else {
+        look.window_ground(panel, look.corner(style::SHEET))
+    };
+    let panel = look.grows(panel.clip_soft(0.0));
+    scrim(look, format!("{}/scrim", dialog.key))
+        .padding(16.0)
+        .justify_center()
+        .child(panel.max_w_full().shrink().min_h(0.0))
 }
 
 /// `part` as large as buttons of dialogs are, when it is one.

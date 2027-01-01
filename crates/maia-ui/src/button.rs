@@ -175,7 +175,7 @@ impl<'a> Button<'a> {
         let mut button = rune::row()
             .key(self.key)
             .h(look.high())
-            .px(12.0)
+            .px(if look.is_mac() { 12.5 } else { 12.0 })
             .gap(6.0)
             .center()
             .radius(look.corner(style::CONTROL))

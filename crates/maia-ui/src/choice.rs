@@ -37,7 +37,7 @@ fn check_of(look: &Look, on: bool, some: bool, side: f32) -> El {
     let filled = on || some;
     if look.is_mac() {
         let (ground, sign_ink) = if filled {
-            (c.tint, c.on_tint)
+            (c.lit, c.on_tint)
         } else {
             (look.mac_track(), c.ink)
         };
@@ -159,7 +159,7 @@ fn mac_switch<S: 'static>(
     let [long, high] = KNOB;
     // A little higher than it looks, so that it is hit.
     let over = (mac::REGULAR - height) / 2.0;
-    let ground = if on { c.tint } else { look.mac_track() };
+    let ground = if on { c.lit } else { look.mac_track() };
     let track = rune::el()
         .pin(Some(0.0), Some(over), None, None)
         .size(width, height)
@@ -289,7 +289,7 @@ impl<'a> Segments<'a> {
         let mut one = rune::row()
             .key(format!("{}/{place}", self.key))
             .h_full()
-            .px(if look.is_mac() { 11.0 } else { 10.0 })
+            .px(10.0)
             .center()
             .radius(if look.is_mac() {
                 look.corner(style::CONTROL)
@@ -451,7 +451,7 @@ impl<'a> Select<'a> {
             .child(list);
         rune::row()
             .child(field)
-            .portal(LISTS, self.look.float(menu, style::MENU))
+            .portal(LISTS, self.look.floats(menu, style::MENU))
     }
 
     /// What is always there: the choice that holds.
