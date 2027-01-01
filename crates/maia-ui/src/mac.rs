@@ -327,6 +327,12 @@ impl Look {
         Color::WHITE.alpha(if self.colors.dark { 0.85 } else { 1.0 })
     }
 
+    /// The same for a slider, whose knob lies on its own way: nothing is seen through that.
+    pub(crate) fn mac_pulled(&self) -> Color {
+        let light = if self.colors.dark { 0.867 } else { 1.0 };
+        maia_theme::seen(Color::WHITE.alpha(light), Color::BLACK)
+    }
+
     /// `el`, a control, with the line around it that it has where more contrast is wanted.
     pub(crate) fn mac_outlined(&self, el: El) -> El {
         self.mac_outlined_as(el, false)

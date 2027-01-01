@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use rune::{Color, Drag, El, Phase, Tx};
+use rune::{Drag, El, Phase, Tx};
 
 use crate::look::Look;
 use crate::shape::Style;
@@ -115,10 +115,7 @@ impl<'a> Slider<'a> {
         };
         let knob = knob.shadow(1.0, 3.0, c.shadow.alpha(0.3));
         let knob = match (look.is_windows(), c.dark) {
-            // It lies on its own way, so nothing is seen through it.
-            (_, dark) if is_mac => {
-                knob.fill(Color::WHITE.mix_premul(Color::BLACK, if dark { 0.13 } else { 0.0 }))
-            }
+            _ if is_mac => knob.fill(look.mac_pulled()),
             (true, dark) => {
                 let ground = if dark {
                     maia_theme::between(c.raised, c.ink, 0.1)

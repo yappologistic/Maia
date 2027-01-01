@@ -240,3 +240,12 @@ fn who_wants_less_transparency_or_more_contrast_sees_through_nothing() {
         assert_eq!(clear.around().increase_contrast, strong, "{who}");
     }
 }
+
+#[test]
+fn the_knob_of_a_slider_is_as_bright_as_that_of_macos() {
+    for (who, look) in looks() {
+        let [red, ..] = look.mac_pulled().premul_srgb(1.0);
+        let usual = if look.colors.dark { 221.0 } else { 255.0 };
+        assert!((red * 255.0 - usual).abs() < 1.0, "{who} {}", red * 255.0);
+    }
+}
