@@ -218,6 +218,8 @@ pub struct Settings {
     pub animations: bool,
     /// Whether what opens, closes and changes place glides, where anything moves.
     pub smooth_animations: bool,
+    /// The same for the window in the manner of Windows 11 or of macOS, whose own programs all do it.
+    pub style_animations: bool,
     /// Whether pointing at something says what it is.
     pub tooltips: bool,
     /// Every other row on a ground of its own.
@@ -383,6 +385,7 @@ impl Default for Settings {
             spacing: 1.0,
             animations: true,
             smooth_animations: false,
+            style_animations: true,
             tooltips: true,
             alt_rows: false,
             inactive_opacity: 0.85,

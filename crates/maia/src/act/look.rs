@@ -173,7 +173,7 @@ impl App {
             Command::ToggleRecentsOnTop => settings.recents_on_top,
             Command::ToggleReadme => settings.show_readme,
             Command::ToggleAnimations => settings.animations,
-            Command::ToggleSmooth => settings.animations && settings.smooth_animations,
+            Command::ToggleSmooth => settings.animations && manner::glides(settings),
             Command::ToggleRecents => settings.highlight_recents,
             Command::SavedView => tab.scope.is_some(),
             _ => return None,
@@ -216,8 +216,9 @@ impl App {
     /// Has things glide, or change at once. Where nothing moved at all, that is changed with it.
     fn toggle_smooth(&mut self) {
         let settings = &mut self.settings;
-        settings.smooth_animations = !(settings.animations && settings.smooth_animations);
-        settings.animations |= settings.smooth_animations;
+        let on = !(settings.animations && manner::glides(settings));
+        manner::set_glides(settings, on);
+        settings.animations |= on;
         self.keep_settings();
     }
 
