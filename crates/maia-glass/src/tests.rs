@@ -3,6 +3,7 @@
 use crate::cpu::{Ground, Painter, Piece, Px};
 use crate::glass::State;
 use crate::model::{Look, LookKind};
+use crate::scroll_edge::Side;
 use crate::slot::Slot;
 
 /// A picture in the order of the screen: blue, green, red, and nothing seen through it.
@@ -415,9 +416,11 @@ fn a_slot_arrives_as_it_was_sent() {
             }
         }
     }
-    let edge = Slot::Edge {
-        ground: [0.2, 0.4, 1.0],
-        share: 1.0,
-    };
-    assert_eq!(Slot::of(edge.packed()), edge);
+    for side in [Side::Top, Side::Bottom] {
+        for hard in [false, true] {
+            let ground = [0.2, 0.4, 1.0];
+            let edge = Slot::Edge { ground, side, hard };
+            assert_eq!(Slot::of(edge.packed()), edge);
+        }
+    }
 }

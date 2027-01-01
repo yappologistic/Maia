@@ -5,9 +5,10 @@ use rune::render::EffectSite;
 use crate::cpu::Piece;
 use crate::model::{Curve, DARK_LAYERS, LIGHT_LAYERS, RIM, RIM_EDGE, RIM_FALL, RIM_OVAL, Tone};
 use crate::paint::Placed;
+use crate::scroll_edge::{CLEAR, FALL, Side, WIDER};
 
 /// How many numbers a piece has.
-pub(super) const PIECE: usize = 108;
+pub(super) const PIECE: usize = 124;
 /// How many numbers one of the blurring steps has.
 pub(super) const STEP: usize = 16;
 
@@ -187,6 +188,29 @@ pub(super) fn of_piece(piece: &Piece, place: &Place, small: &Small) -> Numbers<P
     for line in &layers {
         numbers.put(line);
     }
+    let (ground, others) = material.veil.map_or_else(Default::default, |veil| {
+        let ([from, over], [times, less]) = (CLEAR, WIDER);
+        let kind = if veil.hard { 1.0 } else { 2.0 };
+        let foot = flag(veil.side == Side::Bottom);
+        let others = [
+            kind,
+            foot,
+            veil.end,
+            veil.share,
+            veil.half(),
+            FALL,
+            from,
+            over,
+            times,
+            less,
+            0.0,
+            0.0,
+            0.0,
+        ];
+        (veil.ground, others)
+    });
+    numbers.put(&ground);
+    numbers.put(&others);
     numbers.put(&place.clip);
     numbers.put(&place.fade.map(f32::from_bits));
     numbers.put(&place.origin);

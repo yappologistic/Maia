@@ -352,6 +352,22 @@ impl Painter {
         for ((x, pixel), spot) in self.line.iter_mut().enumerate().rev().zip(spots) {
             paint(pixel, x, spot, false);
         }
+        if let Some(veil) = &piece.material.veil {
+            let [cover, share] = veil.row(px(y) + 0.5, px(piece.height));
+            let [r, g, b] = veil.ground.map(|c| c * 255.0 * share + 0.5);
+            let cover = byte(cover);
+            for pixel in &mut self.line {
+                let [blue, green, red, _] = pixel.map(|c| f32::from(c) * (1.0 - share));
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "it lies between two bytes"
+                )]
+                let shown = [blue + b, green + g, red + r].map(|c| c as u8);
+                let [blue, green, red] = shown;
+                *pixel = [blue, green, red, cover];
+            }
+        }
         &self.line
     }
 

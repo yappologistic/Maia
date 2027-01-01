@@ -49,6 +49,19 @@ struct Piece {
     beyond: f32,
     curve: array<vec4f, 5>,
     layers: array<vec4f, 4>,
+    // What a bar lays over content: the colour, whether it does and ends at a line (1) or not (2),
+    // at which side it is, where it ends, how much there is, and how that falls
+    veil: vec3f,
+    veil_kind: f32,
+    veil_foot: f32,
+    veil_end: f32,
+    veil_share: f32,
+    veil_half: f32,
+    veil_fall: f32,
+    veil_from: f32,
+    veil_over: f32,
+    veil_times: f32,
+    veil_less: f32,
     clip: vec4f,
     fade: vec4<u32>,
     // Where the picture drawn to begins in the window, and its size
@@ -188,6 +201,17 @@ fn tone(color: vec3f, far: vec3f) -> vec3f {
     return glass * piece.keep + piece.add;
 }
 
+// How many points past the half of the veil a row is, and how much of the veil there is.
+fn depth(y: f32) -> vec2f {
+    let before = piece.veil_end - select(y, piece.size.y - y, piece.veil_foot > 0.5);
+    let past = piece.veil_half - before / piece.scale;
+    if piece.veil_kind < 1.5 {
+        return vec2f(past, clamp(before + 0.5, 0.0, 1.0));
+    }
+    let z = -past / piece.veil_fall;
+    return vec2f(past, 1.0 / (1.0 + exp(-(0.07056 * z * z + 1.5976) * z)));
+}
+
 @fragment
 fn glass(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let at = position.xy - piece.at;
@@ -210,12 +234,18 @@ fn glass(@builtin(position) position: vec4f) -> @location(0) vec4f {
     let seen = at + side * turned(point.yz, place, piece.oval) * bend;
 
     let inside = inside_of(seen);
-    let sharp = clamp(mix(piece.sharp_edge, piece.sharp_middle, inside), 0.0, 1.0);
+    var sharp = clamp(mix(piece.sharp_edge, piece.sharp_middle, inside), 0.0, 1.0);
     let sigma = piece.strength * (0.5 + 0.5 * inside);
     let room = piece.wide * piece.wide - piece.middle * piece.middle;
     var wide = 0.0;
     if room > 0.0 {
         wide = clamp((sigma * sigma - piece.middle * piece.middle) / room, 0.0, 1.0 - sharp);
+    }
+    let veil = depth(at.y);
+    if piece.veil_kind > 1.5 {
+        let clear = (veil.x - piece.veil_from + piece.veil_over) / piece.veil_over;
+        sharp = clamp(clear, 0.0, 1.0);
+        wide = clamp(veil.y * piece.veil_times - piece.veil_less, 0.0, 1.0) * (1.0 - sharp);
     }
     let pixel = piece.at + seen;
     let cell = (pixel - piece.grid) / piece.step;
@@ -237,6 +267,12 @@ fn glass(@builtin(position) position: vec4f) -> @location(0) vec4f {
         far = cell_of(far_picture, cell / piece.far_step + piece.beyond, piece.far_size);
     }
     var shown = clamp(tone(color, far), vec3f(0.0), vec3f(1.0));
+    var painted = 1.0;
+    if piece.veil_kind > 0.5 {
+        let fading = piece.veil_kind > 1.5;
+        painted = select(veil.y, 1.0, fading);
+        shown = mix(shown, piece.veil, piece.veil_share * select(1.0, veil.y, fading));
+    }
 
     if piece.rim_share > 0.0 {
         let points = point.x / piece.scale;
@@ -253,7 +289,7 @@ fn glass(@builtin(position) position: vec4f) -> @location(0) vec4f {
         shown = clamp(mix(shown, bright, clamp(light, 0.0, 1.0)), vec3f(0.0), vec3f(1.0));
     }
 
-    let cover = clamp(point.x + 0.5, 0.0, 1.0) * piece.opacity
+    let cover = painted * clamp(point.x + 0.5, 0.0, 1.0) * piece.opacity
         * clip_alpha(position.xy + piece.origin, piece.clip, piece.fade);
     if piece.linear_light > 0.5 {
         let low_part = shown / 12.92;

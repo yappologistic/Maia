@@ -7,6 +7,7 @@ use rune::render::{EffectPhase, Instance, Kind, effect_mark};
 use crate::card::Card;
 use crate::cpu::{Ground, Painter, Piece, Px};
 use crate::model::{Blur, Material, Tone, brightness};
+use crate::scroll_edge::{Side, Veil};
 use crate::slot::{MARK, Slot};
 
 /// Draws the glass of a window. Give it to `App::effect_compositor`; without it a piece of glass
@@ -162,14 +163,23 @@ impl Placed {
         };
         let [origin_x, origin_y] = origin;
         let (left, top) = (left - origin_x, top - origin_y);
-        let (x0, y0) = (whole(left)?, whole(top)?);
-        let (x1, y1) = (whole(left + wide)?, whole(top + high)?);
+        let (x0, mut y0) = (whole(left)?, whole(top)?);
+        let (x1, mut y1) = (whole(left + wide)?, whole(top + high)?);
         let (material, behind) = match Slot::of(instance.uv) {
             Slot::Piece(look) => {
                 let short = wide.min(high) / scale;
                 (look.material(short), if look.dark { 0.12 } else { 0.96 })
             }
-            Slot::Edge { ground, share } => (veil(ground, share), brightness(ground)),
+            Slot::Edge { ground, side, hard } => {
+                #[expect(clippy::cast_precision_loss, reason = "a window is not that large")]
+                let veil = Veil::new(ground, side, hard, (y1 - y0) as f32, scale);
+                let tail = whole(veil.tail())?;
+                match side {
+                    Side::Top => y1 += tail,
+                    Side::Bottom => y0 -= tail,
+                }
+                (under(veil), brightness(ground))
+            }
         };
         let radii = instance.radii;
         Some(Self {
@@ -266,20 +276,18 @@ pub(crate) fn lay(to: &mut Px, px: Px, share: f32) {
     }
 }
 
-/// What a bar lays over the content that goes under it: a blur, and most of the ground's colour.
-fn veil(ground: [f32; 3], share: f32) -> Material {
-    let through = 1.0 - share;
+/// The blur under `veil`. What the veil itself does is done for each row.
+fn under(veil: Veil) -> Material {
     let flat = Material::plain([0.0; 4], [0.0; 4]);
+    let [middle, wide] = veil.blur();
     Material {
-        tone: Tone {
-            level: ground.map(|c| c * share),
-            ..Tone::grey(0.0, through, through, 0.0)
-        },
+        tone: Tone::grey(0.0, 1.0, 1.0, 0.0),
         blur: Blur {
-            middle: 8.0,
-            wide: 8.0,
+            middle,
+            wide,
             ..flat.blur
         },
+        veil: Some(veil),
         ..flat
     }
 }

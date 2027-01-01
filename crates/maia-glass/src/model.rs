@@ -6,6 +6,7 @@
 //! are counted as the screen counts them, from 0 for none to 1 for all.
 
 use crate::glass::State;
+use crate::scroll_edge::Veil;
 
 /// A colour as the screen counts it, before it is cut to what a screen can show.
 pub(crate) type Rgb = [f32; 3];
@@ -120,9 +121,17 @@ pub(crate) struct Material {
     pub lens_reach: f32,
     /// How much the direction in which it is bent follows an oval in place of the outline.
     pub oval: f32,
+    /// What a bar lays over the content that goes under it, instead of all the rest but the blur.
+    pub veil: Option<Veil>,
 }
 
 impl Material {
+    /// How many times smaller the picture for the narrower blur may be, as `cpu::soft::step_for`
+    /// counts it: where light is bent a small picture shows, but not under a bar.
+    pub(crate) const fn coarse(&self) -> f32 {
+        if self.veil.is_some() { 2.0 } else { 0.8 }
+    }
+
     /// One colour that nothing is seen through, with a grey line around it.
     pub(crate) fn plain([r, g, b, _]: [f32; 4], [line, _, _, share]: [f32; 4]) -> Self {
         Self {
@@ -147,6 +156,7 @@ impl Material {
             lens_depth: 0.0,
             lens_reach: 0.0,
             oval: 0.0,
+            veil: None,
         }
     }
 }
@@ -398,6 +408,7 @@ impl Look {
                 LookKind::Regular | LookKind::Tinted(_) if !thin => OVAL,
                 _ => 0.0,
             },
+            veil: None,
         }
     }
 

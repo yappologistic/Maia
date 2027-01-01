@@ -203,7 +203,7 @@ impl Soft {
             1
         };
         let middle = sigma(blurs.middle);
-        let times = (step_for(middle * 0.8) / self.step).max(1);
+        let times = (step_for(middle * material.coarse()) / self.step).max(1);
         let step = self.step * times;
         let ground = ground.aligned(step);
         let seen = Seen { ground, behind };
@@ -246,9 +246,11 @@ impl Soft {
         let rows = self.middle.chunks_exact_mut(width).zip(wide);
         for (y, rows) in near.lines.clone().zip(rows) {
             let down = (px(y) + 0.5) * px(step) - from_y;
+            let veil = material.veil.as_ref();
+            let under = veil.map(|veil| veil.shares(down, through.size[1]));
             for (x, (cell, wide)) in near.columns.clone().zip(rows.0.iter_mut().zip(rows.1)) {
                 let inside = through.inside((px(x) + 0.5) * px(step) - from_x, down);
-                let [sharp, share] = blurs.shares(inside);
+                let [sharp, share] = under.unwrap_or_else(|| blurs.shares(inside));
                 *cell = toward(*cell, *wide, share / (1.0 - sharp).max(0.01));
                 let [.., last] = cell;
                 *last = sharp;

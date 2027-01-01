@@ -18,6 +18,8 @@ use crate::cpu::{Painter, Piece};
 use crate::glass::State;
 use crate::model::{Look, LookKind};
 use crate::paint::Placed;
+use crate::scroll_edge::Side;
+use crate::scroll_edge::tests::bar;
 use crate::sys::has_card;
 use crate::tests::{Picture, REST, painted, piece};
 use crate::{Environment, Glass, Painting};
@@ -249,6 +251,27 @@ fn the_card_and_the_processor_draw_the_same() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn the_card_and_the_processor_veil_the_same() {
+    let Some(gpu) = card() else { return };
+    let mut card = Card::default();
+    for hard in [false, true] {
+        for side in [Side::Top, Side::Bottom] {
+            for ground in [[255; 3], [30, 30, 30], [200, 220, 240]] {
+                for paper in 0..3 {
+                    let Placed { piece, at, .. } = bar(ground, side, hard, 52.0, 40.0);
+                    let picture = self::ground(paper);
+                    let one = by_processor(piece, at, &picture);
+                    let other = drawn(&gpu, &mut card, piece, at, &picture);
+                    let (mean, most, worst) = apart(&one, &other, picture.width, piece, at);
+                    println!("{side:?} hard {hard} {ground:?} {paper}: {mean:.2} {most} {worst}");
+                    assert!(mean <= 0.5 && most <= 2 && worst <= 4);
+                }
+            }
+        }
+    }
 }
 
 /// A window with one piece of glass for each kind, over a ground of two colours. The last of them

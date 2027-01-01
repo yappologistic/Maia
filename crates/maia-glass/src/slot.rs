@@ -3,6 +3,7 @@
 
 use crate::glass::State;
 use crate::model::{Look, LookKind};
+use crate::scroll_edge::Side;
 
 /// The places that hold glass, told from those of other painters.
 pub(crate) const MARK: u32 = 0x6c_61_73;
@@ -12,8 +13,13 @@ pub(crate) const MARK: u32 = 0x6c_61_73;
 pub(crate) enum Slot {
     /// A piece of glass.
     Piece(Look),
-    /// The ground of a bar that content goes under: its colour, and how much of it there is.
-    Edge { ground: [f32; 3], share: f32 },
+    /// What lies over the content that goes under a bar at `side`: the colour of its ground, and
+    /// whether it ends at a line.
+    Edge {
+        ground: [f32; 3],
+        side: Side,
+        hard: bool,
+    },
 }
 
 const EDGE: u32 = 4;
@@ -62,7 +68,10 @@ impl Slot {
                 let strength = u32::from(byte(look.strength));
                 (kind | state << 3 | flags << 5 | strength << 8, tint)
             }
-            Self::Edge { ground, share } => (EDGE | u32::from(byte(share)) << 8, bytes(ground)),
+            Self::Edge { ground, side, hard } => {
+                let foot = u32::from(side == Side::Bottom);
+                (EDGE | foot << 3 | u32::from(hard) << 4, bytes(ground))
+            }
         };
         [f32::from_bits(first), f32::from_bits(second), 0.0, 0.0]
     }
@@ -79,7 +88,12 @@ impl Slot {
             _ => {
                 return Self::Edge {
                     ground: color(second),
-                    share: strength,
+                    side: if first >> 3 & 1 == 1 {
+                        Side::Bottom
+                    } else {
+                        Side::Top
+                    },
+                    hard: first >> 4 & 1 == 1,
                 };
             }
         };
