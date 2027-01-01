@@ -458,5 +458,6 @@ pub(super) const LEFT_OUT: &[Command] = &[
     Command::ToggleSmooth,
     Command::ToggleSharePlace,
     // Of Windows.
+    Command::RunAsAdministrator,
     Command::SystemProperties,
 ];

@@ -59,6 +59,9 @@ pub const WINDOWS_STYLE: bool = false;
 pub const MAC_STYLE: bool = true;
 /// The system has a dialog of its own that says who may do what with a file.
 pub const SYSTEM_PROPERTIES: bool = false;
+/// The system starts a program with the rights of an administrator when it is asked to, after a
+/// question of its own.
+pub const RUN_AS_ADMINISTRATOR: bool = false;
 /// The newer version is put in place only when Maia has closed.
 pub const UPDATE_ON_LEAVING: bool = false;
 /// The window can be changed with the keys in the midst of a drag, which only one of the system's

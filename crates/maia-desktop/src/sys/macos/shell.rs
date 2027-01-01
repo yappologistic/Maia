@@ -64,6 +64,11 @@ pub(crate) fn properties(_: &Tools, _: &[PathBuf]) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
+/// Never asked for: `can::RUN_AS_ADMINISTRATOR`.
+pub(crate) fn run_as_administrator(_: &Tools, _: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
 pub(crate) fn open(tools: &Tools, path: &Path) -> io::Result<()> {
     say(tools.tool("open")?.arg(path))
 }

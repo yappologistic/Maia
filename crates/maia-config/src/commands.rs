@@ -118,6 +118,7 @@ impl Command {
             Self::SetDefault => can::OPEN_FOLDERS,
             Self::ShowInSystem => can::SHOW_IN_SYSTEM,
             Self::SystemProperties => can::SYSTEM_PROPERTIES,
+            Self::RunAsAdministrator => can::RUN_AS_ADMINISTRATOR,
             Self::PreviousVersions => can::SNAPSHOTS,
             Self::ConnectServer => can::NETWORK_PLACES,
             Self::Email => can::MAIL_FILES,
@@ -599,6 +600,8 @@ commands! {
         "Make copies of the selection in the same folder.", ["Ctrl+Shift+D"];
     OpenWith, "open_with", Files, "Open With…",
         "Pick an application to open the selection with.", [];
+    RunAsAdministrator, "run_as_administrator", Files, "Run as Administrator",
+        "Start the selected program with an administrator's rights, after Windows has asked.", [];
     OpenInEditor, "open_in_editor", Files, "Open in Editor",
         "Open the selected files in your code editor (chosen in Options).", ["F4"];
     ShowInSystem, "show_in_system", Files, "Show in Explorer",
