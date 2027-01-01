@@ -13,7 +13,13 @@ use crate::manner;
 use crate::options::{ALL, Deed};
 
 /// What the style has a value of its own for.
-const APART: [&str; 3] = ["Follow the desktop", "Striped rows", "Selection boxes"];
+const APART: [&str; 5] = [
+    "Follow the desktop",
+    "Striped rows",
+    "Selection boxes",
+    "Folders first",
+    "Add up folders",
+];
 
 /// The settings by the names that they have in the file.
 fn fields(of: &Settings) -> Map<String, Value> {

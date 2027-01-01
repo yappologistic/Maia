@@ -1,9 +1,12 @@
 //! Paints the places that [`crate::slot`] marks when Rune draws a frame of the window.
 
 use rune::compose::{CacheTrim, CpuEffectSite, CpuPaintFrame, EffectCompositor, PaintFrame};
+use rune::gpu::Device;
+use rune::render::{EffectPhase, Instance, Kind, effect_mark};
 
+use crate::card::Card;
 use crate::cpu::{Ground, Painter, Piece, Px};
-use crate::model::{Blur, Material, Rim, Tone, brightness};
+use crate::model::{Blur, Material, Tone, brightness};
 use crate::slot::{MARK, Slot};
 
 /// Draws the glass of a window. Give it to `App::effect_compositor`; without it a piece of glass
@@ -14,7 +17,18 @@ use crate::slot::{MARK, Slot};
 #[derive(Default)]
 pub struct Painting {
     painter: Painter,
+    card: Card,
     glass: bool,
+}
+
+#[cfg(test)]
+impl Painting {
+    pub(crate) fn with(card: Card) -> Self {
+        Self {
+            card,
+            ..Self::default()
+        }
+    }
 }
 
 /// More than this is given back as soon as a window rests.
@@ -22,8 +36,41 @@ const KEEP: usize = 24 << 20;
 
 impl EffectCompositor for Painting {
     fn render(&mut self, frame: &mut PaintFrame<'_>) {
+        self.glass = frame.effect_slots().any(|slot| slot.mark == MARK);
+        if !self.glass {
+            self.card.rest();
+            frame.prepare_ui();
+            frame.draw_ui();
+            return;
+        }
+        let card = &mut self.card;
+        let (device, queue) = (frame.device, frame.queue);
+        let clear = frame.clear_color();
+        if !card.begin(device, frame.device_key(), frame.format) {
+            plain(frame);
+            return;
+        }
         frame.prepare_ui();
-        frame.draw_ui();
+        frame.effects_unchanged();
+        frame
+            .ui
+            .draw_with_backdrop(frame.encoder, frame.target, clear, &mut |phase, site| {
+                if site.mark != MARK {
+                    return;
+                }
+                let placed = Placed::of(site.instance, site.origin);
+                match (phase, placed) {
+                    (EffectPhase::Backdrop(encoder), Some(placed)) => {
+                        card.soften((device, queue), encoder, site, &placed);
+                    }
+                    (EffectPhase::Draw(pass), Some(placed)) => {
+                        card.paint((device, queue), pass, site, &placed);
+                    }
+                    // It has no size, or lies where no window is
+                    (_, None) => {}
+                }
+            });
+        card.finish();
     }
 
     fn supports_cpu(&self) -> bool {
@@ -52,9 +99,19 @@ impl EffectCompositor for Painting {
             || self.painter.bytes() > KEEP
         {
             self.painter.clear();
+            self.card.rest();
             return true;
         }
         false
+    }
+
+    fn release_gpu(&mut self) {
+        self.card.clear();
+    }
+
+    fn summary(&mut self, _device: &Device) -> Option<String> {
+        let why = self.card.failed()?;
+        Some(format!("glass is plain, as the card refused it: {why}"))
     }
 
     fn draws_own(&self) -> bool {
@@ -66,38 +123,77 @@ impl EffectCompositor for Painting {
     }
 }
 
+/// Draws a frame with every piece of glass as the plain colour it falls back to. Rune has all that
+/// this takes, so it works where nothing of our own does.
+fn plain(frame: &mut PaintFrame<'_>) {
+    let fallen = |instance: &Instance| {
+        (instance.kind() == Some(Kind::Effect) && effect_mark(instance) == MARK)
+            .then(|| instance.effect_fallback_rect())
+            .flatten()
+            .unwrap_or(*instance)
+    };
+    let all: Vec<Instance> = frame.instances().iter().map(fallen).collect();
+    frame.prepare_ui_lists(&[&all]);
+    let clear = frame.clear_color();
+    frame.ui.draw(frame.encoder, frame.target, clear);
+}
+
+/// A piece of glass and where it lies in the picture that is drawn to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Placed {
+    pub piece: Piece,
+    /// Its left top corner, in pixels.
+    pub at: [i32; 2],
+    /// The brightness behind a ground that lets light through.
+    pub behind: f32,
+}
+
+impl Placed {
+    /// What `instance` asks for in a picture that begins at `origin` in the window.
+    pub(crate) fn of(instance: &Instance, origin: [f32; 2]) -> Option<Self> {
+        let scale = instance.params[3];
+        let scale = (scale.is_finite() && scale > 0.0).then_some(scale)?;
+        let [left, top, wide, high] = instance.rect;
+        let whole = |at: f32| {
+            let at = at.round();
+            #[expect(clippy::cast_possible_truncation, reason = "it is in the range")]
+            let whole = at as i32;
+            (at.abs() < 100_000.0).then_some(whole)
+        };
+        let [origin_x, origin_y] = origin;
+        let (left, top) = (left - origin_x, top - origin_y);
+        let (x0, y0) = (whole(left)?, whole(top)?);
+        let (x1, y1) = (whole(left + wide)?, whole(top + high)?);
+        let (material, behind) = match Slot::of(instance.uv) {
+            Slot::Piece(look) => {
+                let short = wide.min(high) / scale;
+                (look.material(short), if look.dark { 0.12 } else { 0.96 })
+            }
+            Slot::Edge { ground, share } => (veil(ground, share), brightness(ground)),
+        };
+        let radii = instance.radii;
+        Some(Self {
+            piece: Piece {
+                width: usize::try_from(x1 - x0).ok().filter(|side| *side > 0)?,
+                height: usize::try_from(y1 - y0).ok().filter(|side| *side > 0)?,
+                radii: radii.map(|r| if r.is_finite() { r.abs() } else { 0.0 }),
+                smooth: radii.iter().any(|r| *r < 0.0),
+                scale,
+                material,
+            },
+            at: [x0, y0],
+            behind,
+        })
+    }
+}
+
 /// Paints one place, or says that it cannot.
 fn paint(painter: &mut Painter, site: &mut CpuEffectSite<'_>) -> Option<()> {
     let ground = site.backdrop?;
-    let scale = (site.scale.is_finite() && site.scale > 0.0).then_some(site.scale)?;
-    let [left, top, wide, high] = site.instance.rect;
-    let whole = |at: f32| {
-        let at = at.round();
-        #[expect(clippy::cast_possible_truncation, reason = "it is in the range")]
-        let whole = at as i32;
-        (at.abs() < 100_000.0).then_some(whole)
-    };
-    let [origin_x, origin_y] = site.origin;
-    let (left, top) = (left - origin_x, top - origin_y);
-    let (x0, y0) = (whole(left)?, whole(top)?);
-    let (x1, y1) = (whole(left + wide)?, whole(top + high)?);
-    let radii = site.instance.radii;
-    let slot = Slot::of(site.data);
-    let (material, behind) = match slot {
-        Slot::Piece(look) => {
-            let short = wide.min(high) / scale;
-            (look.material(short), if look.dark { 0.12 } else { 0.96 })
-        }
-        Slot::Edge { ground, share } => (veil(ground, share), brightness(ground)),
-    };
-    let piece = Piece {
-        width: usize::try_from(x1 - x0).ok()?,
-        height: usize::try_from(y1 - y0).ok()?,
-        radii: radii.map(|r| if r.is_finite() { r.abs() } else { 0.0 }),
-        smooth: radii.iter().any(|r| *r < 0.0),
-        scale,
-        material,
-    };
+    let Placed { piece, at, behind } = Placed::of(site.instance, site.origin)?;
+    let [x0, y0] = at;
+    let whole = |side: usize| i32::try_from(side).ok();
+    let (x1, y1) = (x0 + whole(piece.width)?, y0 + whole(piece.height)?);
     let [gx, gy, width, height] = ground.rect();
     let from = |at: u32| i32::try_from(at).ok();
     let seen = Ground {
@@ -150,7 +246,7 @@ fn paint(painter: &mut Painter, site: &mut CpuEffectSite<'_>) -> Option<()> {
 }
 
 /// Lays a pixel of glass over what is there.
-fn lay(to: &mut Px, px: Px, share: f32) {
+pub(crate) fn lay(to: &mut Px, px: Px, share: f32) {
     let [b, g, r, cover] = px;
     if cover == 255 && share >= 1.0 {
         *to = px;
@@ -173,27 +269,17 @@ fn lay(to: &mut Px, px: Px, share: f32) {
 /// What a bar lays over the content that goes under it: a blur, and most of the ground's colour.
 fn veil(ground: [f32; 3], share: f32) -> Material {
     let through = 1.0 - share;
+    let flat = Material::plain([0.0; 4], [0.0; 4]);
     Material {
         tone: Tone {
             level: ground.map(|c| c * share),
             ..Tone::grey(0.0, through, through, 0.0)
         },
-        rim: Rim {
-            level: 0.0,
-            slope: 0.0,
-            chroma: 0.0,
-            share: 0.0,
-            around: true,
-        },
         blur: Blur {
             middle: 8.0,
             wide: 8.0,
-            sharp: [0.0; 2],
-            strength: 0.0,
-            far: 0.0,
+            ..flat.blur
         },
-        lens_depth: 0.0,
-        lens_reach: 0.0,
-        oval: 0.0,
+        ..flat
     }
 }

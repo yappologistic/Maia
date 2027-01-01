@@ -192,6 +192,22 @@ fn a_name_that_is_taken_on_the_way_into_an_archive_is_given_and_the_other_way_ro
     stage.comes_to("the new name", |stage| stage.names() == ["y.txt", "z.txt"]);
 }
 
+/// The folder can be read again in the moment in which the person goes to another tab. That the list
+/// is a new one then is no reason to keep the field.
+#[test]
+fn a_name_is_given_on_the_way_to_another_tab_while_the_folder_is_read() {
+    let mut stage = Stage::new(&["a.txt", "b.txt"]);
+    stage.run(Command::NewTab);
+    stage.select(&["a.txt"]);
+    stage.run(Command::Rename);
+    stage.write("c");
+    let tab = stage.app().tab_mut();
+    tab.view = std::sync::Arc::new((*tab.view).clone());
+    stage.run(Command::PrevTab);
+    assert!(stage.app().underway.rename.is_none(), "the field is left");
+    stage.comes_to("the new name", |stage| stage.names() == ["b.txt", "c.txt"]);
+}
+
 /// Going elsewhere takes the name. What was gone to stays chosen, in this list and in the other.
 #[test]
 fn a_press_elsewhere_takes_the_name_and_keeps_what_was_pressed() {

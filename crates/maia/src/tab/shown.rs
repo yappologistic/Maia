@@ -56,7 +56,7 @@ impl Tab {
             },
             show_hidden: rules.show_hidden,
             show_system: rules.show_system,
-            folders_first: rules.folders_first,
+            folders: rules.folders,
             pinned: Arc::clone(&rules.pinned),
             recent: Arc::clone(&rules.recent),
             only: self.limited.clone(),

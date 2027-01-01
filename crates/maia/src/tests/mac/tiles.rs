@@ -80,3 +80,28 @@ fn what_is_between_two_pictures_belongs_to_the_list() {
     stage.carry(between, (x + w / 2.0 - 112.0, between.1 + 12.0));
     assert_eq!(stage.chosen(), ["a.txt"]);
 }
+
+#[test]
+fn a_long_name_has_two_lines_and_keeps_its_ending() {
+    let long = "Meeting notes of the second week of March and what came after it.txt";
+    let mut stage = styled((900.0, 560.0), &[long, "short.txt"]);
+    stage.run(Command::ViewMedium);
+    let item = stage.item(long);
+    let elements = stage.window.elements();
+    let words = elements.iter().filter(|el| el.path.contains(&item));
+    let is_of_name = |text: &String| long.contains(text.as_str());
+    let lines: Vec<_> = words
+        .filter(|el| el.text.as_ref().is_some_and(is_of_name))
+        .collect();
+    let said: String = lines.iter().filter_map(|el| el.text.as_deref()).collect();
+    assert_eq!((lines.len(), said.as_str()), (2, long));
+    let [first, second] = [lines[0].rect, lines[1].rect];
+    assert!(
+        second[1] >= first[1] + first[3] - 0.5,
+        "one is below the other"
+    );
+    let [x, _, w, _] = stage.rect(&item);
+    for line in [first, second] {
+        assert!(line[0] >= x && line[0] + line[2] <= x + w, "{line:?}");
+    }
+}

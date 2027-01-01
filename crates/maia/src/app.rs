@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
+use maia_base::can;
 use maia_base::work::lock;
 use maia_config::{Keymap, Saved, Session, Settings};
 use maia_fs::look::{SaveScope, ViewSettings};
@@ -161,7 +162,10 @@ impl App {
         let mut app = Self {
             keymap: manner::keymap(&settings),
             find: Kept::default(),
-            input: Input::default(),
+            input: Input {
+                carries_by_box: can::CARRY_BY_BOX,
+                ..Input::default()
+            },
             look: Rc::new(dress(&settings, session.dark)),
             panels: Panels::new(Panel::new(2, first)),
             sidebar: Sidebar::new(&session),
@@ -520,7 +524,15 @@ impl App {
     }
 
     fn settings_known(&mut self) {
-        *lock(&self.engines.knowledge.settings) = Arc::new(self.settings.clone());
+        // It works on other threads, where nothing is known of a style.
+        let mut known = self.settings.clone();
+        let is_mac = manner::worn(&self.settings) == maia_ui::Style::Mac;
+        known.folder_sizes = manner::adds_up(&known);
+        known.mac_style = is_mac;
+        *lock(&self.engines.knowledge.settings) = Arc::new(known);
+        if self.sidebar.name_system(is_mac) {
+            self.drives_changed();
+        }
         self.pictures_known();
     }
 
@@ -779,7 +791,7 @@ fn rules(settings: &Settings, saved: &Saved, engines: &Engines) -> Rules {
     Rules {
         show_hidden: settings.show_hidden,
         show_system: settings.show_system,
-        folders_first: settings.folders_first,
+        folders: manner::folders(settings),
         other_disks: settings.cross_filesystems,
         pinned: Arc::new(saved.pinned.iter().cloned().collect()),
         recent: Arc::new(recent.unwrap_or_default()),

@@ -6,14 +6,18 @@ use crate::model::{Look, LookKind};
 use crate::slot::Slot;
 
 /// A picture in the order of the screen: blue, green, red, and nothing seen through it.
-struct Picture {
-    width: usize,
-    height: usize,
-    pixels: Vec<u8>,
+pub(crate) struct Picture {
+    pub width: usize,
+    pub height: usize,
+    pub pixels: Vec<u8>,
 }
 
 impl Picture {
-    fn new(width: usize, height: usize, color: impl Fn(usize, usize) -> [u8; 3]) -> Self {
+    pub(crate) fn new(
+        width: usize,
+        height: usize,
+        color: impl Fn(usize, usize) -> [u8; 3],
+    ) -> Self {
         let places = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
         let pixels = places.flat_map(|(x, y)| {
             let [r, g, b] = color(x, y);
@@ -26,7 +30,7 @@ impl Picture {
         }
     }
 
-    fn at(&self, at: [i32; 2]) -> Ground<'_> {
+    pub(crate) fn at(&self, at: [i32; 2]) -> Ground<'_> {
         Ground {
             pixels: &self.pixels,
             stride: self.width * 4,
@@ -37,7 +41,7 @@ impl Picture {
     }
 }
 
-const REST: Look = Look {
+pub(crate) const REST: Look = Look {
     kind: LookKind::Regular,
     state: State::Rest,
     dark: false,
@@ -54,7 +58,7 @@ fn look(dark: bool) -> Look {
     }
 }
 
-fn piece(look: Look, [width, height]: [usize; 2], radius: f32, scale: f32) -> Piece {
+pub(crate) fn piece(look: Look, [width, height]: [usize; 2], radius: f32, scale: f32) -> Piece {
     let short = width.min(height) as f32 / scale;
     Piece {
         width,
@@ -66,7 +70,7 @@ fn piece(look: Look, [width, height]: [usize; 2], radius: f32, scale: f32) -> Pi
     }
 }
 
-fn painted(painter: &mut Painter, piece: Piece, ground: Ground<'_>) -> Vec<Px> {
+pub(crate) fn painted(painter: &mut Painter, piece: Piece, ground: Ground<'_>) -> Vec<Px> {
     let Some(shape) = painter.begin(piece, ground, 0.5) else {
         return Vec::new();
     };
@@ -256,6 +260,8 @@ fn any_piece_over_any_ground_is_painted_without_a_fault() {
         let at = [dice.whole(300) as i32 - 150, dice.whole(300) as i32 - 150];
         let all = painted(&mut painter, piece, ground.at(at));
         assert_eq!(all.len(), size[0] * size[1]);
+        let anew = painted(&mut Painter::default(), piece, ground.at(at));
+        assert_eq!(first_change(&all, &anew), None, "{piece:?}");
     }
 }
 
