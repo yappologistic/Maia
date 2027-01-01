@@ -384,3 +384,23 @@ fn what_is_on_has_the_blue_that_macos_draws() {
         }
     }
 }
+
+#[test]
+fn a_bar_of_progress_goes_along_the_way_of_macos() {
+    // What is still to go, on the ground that it was measured on. More contrast changes nothing.
+    for (id, below, real) in [
+        (OF_MAC.0, 0xffffff, 0xf0f0f0),
+        (OF_MAC.1, 0x1b1b1b, 0x2d2d2d),
+    ] {
+        let theme = maia_theme::by_id(id);
+        for theme in [theme.clone(), theme.stronger()] {
+            let look = Look {
+                style: Style::Mac,
+                ..Look::new(theme.colors())
+            };
+            let red = |color: Color| color.premul_srgb(1.0)[0] * 255.0;
+            let made = red(seen(look.mac_way(), Color::srgb(below)));
+            assert!((made - red(Color::srgb(real))).abs() <= 1.0, "{id} {made}");
+        }
+    }
+}

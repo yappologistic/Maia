@@ -1,6 +1,8 @@
 //! What macOS 26 draws, measured there: heights, corners and shares of black or white. The parts
 //! ask [`Look`] for it, and only in the style of macOS.
 
+use std::f32::consts::PI;
+
 use maia_glass::{Environment, Glass};
 use rune::{Color, El, Shadow, Shape, TextStyle};
 
@@ -57,6 +59,9 @@ const FOUND: Share = ([0.103, 0.072], [0.22, 0.25]);
 const PLACE: Share = ([0.045, 0.078], [0.15, 0.15]);
 /// What lies over the accent in a box that is on.
 const BOXED: Share = ([0.024, 0.024], [0.086, 0.073]);
+/// What is still to go of a bar of progress, and the line below in it. More contrast changes neither.
+const WAY: Share = ([0.059, 0.079], [0.059, 0.079]);
+const BELOW: Share = ([0.033, 0.019], [0.033, 0.019]);
 /// The line around a field.
 const FRAME: Share = ([0.047, 0.044], [0.655, 0.645]);
 /// How much of its ink is left in what is off: usually, and where more contrast is wanted, light and
@@ -263,6 +268,17 @@ impl Look {
             ink: maia_theme::readable(ink, &on, 4.55, c.dark),
             faded: self.mac_faded(),
         }
+    }
+
+    /// The ground of what is still to go of a bar of progress.
+    pub(crate) fn mac_way(&self) -> Color {
+        self.over(WAY)
+    }
+
+    /// `el` with the fine line in its lower edge that such a bar has.
+    pub(crate) fn mac_sunk(&self, el: El) -> El {
+        let (none, below) = (Color::TRANSPARENT, self.over(BELOW));
+        el.border_linear_gradient(1.0, PI, [(0.0, none), (0.8, none), (0.88, below)])
     }
 
     pub(crate) fn mac_track(&self) -> Color {

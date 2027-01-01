@@ -289,12 +289,11 @@ pub fn meter(look: &Look, share: f32, color: Color) -> El {
 /// to go is a thin line.
 pub fn progress(look: &Look, share: f32, color: Color) -> El {
     if look.is_mac() {
-        // The line around it stays where nothing is done yet, and what is done lies over it.
         let way = rune::el()
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .radius(look.corner(4.0))
-            .fill(look.mac_card())
-            .border(1.0, look.mac_frame());
+            .fill(look.mac_way());
+        let way = look.mac_sunk(way);
         let done = rune::el()
             .h_full()
             .w_frac(share.clamp(0.0, 1.0))
