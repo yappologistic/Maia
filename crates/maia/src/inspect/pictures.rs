@@ -596,7 +596,9 @@ impl App {
                 generic: GenericNames::read(&data),
                 special: special_folders(&folders.home, &folders.config, trash),
                 known: known.collect(),
-                theme: configured_theme(&tools, &folders.config),
+                theme: can::ICON_THEMES
+                    .then(|| configured_theme(&tools, &folders.config))
+                    .flatten(),
             }
         });
         self.engines.pictures.reading = Some(reading);
@@ -606,6 +608,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::Stage;
 
     #[test]
     fn icons_of_the_finder_come_with_the_style_of_macos_alone() {
@@ -633,6 +636,19 @@ mod tests {
             manner::play(Some(Style::Mac));
         }
         manner::play(None);
+    }
+
+    /// On macOS no desktop could answer, and a program that starts while Maia itself does may crash,
+    /// which macOS then says of Maia.
+    #[test]
+    fn a_desktop_is_asked_for_its_icon_theme_only_where_it_has_one() {
+        let mut stage = Stage::new(&["a.txt"]);
+        let (_, asked) = stage.noting("gsettings");
+        stage.app().settings.system_icons = true;
+        stage.app().settings_changed();
+        stage.rest();
+        assert!(stage.app().engines.pictures.names.is_some());
+        assert_eq!(asked.exists(), can::ICON_THEMES);
     }
 
     #[test]
