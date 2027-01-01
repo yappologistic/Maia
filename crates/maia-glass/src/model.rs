@@ -357,6 +357,13 @@ static FLAT_LIGHT: [[f32; 4]; 4] = [
     [0.0; 4],
     [0.165, 0.0, 0.0, 0.0],
 ];
+/// The same in a window behind. In the dark no difference is known.
+static FLAT_LIGHT_BEHIND: [[f32; 4]; 4] = [
+    [250.0 * B, 0.0, 0.0, 0.0],
+    [0.0; 4],
+    [0.0; 4],
+    [0.165, 0.0, 0.0, 0.0],
+];
 static FLAT_DARK: [[f32; 4]; 4] = [
     [20.0 * B, 0.0, 0.0, 0.0],
     [0.0; 4],
@@ -520,6 +527,7 @@ impl Look {
     /// of the colours far around.
     fn faint(&self, clear: bool) -> Tone {
         let table = match (clear, self.dark) {
+            (false, false) if !self.active => &FLAT_LIGHT_BEHIND,
             (false, false) => &FLAT_LIGHT,
             (false, true) => &FLAT_DARK,
             (true, false) => &FLAT_CLEAR_LIGHT,
