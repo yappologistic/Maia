@@ -171,7 +171,7 @@ impl<'a> Slider<'a> {
             } else {
                 c.faint.mix(c.sheet, 0.45)
             })))
-            .child(way_of(bar(0.0, at + knob_wide / 2.0).fill(c.tint)))
+            .child(way_of(bar(0.0, at + knob_wide / 2.0).fill(c.lit)))
             .child(knob)
     }
 }

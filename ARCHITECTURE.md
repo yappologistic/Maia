@@ -132,9 +132,12 @@ All of it is in `crates/maia/src`. Where to begin:
 
 - **A command:** a line in `maia-config/src/commands.rs`, an arm in the module it belongs to. The palette,
   the key editor and menus know it from there. A test fails while nothing runs it.
-- **A shape:** `maia-ui` has two styles, Maia's own and that of Windows 11, and `maia-ui/src/shape.rs` says
-  where they differ. A part asks the look there and never which system it runs on. `manner.rs` in `maia`
-  says where the second can be had and turns it on.
+- **A shape:** `maia-ui` has three styles, Maia's own, that of Windows 11 and that of macOS 26, and
+  `maia-ui/src/shape.rs` says where they differ. A part asks the look there and never which system it runs
+  on. `manner.rs` in `maia` says where the other two can be had and turns them on.
+- **Glass:** say what kind and shape it is with `maia_glass::Glass` and put it on an element. The element
+  keeps its place, size and children. It is for what floats over the files, such as the toolbar, the
+  sidebar and menus, and never for the files themselves.
 - **A movement:** changes are seen at once. What glides when "Smooth animations" is on is in
   `maia-ui/src/motion.rs`, with all times and curves; what is done never waits for it.
 - **A theme:** a row in `maia-theme/src/table.rs`. Tests check that its text can be read.

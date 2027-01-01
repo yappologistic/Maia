@@ -148,7 +148,7 @@ pub fn key_caps(look: &Look, keys: &[String]) -> El {
 pub(crate) fn keys_at_end(look: &Look, keys: &[String], ink: Option<Color>) -> El {
     if look.is_mac() {
         let ink = ink.unwrap_or(look.colors.quiet);
-        let signs: String = keys.iter().map(|key| cap(key)).collect();
+        let signs: String = in_order(keys).into_iter().map(cap).collect();
         return line(signs, look.label(), ink).a11y_hidden();
     }
     if !look.is_windows() {
@@ -156,6 +156,48 @@ pub(crate) fn keys_at_end(look: &Look, keys: &[String], ink: Option<Color>) -> E
     }
     let keys: Vec<&str> = keys.iter().map(|key| cap(key)).collect();
     line(keys.join(TOGETHER), style::META, look.colors.quiet).a11y_hidden()
+}
+
+/// The keys that are held while another is pressed, in the order in which macOS writes them.
+const ORDER: [&str; 4] = ["Control", "Alt", "Shift", "Ctrl"];
+
+/// `keys` with those that are held in the order of macOS. Keys pressed one after the other stay as
+/// they are.
+fn in_order(keys: &[String]) -> Vec<&str> {
+    let mut keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    if let Some((_, held)) = keys.split_last_mut()
+        && held.iter().all(|key| ORDER.contains(key))
+    {
+        held.sort_by_key(|key| ORDER.iter().position(|it| it == key));
+    }
+    keys
+}
+
+/// How wide the column of each key that is held is in a menu of macOS, and the least that the one
+/// pressed with them has.
+const HELD: f32 = 14.0;
+const PRESSED: f32 = 11.0;
+
+/// `keys` at the end of a line of a menu of macOS: those that are held have a column each, and the
+/// one that is pressed with them begins at the same place in every line.
+pub(crate) fn keys_in_columns(look: &Look, keys: &[String]) -> El {
+    let ink = look.colors.quiet;
+    let keys = in_order(keys);
+    let (pressed, held) = keys
+        .split_last()
+        .map_or(("", keys.as_slice()), |(last, held)| (cap(last), held));
+    let held = held.iter().map(|key| {
+        let sign = cap(key);
+        let is_word = sign.chars().count() > 1;
+        rune::row()
+            .min_w(HELD)
+            .pr(if is_word { 4.0 } else { 0.0 })
+            .child(line(sign, look.label(), ink))
+    });
+    let pressed = rune::row()
+        .min_w(PRESSED)
+        .child(line(pressed.to_owned(), look.label(), ink));
+    rune::row().a11y_hidden().children(held).child(pressed)
 }
 
 /// How much of its colour is in the ground of a badge.
@@ -326,5 +368,19 @@ mod tests {
         ] {
             assert_eq!(straight(plain.into()), plain);
         }
+    }
+
+    #[test]
+    fn keys_that_are_held_are_written_in_the_order_of_macos() {
+        let order = |keys: &[&str]| {
+            let keys: Vec<String> = keys.iter().map(|key| (*key).to_owned()).collect();
+            in_order(&keys).join(" ")
+        };
+        assert_eq!(order(&["Ctrl", "Shift", "N"]), "Shift Ctrl N");
+        let all = ["Ctrl", "Shift", "Alt", "Control", "C"];
+        assert_eq!(order(&all), "Control Alt Shift Ctrl C");
+        assert_eq!(order(&["G", "G"]), "G G");
+        assert_eq!(order(&["Shift"]), "Shift");
+        assert_eq!(order(&[]), "");
     }
 }
