@@ -20,7 +20,9 @@ use maia_fs::tags::Tags;
 use maia_media::colours::ColourOrder;
 use maia_media::facts::{Fact, Facts as Insides};
 
+use crate::app::App;
 use crate::kinds::Kinds;
+use crate::manner;
 
 /// Everything a list may ask.
 pub struct Knowledge {
@@ -142,6 +144,21 @@ impl Knowledge {
             self.trash_reads.load(Ordering::Relaxed),
         ];
         parts.iter().fold(0, |sum, part| sum.wrapping_add(*part))
+    }
+}
+
+impl App {
+    /// Hands the settings to what works on other threads, where nothing is known of a style.
+    pub(crate) fn settings_known(&mut self) {
+        let mut known = self.settings.clone();
+        let is_mac = manner::worn(&self.settings) == maia_ui::Style::Mac;
+        known.folder_sizes = manner::adds_up(&known);
+        known.mac_style = is_mac;
+        *lock(&self.engines.knowledge.settings) = Arc::new(known);
+        if self.sidebar.name_system(is_mac) {
+            self.drives_changed();
+        }
+        self.pictures_known();
     }
 }
 

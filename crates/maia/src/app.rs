@@ -9,7 +9,6 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
 use maia_base::can;
-use maia_base::work::lock;
 use maia_config::{Keymap, Saved, Session, Settings};
 use maia_fs::look::{SaveScope, ViewSettings};
 use maia_fs::smart::SmartFolder;
@@ -521,19 +520,6 @@ impl App {
         self.look = Rc::new(self.dressed(self.theme()));
         self.rules_changed();
         self.follow_meaning();
-    }
-
-    fn settings_known(&mut self) {
-        // It works on other threads, where nothing is known of a style.
-        let mut known = self.settings.clone();
-        let is_mac = manner::worn(&self.settings) == maia_ui::Style::Mac;
-        known.folder_sizes = manner::adds_up(&known);
-        known.mac_style = is_mac;
-        *lock(&self.engines.knowledge.settings) = Arc::new(known);
-        if self.sidebar.name_system(is_mac) {
-            self.drives_changed();
-        }
-        self.pictures_known();
     }
 
     /// What lists show has changed for all of them.
