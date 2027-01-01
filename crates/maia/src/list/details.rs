@@ -24,6 +24,29 @@ use crate::tab::Tab;
 /// Between the edge of the sheet and the rows, and inside a row at its ends.
 const EDGE: f32 = 6.0;
 const INSIDE: f32 = 10.0;
+/// The same in the style of macOS, as Finder has them, and the corners of its rows.
+const MAC_EDGE: f32 = 10.0;
+const MAC_INSIDE: f32 = 8.0;
+const MAC_CORNER: f32 = 5.0;
+
+/// Between the edge of the list and the rows, and inside a row at its ends.
+fn around(look: &Look) -> [f32; 2] {
+    if look.is_mac() {
+        [MAC_EDGE, MAC_INSIDE]
+    } else {
+        [EDGE, INSIDE]
+    }
+}
+
+/// The type of what stands in a column besides the name, and of the titles.
+fn types(look: &Look) -> [rune::TextStyle; 2] {
+    if look.is_mac() {
+        [style::TEXT, crate::chrome::MAC_SMALL]
+    } else {
+        [style::META; 2]
+    }
+}
+
 /// The room above and below a row that stands by itself.
 const APART_ROWS: f32 = 1.0;
 /// One level of the tree.
@@ -61,10 +84,11 @@ pub(super) fn details(app: &App, panel: &Panel, room: [f32; 2], nothing: Option<
     } else {
         cells::NAMES
     };
-    let columns = cells::fit(columns, room[0] - (EDGE + INSIDE) * 2.0, names, |column| {
+    let ends = around(look).into_iter().sum::<f32>() * 2.0;
+    let columns = cells::fit(columns, room[0] - ends, names, |column| {
         cells::is_ordered_by(tab, column) || (column == Column::Size && !tab.shows_drives())
     });
-    let wide = columns.iter().map(|(_, width)| width).sum::<f32>() + (EDGE + INSIDE) * 2.0;
+    let wide = columns.iter().map(|(_, width)| width).sum::<f32>() + ends;
     // Halves of points add up to a little more than there is.
     let is_wider = wide > room[0] + 0.5;
     let wide = if is_wider { wide } else { room[0] };
@@ -127,13 +151,15 @@ fn rows(app: &App, panel: &Panel, columns: Arc<[(Column, f32)]>, wide: f32) -> E
                 };
                 match panel.tab().view.row(row) {
                     Some(Row::Item(item)) => app.seek(item_row(app, panel, item, row, &columns)),
-                    Some(Row::Group(at)) => app.seek(rune::row().h(high).px(EDGE).child(heading(
-                        &app.look,
-                        id,
-                        panel.tab(),
-                        at,
-                        high,
-                    ))),
+                    Some(Row::Group(at)) => {
+                        app.seek(rune::row().h(high).px(around(&app.look)[0]).child(heading(
+                            &app.look,
+                            id,
+                            panel.tab(),
+                            at,
+                            high,
+                        )))
+                    }
                     None => rune::el().h(high),
                 }
             },
@@ -164,7 +190,7 @@ fn titles(
     let grips = grips(look, panel, columns, high, is_wider);
     let line = rune::row()
         .size(wide, high)
-        .px(EDGE + INSIDE)
+        .px(around(look).into_iter().sum())
         .items_center()
         .children(cells)
         .children(grips);
@@ -192,6 +218,14 @@ fn titles(
 /// the manner of Windows a small one above them in the middle.
 fn order_sign(look: &Look, is_down: bool) -> El {
     let c = &look.colors;
+    if look.is_mac() {
+        let sign = if is_down {
+            &icons::CHEVRON_DOWN
+        } else {
+            &icons::CHEVRON_UP
+        };
+        return rune::icon(sign, 12.0).color(c.quiet);
+    }
     if !look.is_windows() {
         let sign = if is_down {
             &icons::ARROW_DOWN
@@ -230,7 +264,13 @@ fn title(app: &App, tab: &Tab, panel: Id, column: Column, [wide, high]: [f32; 2]
     };
     // In the manner of Windows the arrow says it by itself.
     let is_strong = ordered && !look.is_windows();
-    let words = line(name, style::META, if is_strong { c.ink } else { c.quiet });
+    let font = types(look)[1];
+    let font = if is_strong && look.is_mac() {
+        rune::TextStyle::new(11.0, 700.0).lh(14.0)
+    } else {
+        font
+    };
+    let words = line(name, font, if is_strong { c.ink } else { c.quiet });
     let cell = rune::row()
         .key(format!("title/{column:?}"))
         .size(wide, high)
@@ -265,7 +305,12 @@ fn title(app: &App, tab: &Tab, panel: Id, column: Column, [wide, high]: [f32; 2]
     let cell = if column.is_number() {
         cell.justify_end().children(arrow).child(words)
     } else {
-        cell.child(words).children(arrow).children(types)
+        // In the style of macOS the arrow is at the far end.
+        let far = (look.is_mac() && arrow.is_some()).then(|| rune::el().grow(1.0));
+        cell.child(words)
+            .children(far)
+            .children(arrow)
+            .children(types)
     };
     let Some(key) = column.sort_key() else {
         return cell;
@@ -306,7 +351,7 @@ fn funnel(look: &Look, panel: Id, some: bool) -> El {
 fn grips(look: &Look, panel: Id, columns: &[(Column, f32)], high: f32, is_wider: bool) -> Vec<El> {
     let c = &look.colors;
     let mut grips = Vec::new();
-    let mut x = EDGE + INSIDE;
+    let mut x = around(look).into_iter().sum::<f32>();
     let names = columns
         .iter()
         .position(|(column, _)| *column == Column::Name)
@@ -377,7 +422,8 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
     let c = &look.colors;
     let chosen = tab.choice.marks.has(id);
     let active = app.list_has_keys(panel.id);
-    let inks = c.inks(chosen);
+    let inks = super::inks_of(look, chosen, active);
+    let [edge, inside] = around(look);
     let cells = columns.iter().map(|&(column, width)| {
         if column == Column::Name {
             return names(app, panel, id, &item, width, inks);
@@ -392,7 +438,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
             Column::Usage => cell.children(usage(app, tab, id, inks.more)),
             _ => {
                 let text = cells::say(app, tab, id, &item, column);
-                let text = line(text, style::META, inks.more).truncate();
+                let text = line(text, types(look)[0], inks.more).truncate();
                 if column.is_number() {
                     cell.justify_end().child(text.align(Align::End))
                 } else {
@@ -407,7 +453,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
         .key(item_key(tab, id))
         .h(high - 2.0 * apart)
         .w_full()
-        .px(INSIDE)
+        .px(inside)
         .items_center()
         .hover_group_pointer()
         .role("row")
@@ -421,7 +467,12 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
             .corners(corners(look, tab, row))
             .children(super::chosen_bar(look, active).filter(|_| has_bar))
     } else {
-        let body = body.radius(look.corner(style::CONTROL)).hover_fill(c.hover);
+        let body = if look.is_mac() {
+            // Lists of macOS do not answer to a pointer that only passes.
+            body.radius(look.corner(MAC_CORNER))
+        } else {
+            body.radius(look.corner(style::CONTROL)).hover_fill(c.hover)
+        };
         if manner::has_stripes(&app.settings) && row % 2 == 1 {
             body.fill(c.stripe)
         } else {
@@ -434,7 +485,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
     let body = super::pale_whole(app, tab, id, body);
     let body = crate::files::lands_on_item(app, tab, id, &item, body);
     let body = handled(panel.id, id, body, chosen && !app.has_band(panel.id));
-    let row = rune::row().h(high).w_full().px(EDGE).py(apart);
+    let row = rune::row().h(high).w_full().px(edge).py(apart);
     row.child(body)
 }
 
@@ -442,6 +493,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
 fn corners(look: &Look, tab: &Tab, row: usize) -> [f32; 4] {
     let corner = |beside: Option<usize>| match beside.and_then(|row| tab.view.row(row)) {
         Some(Row::Item(id)) if tab.choice.marks.has(id) && !look.is_windows() => 0.0,
+        _ if look.is_mac() => look.corner(MAC_CORNER),
         _ => look.corner(style::CONTROL),
     };
     let (top, bottom) = (corner(row.checked_sub(1)), corner(row.checked_add(1)));

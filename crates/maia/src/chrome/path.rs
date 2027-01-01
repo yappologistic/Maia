@@ -4,7 +4,7 @@ use std::path::{Component, Path, PathBuf};
 
 use maia_base::names;
 use maia_base::paths;
-use maia_ui::{IconButton, Look, icons, line, style};
+use maia_ui::{IconButton, Look, Style, icons, line, style};
 use rune::{Cursor, El, Tx};
 
 use crate::app::App;
@@ -100,6 +100,11 @@ const SIDE: f32 = 15.0;
 const SIGN: f32 = 21.0;
 /// The most room the name of a step takes.
 const NAME: f32 = 210.0;
+
+/// How high the path is.
+fn high(look: &Look) -> f32 {
+    if look.is_mac() { 26.0 } else { style::HIGH }
+}
 
 /// How wide a step is, or a little more: the name, what is around it and what stands before it.
 fn width(step: &Step) -> f32 {
@@ -197,8 +202,10 @@ fn parted(app: &App, panel: &Panel, room: f32) -> El {
     let c = &look.colors;
     let steps = steps_of(app, panel);
     let mut widths: Vec<f32> = steps.iter().map(width).collect();
-    if let Some(first) = widths.first_mut() {
-        *first += SIGN;
+    // In the style of macOS each has its sign, as in Finder.
+    let signs = if look.is_mac() { widths.len() } else { 1 };
+    for wide in widths.iter_mut().take(signs) {
+        *wide += SIGN;
     }
     // Where even the last one is cut, nothing stands before it.
     let is_tight = room < least(app, panel);
@@ -209,7 +216,7 @@ fn parted(app: &App, panel: &Panel, room: f32) -> El {
     let mut row = rune::row()
         .key(format!("crumbs/{id}"))
         .w(room)
-        .h(style::HIGH)
+        .h(high(look))
         .items_center()
         .hover_group();
     let first_left_out = usize::from(has_first);
@@ -232,7 +239,7 @@ fn parted(app: &App, panel: &Panel, room: f32) -> El {
         if let Some(before) = before.and_then(|at| steps.get(at)) {
             row = row.child(chevron(look, id, before, Some(step)));
         }
-        let sign = (at == 0).then(|| {
+        let sign = (at < signs).then(|| {
             let is_smart = tab.smart.is_some();
             let icon = if is_smart {
                 app.icon_of(tab)
@@ -240,7 +247,11 @@ fn parted(app: &App, panel: &Panel, room: f32) -> El {
                 app.icon_of_path(&step.path)
             };
             let own = app.place_sign(&step.path, icon, SIDE);
-            let ink = if at == last { c.accent_text } else { c.quiet };
+            let ink = if at == last && !look.is_mac() {
+                c.accent_text
+            } else {
+                c.quiet
+            };
             own.filter(|_| !is_smart)
                 .unwrap_or_else(|| rune::icon(icon, SIDE).color(ink))
         });
@@ -256,7 +267,7 @@ fn parted(app: &App, panel: &Panel, room: f32) -> El {
     // menu of a folder and the keys have it.
     let rest = rune::el()
         .key(format!("type-path/{id}"))
-        .h(style::HIGH)
+        .h(high(look))
         .grow(1.0)
         .min_w(REST)
         .label("Type a path")
@@ -316,7 +327,7 @@ fn plain(app: &App, panel: &Panel, room: f32) -> El {
     let row = rune::row()
         .key(format!("crumb/{}", path.display()))
         .w(room)
-        .h(style::HIGH)
+        .h(high(look))
         .px(7.0)
         .items_center()
         .radius(look.corner(style::CONTROL))
@@ -362,20 +373,25 @@ fn chevron(look: &Look, panel: u64, step: &Step, next: Option<&Step>) -> El {
 
 fn crumb(look: &Look, panel: u64, name: &str, sign: Option<El>, step: &Step) -> El {
     let c = &look.colors;
+    let ([high, around, gap], font, ink) = match look.style {
+        Style::Own => ([26.0, 7.0, 6.0], look.label(), c.ink),
+        Style::Windows => ([24.0, 8.0, 6.0], look.label(), c.ink),
+        Style::Mac => ([20.0, 5.0, 5.0], super::MAC_SMALL, c.quiet),
+    };
     let to = step.path.clone();
     let (aside, own) = (to.clone(), to.clone());
     let row = rune::row()
         .key(format!("crumb/{}", step.path.display()))
-        .h(if look.is_windows() { 24.0 } else { 26.0 })
-        .px(if look.is_windows() { 8.0 } else { 7.0 })
-        .gap(6.0)
+        .h(high)
+        .px(around)
+        .gap(gap)
         .items_center()
         .radius(look.corner(style::CONTROL))
         .role("link")
         .label(format!("Go to {name}"))
         .children(sign)
         .child(
-            line(name, look.label(), c.ink)
+            line(name, font, ink)
                 .truncate_middle()
                 .shrink()
                 .min_w(0.0)

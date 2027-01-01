@@ -1,5 +1,5 @@
-//! The window in the manner of Windows 11, as on a computer that has it: the accent colour is made
-//! up, and Maia's own letters stand in for those of the system.
+//! The window in the manner of Windows 11 and of macOS 26, as on a computer that has it: the accent
+//! colour is made up, and Maia's own letters and signs stand in for those of the system.
 
 use maia_desktop::appearance::{Appearance, Scheme, Watch};
 use maia_fs::kind::Kind;
@@ -13,6 +13,8 @@ use crate::tab::{Moment, Reach, Step};
 /// The usual accent of Windows, and one that is hard to write on.
 const BLUE: [f32; 3] = [0.0, 0.47, 0.83];
 const YELLOW: [f32; 3] = [1.0, 0.95, 0.0];
+/// The usual accent of macOS.
+const MAC_BLUE: [f32; 3] = [0.0, 0.478, 1.0];
 
 /// Other scenes in that manner, light and dark.
 pub(super) const ALL: &[Scene] = &[
@@ -67,7 +69,38 @@ pub(super) const ALL: &[Scene] = &[
         put_on(app, Scheme::Dark, YELLOW);
         play(app, "details");
     }),
+    ("mac-home", |app| mac(app, Scheme::Light, "home")),
+    ("mac-home-dark", |app| mac(app, Scheme::Dark, "home")),
+    ("mac-list", |app| mac(app, Scheme::Light, "details")),
+    ("mac-list-dark", |app| mac(app, Scheme::Dark, "details")),
+    ("mac-tiles", |app| mac(app, Scheme::Light, "tiles")),
+    ("mac-tiles-dark", |app| mac(app, Scheme::Dark, "tiles")),
+    ("mac-split", |app| mac(app, Scheme::Light, "split")),
+    ("mac-split-dark", |app| mac(app, Scheme::Dark, "split")),
+    ("mac-tabs", |app| {
+        put_on_like(app, desktop(Scheme::Light, MAC_BLUE), Style::Mac);
+        tabs(app);
+    }),
+    ("mac-tabs-dark", |app| {
+        put_on_like(app, desktop(Scheme::Dark, MAC_BLUE), Style::Mac);
+        tabs(app);
+    }),
+    ("mac-columns", |app| mac(app, Scheme::Light, "view-columns")),
+    ("mac-options", |app| mac(app, Scheme::Light, "cmd-options")),
+    ("mac-options-dark", |app| {
+        mac(app, Scheme::Dark, "cmd-options");
+    }),
 ];
+
+/// The scene called `scene` in the style of macOS.
+fn mac(app: &mut App, scheme: Scheme, scene: &str) {
+    put_on_like(app, desktop(scheme, MAC_BLUE), Style::Mac);
+    play(app, scene);
+    if scene == "tiles" {
+        app.tab_mut().step(Step::By(1), Reach::One);
+        app.tab_mut().step(Step::By(1), Reach::Run);
+    }
+}
 
 fn light(app: &mut App, scene: &str) {
     put_on(app, Scheme::Light, BLUE);
@@ -79,16 +112,23 @@ fn dark(app: &mut App, scene: &str) {
     play(app, scene);
 }
 
-/// Puts the style on for every scene, as the environment variable `MAIA_MANNER` asks: `light` or
-/// `dark`, and after that `strong` for the strongest contrast or an accent like `ffb900`.
+/// Puts a style on for every scene, as the environment variable `MAIA_MANNER` asks: `mac` for that
+/// of macOS, else it is that of Windows, `light` or `dark`, and after that `strong` for the strongest
+/// contrast or an accent like `ffb900`.
 pub fn as_asked(app: &mut App) {
     let Ok(asked) = std::env::var("MAIA_MANNER") else {
         return;
     };
-    let mut desktop = desktop(Scheme::Light, BLUE);
+    let is_mac = asked.split_whitespace().any(|word| word == "mac");
+    let (style, accent) = if is_mac {
+        (Style::Mac, MAC_BLUE)
+    } else {
+        (Style::Windows, BLUE)
+    };
+    let mut desktop = desktop(Scheme::Light, accent);
     for word in asked.split_whitespace() {
         match word {
-            "light" => {}
+            "light" | "mac" => {}
             "dark" => desktop.scheme = Some(Scheme::Dark),
             "strong" => desktop.high_contrast = true,
             _ => {
@@ -98,12 +138,12 @@ pub fn as_asked(app: &mut App) {
             }
         }
     }
-    put_on_like(app, desktop);
+    put_on_like(app, desktop, style);
 }
 
 /// Turns the style on as the switch does, on a desktop with this `accent`.
 pub fn put_on(app: &mut App, scheme: Scheme, accent: [f32; 3]) {
-    put_on_like(app, desktop(scheme, accent));
+    put_on_like(app, desktop(scheme, accent), Style::Windows);
 }
 
 fn desktop(scheme: Scheme, accent: [f32; 3]) -> Appearance {
@@ -114,12 +154,16 @@ fn desktop(scheme: Scheme, accent: [f32; 3]) -> Appearance {
     }
 }
 
-fn put_on_like(app: &mut App, desktop: Appearance) {
-    manner::play(Some(Style::Windows));
+fn put_on_like(app: &mut App, desktop: Appearance, style: Style) {
+    manner::play(Some(style));
     app.engines.appearance = Some(Watch::stand_in(desktop));
     // The pictures are as light or dark as that desktop, whatever the settings here say.
-    app.settings.follow_system_theme = true;
-    manner::turn(&mut app.settings, true);
+    if style == Style::Mac {
+        app.settings.mac_style = true;
+    } else {
+        manner::turn(&mut app.settings, true);
+    }
+    manner::follow_desktop(&mut app.settings, true);
     app.settings_changed();
     app.poll_appearance();
 }

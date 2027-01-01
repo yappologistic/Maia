@@ -1,0 +1,84 @@
+//! The foot of a panel: the path as folders to press, and below it what is in the folder.
+
+use maia_ui::line;
+use rune::El;
+
+use super::{SMALL, rule};
+use crate::app::App;
+use crate::chrome::foot::{Said, said_of};
+use crate::chrome::path;
+use crate::files;
+use crate::panel::Panel;
+
+/// How high the path and the line below it are, each with the rule above it.
+const EACH: f32 = 28.0;
+/// Both.
+pub const HIGH: f32 = 2.0 * EACH;
+/// A panel narrower than this has the words alone, and one narrower than the second has less of
+/// the jobs.
+const NARROW: f32 = 420.0;
+
+/// The foot of `panel`, `wide` points wide.
+pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
+    let look = &app.look;
+    let c = &look.colors;
+    let Said {
+        words,
+        free,
+        waiting,
+        busy,
+    } = said_of(app, panel);
+    let words = match (words.is_empty(), free) {
+        (false, Some(free)) => format!("{words}, {free} available"),
+        (true, Some(free)) => format!("{free} available"),
+        (_, None) => words,
+    };
+    let is_last = app.panels.tree.leaves().last() == Some(&panel.id);
+    let jobs = is_last.then(|| files::chip(app, wide < NARROW)).flatten();
+    let is_roomy = wide >= NARROW;
+    let ring = is_roomy.then(|| crate::chrome::kinds::ring(look, panel));
+    // Both sides are as wide as each other, so that the words are in the middle.
+    let side = || {
+        rune::row()
+            .grow(1.0)
+            .flex_basis(0.0)
+            .min_w(0.0)
+            .gap(8.0)
+            .items_center()
+    };
+    let words = waiting.unwrap_or_else(|| {
+        line(words, SMALL, c.quiet)
+            .truncate()
+            .shrink()
+            .min_w(0.0)
+            .key(format!("said/{}", panel.id))
+    });
+    let state = rune::row()
+        .key(format!("foot/{}", panel.id))
+        .size(wide, EACH - 1.0)
+        .px(12.0)
+        .gap(8.0)
+        .items_center()
+        .role("status")
+        .child(
+            side()
+                .children(crate::git::foot_branch(app, panel, wide))
+                .children(crate::git::foot_changes(app, panel, wide)),
+        )
+        .child(words)
+        .children(busy)
+        .child(side().justify_end().children(ring.flatten()).children(jobs));
+    let path = rune::row()
+        .key(format!("path/{}", panel.id))
+        .size(wide, EACH - 1.0)
+        .px(8.0)
+        .items_center()
+        .child(path::crumbs(app, panel, wide - 16.0));
+    rune::col()
+        .size(wide, HIGH)
+        .fill(c.sheet)
+        .child(rule(look))
+        .child(path)
+        .child(rule(look))
+        .child(state)
+}

@@ -213,7 +213,7 @@ pub fn tools(app: &App, panel: &Panel, rect: Rect) -> El {
         .child(more)
 }
 
-fn is_filtered(tab: &Tab) -> bool {
+pub(super) fn is_filtered(tab: &Tab) -> bool {
     !tab.filter.text.is_empty() || tab.searches_contents()
 }
 
@@ -239,7 +239,7 @@ pub(super) fn beside_button(app: &App, panel: &Panel) -> El {
 /// What the button for a second panel does in the panel `id`, where there is one. The first panel
 /// opens another as long as it is alone, and the others close themselves. What closes the second is
 /// then where the pointer has just opened it.
-fn split_command(app: &App, id: Id) -> Option<Command> {
+pub(super) fn split_command(app: &App, id: Id) -> Option<Command> {
     if !app.settings.split_button {
         None
     } else if app.panels.count() == 1 {
@@ -310,6 +310,11 @@ pub(super) fn with_quick_menu(button: El, id: Id) -> El {
 
 /// The field that filters the list of `panel`, with its buttons while it is `used`.
 fn filter(app: &App, panel: &Panel, wide: f32, used: bool) -> El {
+    field(app, panel, wide, used)
+}
+
+/// The same for a bar of another style. In that of macOS the glass around it is its ground.
+pub(super) fn field(app: &App, panel: &Panel, wide: f32, used: bool) -> El {
     let (look, tab, id) = (&app.look, panel.tab(), panel.id);
     let clear = is_filtered(tab).then(|| {
         IconButton::new(look, format!("{id}/clear"), &icons::WINDOW_CLOSE, "Clear")
@@ -326,25 +331,30 @@ fn filter(app: &App, panel: &Panel, wide: f32, used: bool) -> El {
     let field = TextField::new(look, filter_key(id), &tab.filter, "Filter")
         .hint(hint)
         .spans(filter_spans(look, tab))
-        .icon(&icons::LIST_FILTER)
+        .icon(if look.is_mac() {
+            &icons::SEARCH
+        } else {
+            &icons::LIST_FILTER
+        })
         .wrong(!tab.wanted().mistakes_at.is_empty())
-        .end(ends.into_iter().flatten().chain(clear))
-        .el(
-            move |app: &mut App| {
-                // The panel is there as long as its field is.
-                match app.panels.get_mut(id) {
-                    Some(panel) => &mut panel.tab_mut().filter,
-                    None => &mut app.input.nowhere,
-                }
-            },
-            move |app: &mut App, _: &mut Tx| {
-                app.panels.focus(id);
-                if let Some(tab) = app.tab_of_mut(id) {
-                    tab.filter_changed();
-                }
-            },
-            move |app: &mut App, tx: &mut Tx| app.filter_done(id, tx),
-        );
+        .end(ends.into_iter().flatten().chain(clear));
+    let field = if look.is_mac() { field.bare() } else { field };
+    let field = field.el(
+        move |app: &mut App| {
+            // The panel is there as long as its field is.
+            match app.panels.get_mut(id) {
+                Some(panel) => &mut panel.tab_mut().filter,
+                None => &mut app.input.nowhere,
+            }
+        },
+        move |app: &mut App, _: &mut Tx| {
+            app.panels.focus(id);
+            if let Some(tab) = app.tab_of_mut(id) {
+                tab.filter_changed();
+            }
+        },
+        move |app: &mut App, tx: &mut Tx| app.filter_done(id, tx),
+    );
     rune::row().w(wide).child(field.grow(1.0))
 }
 

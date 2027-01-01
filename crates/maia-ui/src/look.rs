@@ -73,8 +73,11 @@ impl Look {
             // The usual there, as it is seen.
             return self.seen((32.0 * self.room).round().max(22.0));
         }
-        let usual = if self.is_mac() { mac::REGULAR } else { 28.0 };
-        (usual * self.room).round().max(20.0)
+        if self.is_mac() {
+            // As Finder has them.
+            return (20.0 * self.room).round().max(18.0);
+        }
+        (28.0 * self.room).round().max(20.0)
     }
 
     /// What is drawn as `points` when all of the window is as large as its style has it: sizes

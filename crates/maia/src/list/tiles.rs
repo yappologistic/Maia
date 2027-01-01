@@ -22,6 +22,39 @@ const INSIDE: f32 = 8.0;
 /// The height of a line of a name.
 const LINE: f32 = 16.0;
 
+/// In the style of macOS: how far the ground of a chosen item goes beyond its picture, the corner of
+/// that and of the ground of its name, and what is beside the name.
+const BEYOND: f32 = 4.0;
+const CORNERS: [f32; 2] = [6.0, 5.0];
+const BESIDE: f32 = 4.0;
+
+/// The picture and the name of an item that `is_chosen` on their grounds, as Finder has them.
+fn on_grounds(look: &Look, [picture, name]: [El; 2], is_chosen: bool, has_keys: bool) -> [El; 2] {
+    let c = &look.colors;
+    let grey = c.ink.alpha(0.1);
+    let behind = is_chosen.then(|| {
+        let side = Some(-BEYOND);
+        rune::el()
+            .pin(side, side, side, side)
+            .radius(look.corner(CORNERS[0]))
+            .fill(grey)
+            .inert()
+    });
+    let picture = rune::el().children(behind).child(picture);
+    let name = rune::row()
+        .shrink()
+        .min_w(0.0)
+        .px(BESIDE)
+        .radius(look.corner(CORNERS[1]))
+        .child(name.shrink().min_w(0.0));
+    let name = if is_chosen {
+        name.fill(super::mac_chosen(c, has_keys))
+    } else {
+        name
+    };
+    [picture, rune::row().w_full().justify_center().child(name)]
+}
+
 /// How wide a tile is at least and how high it is, for pictures of `size`.
 fn tile(size: f32) -> [f32; 2] {
     [
@@ -199,7 +232,14 @@ fn one(app: &App, panel: &Panel, id: u32, [size, room]: [f32; 2]) -> El {
     };
     let c = &look.colors;
     let chosen = tab.choice.marks.has(id);
-    let inks = c.inks(chosen);
+    // In the style of macOS only the name has the ground of the accent, and so it alone is white.
+    let has_keys = app.list_has_keys(panel.id);
+    let name_inks = super::inks_of(look, chosen, has_keys);
+    let inks = if look.is_mac() {
+        c.inks(false)
+    } else {
+        c.inks(chosen)
+    };
     let font = style::META.lh(LINE);
     let bar = app.meter_of_drive(tab, id);
     let found = super::name_found(app, tab, &item);
@@ -208,12 +248,13 @@ fn one(app: &App, panel: &Panel, id: u32, [size, room]: [f32; 2]) -> El {
     } else {
         in_two(found)
     };
-    let name = maia_ui::found(&name, &places, font, inks)
+    let name = maia_ui::found(&name, &places, font, name_inks)
         .wrap_anywhere()
         .max_lines(if bar.is_some() { 1 } else { 2 })
-        .align(Align::Center)
-        .w_full();
-    let name = app.rename_field(tab, id, true).unwrap_or(name);
+        .align(Align::Center);
+    let field = app.rename_field(tab, id, true);
+    let is_renamed = field.is_some();
+    let name = field.unwrap_or_else(|| if look.is_mac() { name } else { name.w_full() });
     let words = (detail(size) > 0.0).then(|| {
         let column = match tab.settings.sort {
             SortKey::Modified => maia_fs::look::Column::Modified,
@@ -235,6 +276,12 @@ fn one(app: &App, panel: &Panel, id: u32, [size, room]: [f32; 2]) -> El {
             .w_full()
     });
     let picture = super::pale_sign(app, tab, id, sign_of(app, tab, id, &item, size));
+    let picture = crate::git::at_corner(look, tab, id, size, picture);
+    let [picture, name] = if look.is_mac() && !is_renamed {
+        on_grounds(look, [picture, name], chosen, has_keys)
+    } else {
+        [picture, name]
+    };
     let body = rune::col()
         .key(item_key(tab, id))
         .size(wide, high)
@@ -242,7 +289,7 @@ fn one(app: &App, panel: &Panel, id: u32, [size, room]: [f32; 2]) -> El {
         .pt(INSIDE)
         .items_center()
         .hover_group_pointer()
-        .child(crate::git::at_corner(look, tab, id, size, picture))
+        .child(picture)
         .child(
             rune::col()
                 .w_full()
