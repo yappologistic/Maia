@@ -8,7 +8,7 @@ use crate::icons;
 use crate::look::Look;
 use crate::mac;
 use crate::shape::Style;
-use crate::show::{found, hairline, keys_at_end, line};
+use crate::show::{found, hairline, keys_at_end, keys_in_columns, line};
 use crate::style;
 
 /// What stands before a line of a menu.
@@ -320,6 +320,21 @@ impl<'a> Menu<'a> {
     /// The element, without a place yet. `point` hears which line the pointer comes to, `choose`
     /// which is chosen and `pin` which is put at the top or taken from there.
     pub fn el<S: 'static>(
+        self,
+        point: impl Fn(&mut S, usize, &mut Tx) + 'static,
+        choose: impl Fn(&mut S, usize, &mut Tx) + 'static,
+        pin: impl Fn(&mut S, usize, &mut Tx) + 'static,
+    ) -> El {
+        let look = self.look.on_glass();
+        Menu {
+            look: &look,
+            ..self
+        }
+        .drawn(point, choose, pin)
+    }
+
+    /// The same, when its look is that of what it stands on.
+    fn drawn<S: 'static>(
         mut self,
         point: impl Fn(&mut S, usize, &mut Tx) + 'static,
         choose: impl Fn(&mut S, usize, &mut Tx) + 'static,
@@ -383,7 +398,7 @@ impl<'a> Menu<'a> {
             .raise()
             .children(top)
             .child(list);
-        look.float(menu, style::MENU)
+        look.floats(menu, style::MENU)
     }
 
     /// `row` with the room beside it that the menu has itself, except in the manner of Windows,
@@ -464,8 +479,7 @@ impl<'a> Menu<'a> {
             inks.off = c.quiet;
         }
         let check = self.has_checks().then(|| {
-            let check =
-                (entry.on == Some(true)).then(|| rune::icon(&icons::CHECK, CHECK).color(inks.name));
+            let check = (entry.on == Some(true)).then(|| mac::chosen(inks.name));
             rune::row().size(CHECK, CHECK).children(check)
         });
         let sign = entry.sign.is_some().then(|| {
@@ -485,11 +499,11 @@ impl<'a> Menu<'a> {
             .w_full()
             .h(mac::REGULAR)
             .pl(if check.is_some() { CHECKS } else { FIRST })
-            .pr(12.0)
+            .pr(9.0)
             .items_center()
             .radius(look.within(mac::ROW, 0.0))
             .children(check.map(|check| check.mr(3.0)))
-            .children(sign.map(|sign| sign.mr(5.0)))
+            .children(sign.map(|sign| sign.mr(7.0)))
             .child(found(&entry.label, &entry.found, look.label(), inks).grow(1.0))
             .children(pinned.map(|is| menu.pin(place, is, Rc::clone(pin))))
             .children(menu.ends(entry).map(|end| end.ml(10.0)));
@@ -567,13 +581,18 @@ impl<'a> Menu<'a> {
         let c = &self.look.colors;
         let note = (!entry.note.is_empty())
             .then(|| line(entry.note.clone(), style::META, c.quiet).max_w(self.width * 0.5));
-        let keys = (!entry.keys.is_empty()).then(|| keys_at_end(self.look, &entry.keys, None));
-        let more = entry.more.then(|| {
-            let sign = rune::icon(&icons::CHEVRON_RIGHT, 14.0);
+        let keys = (!entry.keys.is_empty()).then(|| {
             if self.look.is_mac() {
-                // It ends where the keys of the others do.
-                return sign.color(c.ink).mr(-4.0);
+                keys_in_columns(self.look, &entry.keys)
+            } else {
+                keys_at_end(self.look, &entry.keys, None)
             }
+        });
+        let more = entry.more.then(|| {
+            if self.look.is_mac() {
+                return mac::more(c.ink).mr(3.5);
+            }
+            let sign = rune::icon(&icons::CHEVRON_RIGHT, 14.0);
             rune::row()
                 .size(18.0, 18.0)
                 .center()

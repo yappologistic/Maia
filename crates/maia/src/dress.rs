@@ -295,6 +295,7 @@ fn dress_in(settings: &Settings, theme: &Theme, behind: Option<(Behind, f32)>, t
     }
     Look {
         style: told.style(settings, &colors),
+        glass: told.glass(settings),
         round: settings.round_corners,
         still: !settings.animations,
         smooth: settings.animations && settings.smooth_animations,

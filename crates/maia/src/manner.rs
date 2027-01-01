@@ -26,12 +26,24 @@ use crate::app::App;
 const STRONGEST: (&str, &str) = ("HighContrastLight", "HighContrastDark");
 
 /// What of the desktop's own choices the look follows besides light and dark.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Told {
     /// The accent colour, each part from 0 to 1.
     accent: Option<[f32; 3]>,
     /// Whether the strongest contrast is wanted, which has a way of its own.
     strong: bool,
+    /// Whether anything may be seen through what lies over something else.
+    clear: bool,
+}
+
+impl Default for Told {
+    fn default() -> Self {
+        Self {
+            accent: None,
+            strong: false,
+            clear: true,
+        }
+    }
 }
 
 impl Told {
@@ -39,6 +51,17 @@ impl Told {
         Self {
             accent: now.accent,
             strong: now.high_contrast,
+            clear: now.translucent,
+        }
+    }
+
+    /// How strong the glass is with `settings`: only the style of macOS has any, where macOS is not
+    /// asked to see nothing through things.
+    pub fn glass(self, settings: &Settings) -> f32 {
+        if worn(settings) == Style::Mac && self.clear {
+            1.0
+        } else {
+            0.0
         }
     }
 

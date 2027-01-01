@@ -436,7 +436,14 @@ mod tests {
             assert_eq!(wait(&watch).folders, [at("here")]);
         });
         drop(disk);
-        assert_eq!(watch.poll(), Changes::default());
+        // Whoever had asked the disk by then got no answer from it. A question that comes later finds
+        // the folder below, which counts as changed. Nothing else did.
+        let Changes { folders, files } = wait(&watch);
+        assert!(
+            folders.iter().all(|path| *path == at("dead")),
+            "{folders:?}"
+        );
+        assert_eq!(files, Vec::<PathBuf>::new());
     }
 
     #[test]

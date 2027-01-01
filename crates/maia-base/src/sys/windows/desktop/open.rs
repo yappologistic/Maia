@@ -120,11 +120,21 @@ pub fn run(program: &Path, arguments: &[OsString], folder: &Path) -> io::Result<
 /// What can be started with the rights of an administrator.
 const RAISED: [&str; 5] = ["exe", "com", "bat", "cmd", "msc"];
 
-/// What the path of a script may not have in it. Windows starts one with `cmd.exe /C "PATH"`, which
-/// takes the quotes off when it finds some of these: a folder called `a & b` would then run `b`.
-const MEANS_SOMETHING: [char; 13] = [
-    '&', '|', '<', '>', '(', ')', '@', '^', '%', '!', ',', ';', '=',
-];
+/// What in the path of a script Windows does not start as it is written. It does that with
+/// `cmd.exe /C "PATH"`, which puts the value of a variable in for `%`, and takes the quotes off when
+/// it finds one of the others: a folder called `a & b` would then run `b`.
+const TAKEN_APART: [char; 7] = ['&', '|', '<', '>', '^', '@', '%'];
+
+/// It takes them off as well when there is no space at all, and then these end a name.
+const ENDS: [char; 5] = ['(', ')', ',', ';', '='];
+
+/// The first sign in the path of a script for which it would not be this script that runs.
+fn misread(path: &Path) -> Option<char> {
+    let words = path.to_string_lossy();
+    let is_quoted = words.contains(' ');
+    let is_wrong = |sign: &char| TAKEN_APART.contains(sign) || !is_quoted && ENDS.contains(sign);
+    words.chars().find(is_wrong)
+}
 
 /// Starts the program or script at `path` with the rights of an administrator. Windows asks the
 /// person first, on a screen that no program can press a button on, and says whose program it is.
@@ -139,9 +149,7 @@ pub fn run_as_administrator(path: &Path) -> io::Result<()> {
         ));
     }
     let is_script = ending == "bat" || ending == "cmd";
-    let words = path.to_string_lossy();
-    let mut found = words.chars().filter(|sign| MEANS_SOMETHING.contains(sign));
-    if let Some(sign) = found.next().filter(|_| is_script) {
+    if let Some(sign) = misread(&path).filter(|_| is_script) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!("Windows cannot do that for a script with {sign} in its path"),
@@ -307,12 +315,8 @@ mod tests {
         for name in ["letter.txt", "page.html", "tool", "code.ps1"] {
             std::fs::write(at.join(name), "").unwrap();
         }
-        // No file of Windows can have the others in its name.
-        let names = MEANS_SOMETHING
-            .iter()
-            .filter(|sign| !"<>|".contains(**sign));
-        let scripts: Vec<_> = names.map(|sign| format!("a {sign} b.cmd")).collect();
-        for name in &scripts {
+        let scripts = ["a & b.cmd", "50%.bat", "a^b.cmd", "a @.BAT"];
+        for name in scripts {
             std::fs::write(at.join(name), "").unwrap();
         }
         std::fs::write(at.join("tool.exe"), "").unwrap();
@@ -325,12 +329,34 @@ mod tests {
             "gone.exe",
         ]
         .into_iter()
-        .chain(scripts.iter().map(String::as_str))
+        .chain(scripts)
         {
             let why = run_as_administrator(&at.join(name)).unwrap_err();
             assert_eq!(why.kind(), io::ErrorKind::InvalidInput, "{name}");
         }
         std::fs::remove_dir_all(at).unwrap();
+    }
+
+    /// As tried on a real Windows with a script of each name, which ran or did not.
+    #[test]
+    fn a_script_runs_only_where_its_path_is_read_as_it_is_written() {
+        for (path, sign) in [
+            (r"C:\a\b.cmd", None),
+            (r"C:\Program Files (x86)\a, b; c=d!.cmd", None),
+            (r"C:\my files\setup(1).cmd", None),
+            (r"C:\a\#$'+-._`{}[]~!ä.cmd", None),
+            (r"C:\a\setup(1).cmd", Some('(')),
+            (r"C:\a,b\c.cmd", Some(',')),
+            (r"C:\a;b\c.cmd", Some(';')),
+            (r"C:\a=b\c.cmd", Some('=')),
+            (r"C:\a & calc\b.cmd", Some('&')),
+            (r"C:\a&calc\b.cmd", Some('&')),
+            (r"C:\a b\%TEMP%.cmd", Some('%')),
+            (r"C:\a b\c^.cmd", Some('^')),
+            (r"C:\a b\@.cmd", Some('@')),
+        ] {
+            assert_eq!(misread(Path::new(path)), sign, "{path}");
+        }
     }
 
     #[test]

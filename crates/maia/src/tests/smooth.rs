@@ -4,11 +4,13 @@
 use std::collections::HashMap;
 
 use maia_config::Command;
+use maia_desktop::appearance::Scheme;
 
 use super::command_bar::{WIDE, styled};
 use super::instant::gliding;
 use super::{FRAME, Stage};
 use crate::list::STOPS;
+use crate::scenes::manner::put_on_mac;
 
 /// Frames in which everything that moves has come to rest, and a few more.
 const LONG: usize = 24;
@@ -198,6 +200,56 @@ fn nothing_glides_when_the_system_asks_for_less_movement() {
     // Whoever asks for it by name gets it.
     stage.run(Command::ToggleSmooth);
     assert!(stage.app().look.smooth && stage.app().settings.animations);
+}
+
+/// How strong the outermost that has `part` in its path is in each of `frames` frames while it is drawn.
+fn fading(stage: &mut Stage, part: &str, frames: usize) -> Vec<f32> {
+    let of = |stage: &mut Stage| {
+        stage.window.frame(FRAME);
+        let all = stage.window.elements();
+        let parts = all.iter().filter(|el| el.path.contains(part));
+        let el = parts.min_by_key(|el| el.path.len());
+        el.map(|el| el.opacity)
+    };
+    (0..frames).map_while(|_| of(stage)).collect()
+}
+
+#[test]
+fn a_menu_of_macos_is_there_at_once_and_fades_when_it_goes() {
+    let mut stage = smooth(&["a.txt"]);
+    put_on_mac(stage.app(), Scheme::Light, false);
+    stage.rest();
+    assert!(stage.app().look.is_mac() && stage.app().look.smooth);
+    let at = stage.at(&stage.item("a.txt"));
+    stage.window.pointer_move(at.0, at.1);
+    stage.window.secondary_down(at.0, at.1);
+    stage.window.secondary_up(at.0, at.1);
+    let comes = fading(&mut stage, "popup", LONG);
+    assert!(
+        comes.len() == LONG && comes.iter().all(|it| *it == 1.0),
+        "{comes:?}"
+    );
+    stage.strike("escape");
+    let goes = fading(&mut stage, "popup", LONG);
+    assert!((6..LONG).contains(&goes.len()), "{goes:?}");
+    assert!(goes.is_sorted_by(|one, next| one >= next), "{goes:?}");
+}
+
+#[test]
+fn nothing_of_the_macos_style_glides_when_the_system_asks_for_less_movement() {
+    let mut stage = smooth(&["one/a.txt", "two/b.txt"]);
+    put_on_mac(stage.app(), Scheme::Dark, false);
+    stage.rest();
+    stage.window.set_system_reduced_motion(true);
+    stage.pause();
+    assert!(stage.app().look.is_mac() && !stage.app().look.smooth);
+    for key in [
+        "ctrl b", "ctrl b", "ctrl t", "ctrl w", "f1", "escape", "ctrl ,", "escape",
+    ] {
+        stage.strike(key);
+        assert_eq!(gliding(&mut stage), [""; 0], "after {key}");
+        stage.rest();
+    }
 }
 
 #[test]

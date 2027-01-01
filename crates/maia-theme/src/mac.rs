@@ -27,6 +27,15 @@ const RED: Tone = Tone([0xff383c, 0xff4245, 0xe9152d, 0xff6165]);
 const ORANGE: Tone = Tone([0xff8d28, 0xff9230, 0xc55300, 0xffa056]);
 const GREEN: Tone = Tone([0x34c759, 0x30d158, 0x008932, 0x4ad968]);
 
+/// The darkest and the lightest that large glass of macOS is, over black and over white.
+const GLASS_ENDS: [[u32; 2]; 2] = [[0xaeaeae, 0xfafaf9], [0x0f0f0f, 0x5d5d5d]];
+
+/// Between which two colours glass is in a `dark` window or a light one, whatever is behind it.
+pub fn ends_of_glass(dark: bool) -> [Color; 2] {
+    let [light, night] = GLASS_ENDS;
+    (if dark { night } else { light }).map(Color::srgb)
+}
+
 /// The grounds: the window with its lists and pages, and glass that lets nothing through, which is
 /// under the sidebar, menus and dialogs.
 const WINDOW: Tone = Tone([0xffffff, 0x1e1e1e, 0xffffff, 0x202020]);
@@ -238,6 +247,7 @@ impl Theme {
             accent: loud,
             tint,
             on_tint,
+            lit: made.plain,
             accent_text: written(made.plain),
             on_accent: on_loud,
             ink,
@@ -387,6 +397,7 @@ mod tests {
             };
             read("on_accent", c.on_accent, c.accent, READABLE);
             read("on_tint", c.on_tint, c.tint, READABLE);
+            read("a tick", c.on_tint, c.lit, VISIBLE);
             for ink in [c.on_selected, c.quiet_on_selected, c.found_on_selected] {
                 read("what is selected", ink, c.selected, READABLE);
             }
