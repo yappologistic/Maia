@@ -6,6 +6,7 @@ mod keys;
 mod list;
 mod settings;
 mod tiles;
+mod turned;
 mod under;
 
 use super::Stage;
