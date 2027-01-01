@@ -8,8 +8,9 @@ what it does to a computer, where it keeps its things, and what differs.
 A file manager has your files in its hands. These rules hold everywhere, and tests hold them.
 
 - **It runs as you.** No service, no driver, nothing that starts with the computer. Maia never asks for an
-  administrator, but for trying again what was refused, on Linux and Windows, when you choose that yourself. Even
-  then Maia does not get the rights: the system asks you, and does that one thing.
+  administrator, but for trying again what was refused, on Linux and Windows, and for *Run as Administrator* in the
+  menu of a program on Windows, when you choose that yourself. Even then Maia does not get the rights: the system
+  asks you, and does that one thing.
 - **It puts itself nowhere but its folder.** It registers no file types, adds nothing to Explorer or Finder,
   and leaves `PATH` and the default programs alone. The one exception is macOS, where *Open With* lists Maia for
   folders. It opens folders for other programs once you turn that on, and gives back what was there before. What
@@ -72,6 +73,8 @@ Explorer is still there, and nothing of it is replaced or stopped:
 - What has no path stays in Explorer: This PC, the Control Panel, the Recycle Bin, phones, libraries. So do the
   tree and the address bar of its windows, and *Open in new window*.
 - Some programs start `explorer /select` themselves to show a file. That is Explorer by name, and it stays so.
+- Win+E itself, on newer versions of Windows 11 (seen on 26H2, build 26300): they open Explorer without asking who
+  has the key. Only a program that runs all the time and listens to every key could change that, and Maia does not.
 - The File Explorer button of the taskbar may open Maia too: some versions of Windows have it do what Win+E does.
 
 For the files, a Maia that runs tells Windows which folders it shows, in the list where Explorer has its

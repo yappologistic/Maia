@@ -259,6 +259,11 @@ impl Launcher {
         words(shell::properties(&self.tools, paths))
     }
 
+    /// Starts the program at `path` with the rights of an administrator, after the system has asked.
+    pub fn run_as_administrator(&self, path: &Path) -> Result<(), String> {
+        words(shell::run_as_administrator(&self.tools, path))
+    }
+
     /// What [`Launcher::open`] would do with `path`.
     pub fn describe(&self, path: &Path) -> Described {
         let types = self.catalogue.types();

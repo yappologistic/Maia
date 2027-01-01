@@ -93,6 +93,7 @@ pub fn sign(command: Command) -> &'static Icon {
         C::NewFolder => &icons::FOLDER_PLUS,
         C::NewFile => &icons::FILE_PLUS,
         C::Duplicate => &icons::COPY_PLUS,
+        C::RunAsAdministrator => &icons::SHIELD,
         C::OpenWith | C::ShowInSystem | C::SystemProperties => &icons::EXTERNAL_LINK,
         C::WhatsUsing | C::WhatsUsingPort => &icons::PLUG,
         C::FindDuplicates => &icons::FILES,

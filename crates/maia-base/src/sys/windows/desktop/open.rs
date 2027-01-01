@@ -117,6 +117,25 @@ pub fn run(program: &Path, arguments: &[OsString], folder: &Path) -> io::Result<
     )
 }
 
+/// What can be started with the rights of an administrator.
+const RAISED: [&str; 5] = ["exe", "com", "bat", "cmd", "msc"];
+
+/// Starts the program or script at `path` with the rights of an administrator. Windows asks the
+/// person first, on a screen that no program can press a button on, and says whose program it is.
+/// Maia itself gets no such rights.
+pub fn run_as_administrator(path: &Path) -> io::Result<()> {
+    let path = whole(path)?;
+    let ending = path.extension().unwrap_or_default().to_ascii_lowercase();
+    if !RAISED.iter().any(|known| ending == *known) || !path.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "It is no program",
+        ));
+    }
+    let folder = path.parent().map(Path::to_owned);
+    execute(Some("runas"), path.as_os_str(), None, folder.as_deref())
+}
+
 /// Shows the list of Windows with the programs that can open the file, to open it once.
 pub fn choose_program(path: &Path) -> io::Result<()> {
     let path = text(whole(path)?.as_os_str())?;
@@ -263,6 +282,29 @@ mod tests {
         ] {
             assert!(open_address(address).is_err(), "{address}");
         }
+    }
+
+    /// None of these may come to a question of Windows: a test would wait for it for ever.
+    #[test]
+    fn only_programs_that_are_there_get_more_rights() {
+        let at = std::env::temp_dir().join(format!("maia-raised-{}", std::process::id()));
+        std::fs::create_dir_all(at.join("folder.exe")).unwrap();
+        for name in ["letter.txt", "page.html", "tool", "code.ps1"] {
+            std::fs::write(at.join(name), "").unwrap();
+        }
+        std::fs::write(at.join("tool.exe"), "").unwrap();
+        for name in [
+            "letter.txt",
+            "page.html",
+            "tool",
+            "code.ps1",
+            "folder.exe",
+            "gone.exe",
+        ] {
+            let why = run_as_administrator(&at.join(name)).unwrap_err();
+            assert_eq!(why.kind(), io::ErrorKind::InvalidInput, "{name}");
+        }
+        std::fs::remove_dir_all(at).unwrap();
     }
 
     #[test]
