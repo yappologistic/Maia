@@ -38,5 +38,11 @@ iconutil -c icns -o "$app/Resources/maia.icns" "$work/maia.iconset"
 codesign --force --sign - "$work/disk/Maia.app"
 codesign --verify --strict "$work/disk/Maia.app"
 ln -s /Applications "$work/disk/Applications"
-hdiutil create -quiet -ov -volname Maia -srcfolder "$work/disk" -format UDZO "$out/$image"
+# macOS may still be looking into the new application, and then says that it is busy.
+tries=1
+until hdiutil create -ov -volname Maia -srcfolder "$work/disk" -format UDZO "$out/$image" > /dev/null; do
+  [ "$tries" -lt 6 ] || exit 1
+  tries=$((tries + 1))
+  sleep 5
+done
 echo "dmg: $image"
