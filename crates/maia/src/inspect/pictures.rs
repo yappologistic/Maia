@@ -315,6 +315,20 @@ impl Pictures {
         own.or_else(|| (!is_application).then(|| of(SystemIcon::Folder))?)
     }
 
+    /// The icon that the Finder shows for `item` at `path` when that leads elsewhere, with the arrow
+    /// on it. `None` for anything else, and until it is drawn.
+    pub fn icon_of_link(
+        &self,
+        wears: Wears,
+        item: &Item<'_>,
+        path: &Path,
+        size: f32,
+    ) -> Option<Pixels> {
+        (item.is_link() && matches!(wears, Wears::Finder { .. })).then_some(())?;
+        let own = SystemIcon::Own(path.to_owned(), time_of(item.modified()));
+        self.icon_worn(wears, &own, size)
+    }
+
     /// The icon that the system has for `asked`, in the set that is worn. `None` as long as it is
     /// not there, and where that set is not of the system.
     pub fn icon_worn(&self, wears: Wears, asked: &SystemIcon, size: f32) -> Option<Pixels> {

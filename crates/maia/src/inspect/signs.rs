@@ -45,6 +45,15 @@ pub fn sign_of(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> El 
         let icon = pictures.icon_of(wears, &app.engines.catalogue, item, &path, room)?;
         Some(icon_in(&icon, size, room, pictures.density()))
     };
+    let thumbnail = (!item.is_folder())
+        .then(|| small_picture(app, tab, item, &path, size))
+        .flatten();
+    if thumbnail.is_none() {
+        let room = icon_room(look, size);
+        if let Some(icon) = pictures.icon_of_link(wears, item, &path, room) {
+            return icon_in(&icon, size, room, pictures.density()).a11y_hidden();
+        }
+    }
     let on_accent = size <= ROW && is_on_accent(app, tab, id);
     let sign = if item.is_folder() {
         let tint = app.engines.tags.leading(&path);
@@ -58,7 +67,7 @@ pub fn sign_of(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> El 
             folder_sign(look, size, tint, folder_icon(app, tab, &path))
         }
     } else {
-        match small_picture(app, tab, item, &path, size) {
+        match thumbnail {
             Some(thumbnail) => picture(app, &thumbnail, item.kind(), size),
             _ => themed().unwrap_or_else(|| {
                 if on_accent {

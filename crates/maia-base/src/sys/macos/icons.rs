@@ -131,7 +131,7 @@ pub enum Of {
     Program,
     /// A folder that everybody has.
     Place(Place),
-    /// This very application or folder.
+    /// This very application or folder, or what leads to something, with the arrow on it.
     Own(PathBuf),
     /// What lies over the icon of something that leads elsewhere, in a picture as large as that.
     Link,
@@ -269,14 +269,14 @@ fn is_marked(path: &Path) -> bool {
     MARKED.iter().any(|marked| path == Path::new(marked)) || is_home(path) || at_home()
 }
 
-/// Whether the folder at `path` has the icon that any such folder has. The Finder notes beside a
+/// Whether what is at `path` has the icon that any such folder has. The Finder notes beside a
 /// folder whether it was given another icon or a colour. An application always has its own.
 fn is_plain(path: &Path) -> bool {
     /// Where the note is: 32 bytes, of which the ninth and the tenth are flags.
     const NOTE: &str = "com.apple.FinderInfo";
     const GIVEN_ICON: u8 = 0x04;
     const GIVEN_COLOUR: u8 = 0x0e;
-    if path.extension().is_some_and(|end| end == "app") || is_marked(path) {
+    if path.extension().is_some_and(|end| end == "app") || is_marked(path) || path.is_symlink() {
         return false;
     }
     let mut note = [0_u8; 32];
@@ -306,7 +306,7 @@ fn image(of: &Of) -> Option<Retained<AnyObject>> {
         Of::Bin => named("NSTrashEmpty"),
         Of::Own(path) => {
             // For what is not there macOS has the icon of any file.
-            path.is_dir().then_some(())?;
+            (path.is_dir() || path.is_symlink()).then_some(())?;
             let path = NSString::from_str(path.to_str()?);
             // SAFETY: the object has this method, which takes a path and gives an image.
             unsafe { msg_send![&*workspace()?, iconForFile: &*path] }
@@ -592,6 +592,24 @@ mod tests {
         let (pixels, _) = badge.rgba.as_chunks::<4>();
         let clear = pixels.iter().filter(|[.., alpha]| *alpha == 0).count();
         assert!(is_drawn(&badge) && clear > pixels.len() / 2, "{clear}");
+    }
+
+    #[test]
+    fn what_leads_to_a_folder_has_its_icon_with_an_arrow_on_it() {
+        let link = std::env::temp_dir().join(format!("maia-link-{}", std::process::id()));
+        std::os::unix::fs::symlink(std::env::temp_dir(), &link).unwrap();
+        let (own, plain) = (
+            icon(&Of::Own(link.clone()), 64, false).unwrap(),
+            icon(&Of::Folder, 64, false).unwrap(),
+        );
+        std::fs::remove_file(&link).unwrap();
+        // The arrow is at the left below, and the rest is the folder.
+        let differs = |x: u32, y: u32| {
+            let at = ((y * 64 + x) * 4) as usize;
+            own.rgba[at..at + 4] != plain.rgba[at..at + 4]
+        };
+        assert!((0..32).any(|x| (32..64).any(|y| differs(x, y))));
+        assert!(!(40..64).any(|x| (0..32).any(|y| differs(x, y))));
     }
 
     #[test]
