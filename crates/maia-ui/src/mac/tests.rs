@@ -284,7 +284,8 @@ fn the_main_button_is_pressed_as_in_macos_in_a_light_window() {
 
 #[test]
 fn the_lines_of_more_contrast_are_as_far_from_the_ground_as_in_macos() {
-    // The ground, the line around it and the one where it is off, measured on macOS 26.
+    // The ground and the line around it, measured on macOS 26, and the same with the words where a
+    // button is off. Those of the main one can hardly be read there: Maia's can.
     let light = [
         (0xd3d3d3, 0x2d2d2d),
         (0x0040dd, 0x000037),
@@ -296,8 +297,22 @@ fn the_lines_of_more_contrast_are_as_far_from_the_ground_as_in_macos() {
         (0x5f5f5f, 0xffffff),
     ];
     for (id, rows, off) in [
-        (OF_MAC.0, light, (0xe8e8e8, 0x959595)),
-        (OF_MAC.1, dark, (0x2f2f2f, 0x828282)),
+        (
+            OF_MAC.0,
+            light,
+            [
+                (0xe8e8e8, 0x959595, Some(0x676767)),
+                (0x92adf1, 0x6883c6, None),
+            ],
+        ),
+        (
+            OF_MAC.1,
+            dark,
+            [
+                (0x2f2f2f, 0x828282, Some(0x979797)),
+                (0x1a406d, 0x446a97, None),
+            ],
+        ),
     ] {
         let look = Look {
             style: Style::Mac,
@@ -310,9 +325,18 @@ fn the_lines_of_more_contrast_are_as_far_from_the_ground_as_in_macos() {
             }
         };
         for (ground, line) in rows {
-            is(look.mac_outline(Color::srgb(ground), false), line);
+            is(look.mac_outline(Color::srgb(ground), 1.0), line);
         }
-        is(look.mac_outline(Color::srgb(off.0), true), off.1);
+        for (kind, (ground, line, words)) in
+            [look.mac_control(), look.mac_main()].into_iter().zip(off)
+        {
+            let [ink, share] = kind.faded;
+            is(look.mac_outline(Color::srgb(ground), share), line);
+            if let Some(words) = words {
+                let made = seen(kind.ink.alpha(ink), Color::srgb(ground));
+                is(made, words);
+            }
+        }
     }
 }
 
