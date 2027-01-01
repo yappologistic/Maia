@@ -67,7 +67,7 @@ pub fn of_kind(kind: Kind) -> &'static FileSign {
 pub fn of_place(icon: &Icon) -> Option<[u32; 2]> {
     let hues = [
         (&icons::HOUSE, HOME),
-        (&icons::APP_WINDOW, DESKTOP),
+        (&icons::DESKTOP, DESKTOP),
         (&icons::DOWNLOAD, DOWNLOADS),
         (&icons::FILE_TEXT, DOCUMENTS),
         (&icons::MUSIC, MUSIC),
@@ -144,7 +144,7 @@ mod tests {
     fn the_colours_of_places_can_be_seen_on_the_window_and_on_mica() {
         let places = [
             &icons::HOUSE,
-            &icons::APP_WINDOW,
+            &icons::DESKTOP,
             &icons::DOWNLOAD,
             &icons::FILE_TEXT,
             &icons::MUSIC,

@@ -58,6 +58,7 @@ const SIGNS: &[(&Icon, &str)] = &[
     (&icons::CPU, "cpu"),
     (&icons::CROP, "crop"),
     (&icons::DATABASE, "cylinder.split.1x2"),
+    (&icons::DESKTOP, "menubar.dock.rectangle"),
     (&icons::DISC, "opticaldisc"),
     (&icons::DOWNLOAD, "arrow.down.circle"),
     (&icons::EJECT, "eject"),
