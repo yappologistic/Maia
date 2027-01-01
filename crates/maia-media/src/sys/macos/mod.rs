@@ -58,7 +58,7 @@ pub(crate) fn icon(asked: &SystemIcon, side: u32, dark: bool) -> Result<Pixels, 
 }
 
 /// SF Symbols, as far as this macOS has them.
-pub(crate) fn symbols(names: &[&str]) -> Vec<Option<Mask>> {
+pub(crate) fn symbols(names: &[(&str, u16)]) -> Vec<Option<Mask>> {
     let mask = |symbol: icons::Symbol| Mask {
         size: symbol.size,
         cover: symbol.cover,

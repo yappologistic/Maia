@@ -86,6 +86,7 @@ const SIGNS: &[(&Icon, &str)] = &[
     (&icons::GIT_PULL_REQUEST, "arrow.triangle.pull"),
     (&icons::GLOBE, "globe"),
     (&icons::GRADUATION_CAP, "graduationcap"),
+    (&icons::GROUP, "square.grid.3x1.below.line.grid.1x2"),
     (&icons::HARD_DRIVE, "internaldrive"),
     (&icons::HASH, "number"),
     (&icons::HEART, "heart"),
@@ -188,17 +189,37 @@ const SIGNS: &[(&Icon, &str)] = &[
     (&icons::ZOOM_OUT, "minus.magnifyingglass"),
 ];
 
+/// How bold signs are as a rule, counted as fonts count it.
+const REGULAR: u16 = 400;
+
+/// The bolder ones, and how bold they are.
+const BOLDER: &[(&Icon, &str, u16)] = &[
+    (&icons::CHEVRON_DOWN_BOLD, "chevron.down", 700),
+    (&icons::CHEVRON_DOWN_HEAVY, "chevron.down", 800),
+    (&icons::CHEVRON_DOWN_MEDIUM, "chevron.down", 500),
+    (&icons::CHEVRON_RIGHT_BOLD, "chevron.right", 700),
+    (&icons::CHEVRON_RIGHT_MEDIUM, "chevron.right", 500),
+    (&icons::CHEVRON_UP_MEDIUM, "chevron.up", 500),
+];
+
+/// Maia's signs with the names of their counterparts and how bold those are.
+fn all() -> impl Iterator<Item = (&'static Icon, &'static str, u16)> {
+    let usual = SIGNS.iter().map(|(ours, name)| (*ours, *name, REGULAR));
+    usual.chain(BOLDER.iter().copied())
+}
+
 /// What macOS drew, by the names of Maia's signs. It is kept until Maia ends.
 static READ: OnceLock<Kept> = OnceLock::new();
 
-/// The names of the signs to draw, in the order in which [`keep`] takes the outlines.
-pub fn names() -> Vec<&'static str> {
-    SIGNS.iter().map(|(_, name)| *name).collect()
+/// The names of the signs to draw and how bold each is, in the order in which [`keep`] takes the
+/// outlines. 400 is regular and 700 is bold, as in fonts.
+pub fn names() -> Vec<(&'static str, u16)> {
+    all().map(|(_, name, bold)| (name, bold)).collect()
 }
 
 /// Whether a sign of Maia has a counterpart there.
 pub fn has(ours: &Icon) -> bool {
-    SIGNS.iter().any(|(known, _)| known.name == ours.name)
+    all().any(|(known, ..)| known.name == ours.name)
 }
 
 /// Whether the outlines are there.
@@ -209,7 +230,7 @@ pub fn is_read() -> bool {
 /// Takes the outlines of [`names`], each as the `d` of a path in a square of `side` units. Only
 /// the first ones are kept: what is drawn lives as long as Maia.
 pub fn keep(outlines: Vec<Option<String>>, side: f32) {
-    READ.get_or_init(|| kept(SIGNS.iter().map(|(ours, _)| *ours), outlines, side));
+    READ.get_or_init(|| kept(all().map(|(ours, ..)| ours), outlines, side));
 }
 
 /// Shows them in place of Maia's. [`crate::segoe::show`] takes them away again.
@@ -227,15 +248,14 @@ mod tests {
 
     #[test]
     fn a_sign_has_one_counterpart_and_two_that_differ_are_not_made_one() {
-        let mut names: Vec<&str> = SIGNS.iter().map(|(ours, _)| ours.name).collect();
+        let mut names: Vec<&str> = all().map(|(ours, ..)| ours.name).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), SIGNS.len());
+        assert_eq!(names.len(), all().count());
         // It closes something, as X does.
-        let mut theirs: Vec<&str> = SIGNS
-            .iter()
-            .filter(|(ours, _)| ours.name != "WINDOW_CLOSE")
-            .map(|(_, name)| *name)
+        let mut theirs: Vec<(&str, u16)> = all()
+            .filter(|(ours, ..)| ours.name != "WINDOW_CLOSE")
+            .map(|(_, name, bold)| (name, bold))
             .collect();
         let count = theirs.len();
         theirs.sort_unstable();
@@ -245,12 +265,12 @@ mod tests {
 
     #[test]
     fn what_macos_did_not_draw_stays_as_it_is() {
-        let mut outlines = vec![None; SIGNS.len()];
+        let mut outlines = vec![None; all().count()];
         *outlines.last_mut().unwrap() = Some("M0 0L9 9Z".to_owned());
         keep(outlines, 10.0);
         assert!(is_read());
         assert!(instead_of(&icons::ARCHIVE).is_none());
-        let sign = instead_of(&icons::ZOOM_OUT).unwrap();
+        let sign = instead_of(&icons::CHEVRON_UP_MEDIUM).unwrap();
         assert!(sign.body.contains("M0 0L9 9Z"));
     }
 }

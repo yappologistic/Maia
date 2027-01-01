@@ -70,11 +70,11 @@ fn order_sign(look: &Look, is_down: bool) -> El {
     let c = &look.colors;
     if look.is_mac() {
         let sign = if is_down {
-            &icons::CHEVRON_DOWN
+            &icons::CHEVRON_DOWN_MEDIUM
         } else {
-            &icons::CHEVRON_UP
+            &icons::CHEVRON_UP_MEDIUM
         };
-        return rune::icon(sign, 15.0).color(c.quiet);
+        return rune::icon(sign, 10.6).color(c.quiet);
     }
     if !look.is_windows() {
         let sign = if is_down {

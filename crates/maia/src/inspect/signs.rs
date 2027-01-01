@@ -139,10 +139,67 @@ fn square(size: f32) -> El {
     rune::col().size(size, size).items_center()
 }
 
+/// What Finder leaves free at each side of a square of `size` points for a small picture, as
+/// measured in macOS 26 from 40 to 192 points.
+fn mac_free(size: f32) -> f32 {
+    let part = if size <= 96.0 { 8.0 } else { 7.0 };
+    size * part / 128.0
+}
+
+/// How large a picture of these sides is in a square of `size` points in the style of macOS: whole,
+/// and a tiny one as large as the others, as Finder has it.
+fn mac_drawn([wide, high]: [f32; 2], size: f32, density: f32) -> [f32; 2] {
+    let free = mac_free(size);
+    let scale = (size - free * 2.0) / wide.max(high);
+    [wide, high].map(|side| ((side * scale * density).round() / density).max(1.0))
+}
+
+/// A small picture as Finder has it: a white sheet with a light line in it and a shadow, in the
+/// middle of its square.
+fn mac_picture(app: &App, thumbnail: &Thumbnail, kind: Kind, size: f32) -> El {
+    let (look, pictures) = (&app.look, &app.engines.pictures);
+    let sides = thumbnail.size.map(|side| side.max(1) as f32);
+    let free = mac_free(size);
+    let [wide, high] = if size > ROW && app.settings.thumb_fill {
+        [size - free * 2.0; 2]
+    } else {
+        mac_drawn(sides, size, pictures.density())
+    };
+    let pixels = pictures.textures.of(thumbnail.id, &thumbnail.pixels);
+    // In rows there is no more of a shadow than a line.
+    let [corner, down, blur] = match size {
+        ..=ROW => [1.0, 0.5, 0.0],
+        ..=64.0 => [size / 16.0, size / 64.0, size / 16.0],
+        _ => [4.5, size / 64.0, size * 3.0 / 64.0],
+    };
+    // It lies over the picture, which would hide a border.
+    let line = rune::el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(look.corner(corner))
+        .continuous_corners()
+        .border(1.0, rune::Color::WHITE.alpha(0.25))
+        .inert();
+    let sheet = rune::el()
+        .key(format!("picture/{}", thumbnail.id))
+        .size(wide, high)
+        .fill(rune::Color::WHITE)
+        .pixels_fit(&pixels, SurfaceFit::Fill)
+        .radius(look.corner(corner))
+        .continuous_corners()
+        .shadow(down, blur, rune::Color::BLACK.alpha(0.28));
+    let badge = (kind == Kind::Video && size >= 56.0).then(|| film_badge(size));
+    square(size)
+        .justify_center()
+        .child(sheet.child(line).children(badge))
+}
+
 /// A small picture in a square of `size` points: filling it in rows and when the person wants
 /// that, else whole, standing on the lower edge so that the names below it are equally far.
 fn picture(app: &App, thumbnail: &Thumbnail, kind: Kind, size: f32) -> El {
     let look = &app.look;
+    if look.is_mac() {
+        return mac_picture(app, thumbnail, kind, size);
+    }
     let pictures = &app.engines.pictures;
     let pixels = pictures.textures.of(thumbnail.id, &thumbnail.pixels);
     let [wide, high] = thumbnail.size.map(|side| side.max(1) as f32);
@@ -379,6 +436,24 @@ mod tests {
     use maia_ui::Style;
 
     use super::*;
+
+    /// The sides in pixels that Finder draws them with, at two dots to a point.
+    #[test]
+    fn a_picture_is_as_large_as_in_finder_and_never_cut() {
+        for (sides, size, finder) in [
+            ([640.0, 420.0], 16.0, [28.0, 18.0]),
+            ([420.0, 640.0], 16.0, [18.0, 28.0]),
+            ([640.0, 420.0], 64.0, [112.0, 74.0]),
+            ([420.0, 640.0], 64.0, [74.0, 112.0]),
+            ([1600.0, 300.0], 64.0, [112.0, 21.0]),
+            ([24.0, 24.0], 64.0, [112.0, 112.0]),
+            ([420.0, 640.0], 80.0, [92.0, 140.0]),
+            ([420.0, 640.0], 128.0, [150.0, 228.0]),
+        ] {
+            let drawn = mac_drawn(sides, size, 2.0).map(|side| side * 2.0);
+            assert_eq!(drawn, finder, "{sides:?} at {size}");
+        }
+    }
 
     #[test]
     fn icons_in_rows_are_shown_pixel_for_pixel_at_every_scale() {

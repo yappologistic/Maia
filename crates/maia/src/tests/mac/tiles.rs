@@ -105,3 +105,75 @@ fn a_long_name_has_two_lines_and_keeps_its_ending() {
         assert!(line[0] >= x && line[0] + line[2] <= x + w, "{line:?}");
     }
 }
+
+/// Where the small pictures in the list are.
+fn sheets(stage: &Stage) -> Vec<[f32; 4]> {
+    let all = stage.window.elements();
+    let is_one = |key: &String| key.rsplit_once("picture/").is_some();
+    all.iter()
+        .filter(|el| !el.exiting && el.key.as_ref().is_some_and(is_one))
+        .map(|el| el.rect)
+        .collect()
+}
+
+#[test]
+fn a_photo_is_whole_in_rows_and_in_the_middle_of_its_place() {
+    let photo = include_bytes!("../../../../maia-media/samples/full-colour.jpg");
+    let mut stage = styled((900.0, 560.0), &["photo.jpg"]);
+    std::fs::write(stage.path("photo.jpg"), photo).unwrap();
+    // It is half as wide again as it is high. The sizes are those of Finder.
+    for (view, size, wide) in [
+        (Command::ViewTree, 16.0, 14.0),
+        (Command::ViewMedium, 64.0, 56.0),
+    ] {
+        stage.run(view);
+        stage.wait_until(|stage| sheets(stage).len() == 1);
+        let [_, y, w, h] = sheets(&stage)[0];
+        assert!((w - wide).abs() < 0.01, "{view:?}: {w} wide");
+        assert!((h - wide / 1.5).abs() <= 0.5, "{view:?}: {h} high");
+        let [_, over, _, high] = stage.rect(&stage.item("photo.jpg"));
+        let middle = if size > 16.0 {
+            over + size / 2.0
+        } else {
+            over + high / 2.0
+        };
+        assert!(
+            (y + h / 2.0 - middle).abs() <= 1.0,
+            "{view:?}: {y} {h} in {over}"
+        );
+    }
+}
+
+/// The sides of the signs that are drawn in the element `key`.
+fn signs(stage: &Stage, key: &str) -> Vec<f32> {
+    let [x, y, w, h] = stage.rect(key);
+    let drawn = stage.window.instances().iter().map(|it| it.rect);
+    let inside = drawn.filter(|[left, top, wide, high]| {
+        let middle = [left + wide / 2.0 - x, top + high / 2.0 - y];
+        (0.0..w).contains(&middle[0]) && (0.0..h).contains(&middle[1]) && (wide - high).abs() < 0.01
+    });
+    inside.map(|[_, _, side, _]| side).collect()
+}
+
+/// They are whole dots here, of which there is one to a point.
+#[test]
+fn signs_are_as_large_as_in_finder() {
+    let mut stage = styled((1100.0, 560.0), &["folder/in.txt", "a.txt"]);
+    stage.run(Command::ViewTree);
+    stage.rest();
+    let id = stage.app().panels.active();
+    let of = |command: Command| format!("{id}/{}", command.info().id);
+    for (key, sides) in [
+        ("arrow".to_owned(), vec![11.0]),
+        ("timeline".into(), vec![21.0]),
+        (of(Command::Back), vec![21.0]),
+        (of(Command::ViewColumns), vec![21.0]),
+        (format!("{id}/view"), vec![21.0, 10.0]),
+    ] {
+        assert_eq!(signs(&stage, &key), sides, "{key}");
+    }
+    stage.run(Command::ViewColumns);
+    stage.rest();
+    let end = signs(&stage, &stage.item("folder"));
+    assert!(end.contains(&9.0), "{end:?}");
+}
