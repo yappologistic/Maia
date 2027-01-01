@@ -344,12 +344,16 @@ impl Look {
     /// `el`, which is glass, with the thin dark line around it and the shadow of `edge`.
     fn lifted_by(&self, el: El, edge: Edge) -> El {
         let of = |[light, dark]: [f32; 2]| if self.colors.dark { dark } else { light };
+        let shadow = Color::BLACK.alpha(of(edge.shadow));
+        // With more contrast the glass has a line of its own.
+        if self.colors.strong {
+            return el.shadow(edge.down, edge.blur, shadow);
+        }
         let line = Shadow {
             spread: 0.5,
             color: Color::BLACK.alpha(of(edge.line)),
             ..Shadow::default()
         };
-        let shadow = Color::BLACK.alpha(of(edge.shadow));
         el.box_shadow(line).shadow(edge.down, edge.blur, shadow)
     }
 
@@ -459,7 +463,7 @@ impl Look {
     /// `el` on glass, with corners of `corner` points: the one ground of all that lies over the
     /// content in the manner of macOS. Glass never lies on glass, so what is on it takes no other.
     ///
-    /// Where no glass is wanted it is a solid ground with an edge.
+    /// In a program that draws no glass it is a solid ground with an edge.
     pub fn glass_ground(&self, el: El, pane: Pane, corner: f32) -> El {
         let corner = if self.round { corner } else { 0.0 };
         if !self.has_glass() {
@@ -477,10 +481,15 @@ impl Look {
         self.lifted_by(el, edge)
     }
 
-    /// Whether anything is seen through glass: not where more contrast or less transparency is
-    /// wanted, nor in a program that cannot draw it.
+    /// Whether glass is drawn in this program. With more contrast or less transparency it is glass
+    /// too, of which macOS shows less.
     pub fn has_glass(&self) -> bool {
-        maia_glass::DRAWN && self.glass > 0.0 && !self.colors.strong
+        self.is_mac() && maia_glass::DRAWN
+    }
+
+    /// The darkest and the lightest that glass is in this window.
+    fn ends_of_glass(&self) -> [Color; 2] {
+        maia_theme::ends_of_glass(&self.colors, self.glass > 0.0)
     }
 
     /// What glass has to know of this window.
@@ -499,11 +508,11 @@ impl Look {
     /// the night in a light window too, its words can be read.
     #[must_use]
     pub fn on_glass(&self) -> Self {
-        if !self.is_mac() || !self.has_glass() {
+        if !self.has_glass() {
             return self.clone();
         }
         let c = &self.colors;
-        let ends = maia_theme::ends_of_glass(c.dark);
+        let ends = self.ends_of_glass();
         // As pale as macOS has it or as little stronger as it takes. It lets the glass through, so
         // that it is paler where the glass is light.
         let over = if c.dark { Color::WHITE } else { Color::BLACK };
@@ -514,7 +523,12 @@ impl Look {
         let mut shares = (50..=100_u8).map(|share| over.alpha(f32::from(share) / 100.0));
         let quiet = shares.find(is_read).unwrap_or(over);
         let read = |ink| maia_theme::readable(ink, &ends, 4.55, c.dark);
+        // With more contrast the theme has an ink of its own for it, which is stronger than that.
+        let quiet = if c.strong { read(c.quiet) } else { quiet };
+        // The words of a button lie on a little more than the glass.
+        let buttons = ends.map(|end| maia_theme::seen(self.over(REST), end));
         let colors = maia_theme::Colors {
+            ink: maia_theme::readable(c.ink, &buttons, 4.55, c.dark),
             quiet,
             accent_text: read(c.accent_text),
             danger: read(c.danger),
