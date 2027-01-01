@@ -238,19 +238,18 @@ fn the_page_says_by_itself_how_far_an_update_is() {
 /// Where no window can be opened that one has to come back.
 #[test]
 fn an_update_is_answered_once_the_window_was_drawn_and_not_before() {
-    let mut is_to_answer = false;
     let mut stage = Stage::with((900.0, 600.0), &["a.txt"], |around, home| {
         let mut app = App::open(around, &[home]);
         app.greet();
-        is_to_answer = app.setup.is_to_answer && !app.setup.may_answer();
+        // Also where it is closed now.
+        assert!(app.setup.is_to_answer && !app.setup.may_answer() && !app.setup.owes_answer());
+        // From then on, one that is closed answers by itself if nothing else did.
+        app.is_drawn();
+        assert!(app.setup.may_answer() && app.setup.owes_answer());
         app
     });
-    assert!(is_to_answer, "before there is a window");
-    stage.soon("it is answered", |stage| !stage.app().setup.is_to_answer);
-    // And as it is closed, if it was never drawn.
-    let app = stage.app();
-    app.greet();
-    assert!(app.setup.is_to_answer);
-    app.finish();
-    assert!(!app.setup.is_to_answer);
+    stage.soon("it is answered", |stage| {
+        let setup = &stage.app().setup;
+        !setup.is_to_answer && !setup.owes_answer()
+    });
 }

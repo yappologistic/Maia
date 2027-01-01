@@ -60,6 +60,8 @@ pub struct Setup {
     /// Whether what is there of an update is still to be read, and whether the window was drawn.
     pub(crate) is_to_answer: bool,
     drawn: Cell<bool>,
+    /// Whether what is there of an update was read, which another thread does.
+    is_answered: bool,
     /// Why folders were not given to Maia, or back, when that was tried last.
     pub no_folders: Option<String>,
 }
@@ -68,6 +70,11 @@ impl Setup {
     /// Whether the program that put this version in place can be told now that it runs.
     pub(crate) fn may_answer(&self) -> bool {
         self.is_to_answer && self.drawn.get()
+    }
+
+    /// Whether the window was drawn and that program may still not have been told.
+    pub(crate) fn owes_answer(&self) -> bool {
+        self.drawn.get() && !self.is_answered
     }
 
     /// How far looking for an update is.
@@ -246,10 +253,11 @@ impl App {
         }
     }
 
-    /// The same for a window that is closed and was never drawn, as macOS does where another one
-    /// covers it. Maia closed it by itself, so it runs.
+    /// The same for a window that is closed before that thread came to it. One that was never drawn
+    /// does not answer: macOS has even a covered one drawn, so something is wrong with this version.
     pub(crate) fn answer_on_leaving(&mut self) {
-        if std::mem::take(&mut self.setup.is_to_answer) && can::UPDATE_ON_LEAVING {
+        if can::UPDATE_ON_LEAVING && self.setup.owes_answer() {
+            self.setup.is_answered = true;
             // Nobody is there to be told.
             let _ = update::outcome(&self.engines.around.ours, VERSION);
         }
@@ -258,12 +266,16 @@ impl App {
     /// Says how an update went that was put in place while no Maia ran.
     fn tell_of_update(&mut self) {
         if !can::UPDATE_ON_LEAVING {
+            self.setup.is_answered = true;
             return;
         }
         let ours = self.engines.around.ours.clone();
         self.later(
             move || update::outcome(&ours, VERSION),
-            |app, went, _| app.take_outcome(went),
+            |app, went, _| {
+                app.setup.is_answered = true;
+                app.take_outcome(went);
+            },
         );
     }
 
