@@ -4,7 +4,8 @@
 //! --size 1180x860 --scale 2`
 //!
 //! `PARTS_LOOK` is the look of a scene that has none of its own, such as `mac dark`, and
-//! `PARTS_ACCENT` an accent such as `ffb900`.
+//! `PARTS_ACCENT` an accent such as `ffb900`. `PARTS_FONT` names a font to look for before
+//! Maia's. The scene `match` has the parts at the places of a page that was made for it on macOS.
 
 use maia_theme::{OF_MAC, OF_WINDOWS};
 use maia_ui::{
@@ -30,15 +31,21 @@ enum Over {
     Alert,
     Sheet,
     List,
+    /// Nothing but the parts of [`compared`].
+    Match,
 }
 
 fn main() {
+    let family = std::env::var("PARTS_FONT").map_or_else(
+        |_| "Google Sans Flex".to_owned(),
+        |own| format!("{own}, Google Sans Flex"),
+    );
     let spec = AppSpec::<Page> {
         fonts: &[
             include_bytes!("../../../assets/fonts/GoogleSansFlex.ttf"),
             include_bytes!("../../../assets/fonts/JetBrainsMono-Regular.ttf"),
         ],
-        families: ("Google Sans Flex", "JetBrains Mono"),
+        families: (family.leak(), "JetBrains Mono"),
         scenes: &[
             ("own-light", |page| page.wear(Style::Own, "Day")),
             ("own-dark", |page| page.wear(Style::Own, "Night")),
@@ -56,6 +63,7 @@ fn main() {
             ("alert", |page| page.over = Over::Alert),
             ("sheet", |page| page.over = Over::Sheet),
             ("list", |page| page.over = Over::List),
+            ("match", |page| page.over = Over::Match),
         ],
         ..AppSpec::new("Parts", (1180.0, 860.0), Page::new, view)
     };
@@ -92,6 +100,8 @@ impl Page {
             Ok("windows dark") => page.wear(Style::Windows, OF_WINDOWS.1),
             Ok("mac light") => page.wear(Style::Mac, OF_MAC.0),
             Ok("mac dark") => page.wear(Style::Mac, OF_MAC.1),
+            Ok("mac strong light") => page.look = more(OF_MAC.0),
+            Ok("mac strong dark") => page.look = more(OF_MAC.1),
             _ => {}
         }
         page
@@ -112,6 +122,14 @@ impl Page {
     }
 }
 
+/// The look of macOS where more contrast is wanted.
+fn more(theme: &str) -> Look {
+    Look {
+        style: Style::Mac,
+        ..Look::new(maia_theme::by_id(theme).stronger().colors())
+    }
+}
+
 fn view(page: &Page, cx: &mut Cx<Page>) -> El {
     let look = &page.look;
     cx.zoom(look.style.scale());
@@ -120,6 +138,13 @@ fn view(page: &Page, cx: &mut Cx<Page>) -> El {
     }
     let size = cx.window_size();
     let column = |parts: Vec<El>| rune::col().gap(12.0).items_start().children(parts);
+    if page.over == Over::Match {
+        return rune::el()
+            .key("window")
+            .size(size.0, size.1)
+            .fill(look.colors.sheet)
+            .children(compared(page));
+    }
     let page_of = rune::row()
         .padding(20.0)
         .gap(32.0)
@@ -252,6 +277,53 @@ fn chosen(page: &Page) -> Vec<El> {
     ]
 }
 
+/// The parts at the places they have on the page of macOS, at rest and off.
+fn compared(page: &Page) -> Vec<El> {
+    const LEFT: f32 = 306.0;
+    const TOP: f32 = 32.0;
+    let look = &page.look;
+    let none = |_: &mut Page| {};
+    let at = |_: &mut Page, _: usize, _: &mut Tx| {};
+    let turn = |_: &mut Page, _: bool, _: &mut Tx| {};
+    let mut parts = Vec::new();
+    let mut put = |x: f32, y: f32, el: El| {
+        let place = rune::el().pin(Some(LEFT + x), Some(TOP + y), None, None);
+        parts.push(place.child(el));
+    };
+    for (off, name) in [(false, "rest"), (true, "off")] {
+        let button = |key: &str| {
+            Button::new(look, format!("{key}/{name}"), "Save")
+                .off(off)
+                .on_press(none)
+        };
+        let x = if off { 132.0 } else { 0.0 };
+        put(x, 16.0, button("quiet").el());
+        put(x, 48.0, button("main").kind(Kind::Main).el());
+        put(x, 80.0, button("danger").kind(Kind::Danger).el());
+        let x = if off { 174.0 } else { 0.0 };
+        put(x, 112.0, button("sign").icon(&icons::FOLDER).el());
+    }
+    put(0.0, 193.0, check(look, true, false));
+    put(0.0, 217.0, check(look, false, true));
+    put(0.0, 241.0, check(look, false, false));
+    let select = Select::new(look, "select", "Sort", ["Name"], Some(0)).width(74.0);
+    put(0.0, 313.0, select.el(|_: &mut Page, _| {}, at));
+    let segments = Segments::new(look, "segments", "View", ["A", "B"], 1);
+    put(0.0, 345.0, segments.el(at));
+    let field = TextField::new(look, "field", &page.text, "Text");
+    let field = field.el(|page: &mut Page| &mut page.text, |_, _| {}, |_, _| {});
+    put(0.0, 377.0, rune::row().w(74.0).child(field.grow(1.0)));
+    put(0.0, 409.0, switch(look, "on", "On", true, turn));
+    put(0.0, 441.0, switch(look, "off", "Off", false, turn));
+    let slider = Slider::new(look, "slider", "Size", 50.0, [0.0, 100.0]).width(74.0);
+    put(
+        0.0,
+        473.0,
+        slider.el(|_: &mut Page, _: f32, _: bool, _: &mut Tx| {}),
+    );
+    parts
+}
+
 /// What is only looked at.
 fn shown(page: &Page) -> Vec<El> {
     let look = &page.look;
@@ -313,7 +385,7 @@ fn over(page: &Page) -> Option<El> {
                 button("Don\u{2019}t Save").el(),
                 button("Save").kind(Kind::Main).el(),
             ]),
-        Over::Nothing | Over::List => return None,
+        Over::Nothing | Over::List | Over::Match => return None,
     };
     Some(dialog.el(|_: &mut Page, _: &mut Tx| {}))
 }

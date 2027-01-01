@@ -41,7 +41,7 @@ fn check_of(look: &Look, on: bool, some: bool, side: f32) -> El {
         } else {
             (look.mac_track(), c.ink)
         };
-        let sign = filled.then(|| rune::icon(sign, 12.0).color(sign_ink));
+        let sign = filled.then(|| mac::tick(some, sign_ink));
         let square = rune::row().size(side, side).center();
         let square = square.radius(look.within(mac::BOX, 0.0)).fill(ground);
         return look.mac_outlined(square).children(sign);
@@ -312,7 +312,7 @@ impl<'a> Segments<'a> {
         if look.is_mac() {
             let one = look.takes_keys(one);
             return if on {
-                one.fill(c.tint)
+                look.mac_outlined(one.fill(c.tint))
             } else {
                 one.press_fill(c.press)
             };
@@ -433,9 +433,16 @@ impl<'a> Select<'a> {
             .scroll(ScrollSpec::default())
             .child(list);
         let is_mac = self.look.is_mac();
+        // On macOS the one that holds is over the field, so that its name stays where it was.
+        let apart = if is_mac {
+            let above = self.at.unwrap_or_default() as f32 * mac::LINE;
+            -(self.look.high() + 5.0 + above)
+        } else {
+            4.0
+        };
         let menu = rune::col()
             .key(format!("{}/list", self.key))
-            .anchored(self.key, Side::Bottom, Align::Start, 4.0)
+            .anchored(self.key, Side::Bottom, Align::Start, apart)
             .w(self.width.max(160.0))
             .max_h(320.0)
             .padding(if is_mac { 5.0 } else { 4.0 })
@@ -458,7 +465,7 @@ impl<'a> Select<'a> {
         }
         // On macOS two arrows say that a list opens over it, and not under it.
         let (sign, ink, beside) = if look.is_mac() {
-            (rune::icon(&icons::CHEVRONS_UP_DOWN, 13.0), c.ink, 12.0)
+            (mac::arrows(c.ink), c.ink, 7.5)
         } else {
             (rune::icon(&icons::CHEVRON_DOWN, 14.0), c.quiet, 10.0)
         };
@@ -467,7 +474,7 @@ impl<'a> Select<'a> {
             .h(look.high())
             .w(self.width)
             .pl(beside)
-            .pr(8.0)
+            .pr(if look.is_mac() { 10.0 } else { 8.0 })
             .gap(6.0)
             .items_center()
             .radius(look.corner(style::CONTROL))
@@ -491,7 +498,7 @@ impl<'a> Select<'a> {
             .center()
             .radius(look.within(ROUND / 2.0, 0.0))
             .fill(ground.rest)
-            .child(rune::icon(&icons::CHEVRONS_UP_DOWN, 13.0).color(c.ink));
+            .child(mac::arrows(c.ink));
         let field = rune::row()
             .key(self.key.clone())
             .h(look.high())
