@@ -121,6 +121,23 @@ impl App {
         }));
     }
 
+    /// Starts the program that is chosen with the rights of an administrator, once the system has
+    /// asked. That a person says no there is no mistake.
+    pub(super) fn run_as_administrator(&mut self) {
+        let targets = self.tab().targets();
+        let [path] = targets.as_slice() else {
+            return self.notices.say("Choose one program");
+        };
+        let path = path.clone();
+        let launcher = Arc::clone(&self.engines.launcher);
+        self.launching.push(self.engines.errand(move || {
+            let started = launcher.run_as_administrator(&path);
+            started
+                .err()
+                .map(|why| format!("Couldn't run {}: {why}", name(&path)))
+        }));
+    }
+
     /// Shows the system's own dialog of what is known of what is chosen, or of this folder.
     pub(super) fn system_properties(&mut self) {
         let Some(first) = self.for_the_system() else {

@@ -60,8 +60,9 @@ const CONVERT: [(Command, &str); 12] = [
 
 /// What stands in the menu itself in the manner of Windows, by what it is called. The rest is
 /// behind "More", as it is there.
-const SHORT: [&str; 14] = [
+const SHORT: [&str; 15] = [
     "Open",
+    "Run as Administrator",
     "Open With",
     "Open In",
     "Open Link Target Location",
@@ -176,7 +177,7 @@ impl App {
 
     /// What opens it, and where.
     fn open_lines(&self, lines: &mut Lines, chosen: &Chosen<'_>) {
-        lines.offer_all(self, &[Command::Activate]);
+        lines.offer_all(self, &[Command::Activate, Command::RunAsAdministrator]);
         if chosen.any(|one| !one.is_folder()) {
             lines.more("Open With", Some(&icons::EXTERNAL_LINK), self.programs());
         }

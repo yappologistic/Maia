@@ -326,6 +326,11 @@ impl Launcher {
         Err("There is no such dialog".into())
     }
 
+    /// Never asked for: `can::RUN_AS_ADMINISTRATOR`.
+    pub fn run_as_administrator(&self, _: &Path) -> Result<(), String> {
+        Err("There is no such question here".into())
+    }
+
     /// Never asked for: [`Catalogue::applications`] are all there are.
     pub fn choose_program(&self, _: &Path) -> Result<(), String> {
         Err("There is no other list of programs".into())
