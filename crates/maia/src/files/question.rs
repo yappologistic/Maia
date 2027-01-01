@@ -10,8 +10,9 @@ use std::time::SystemTime;
 
 use maia_base::files::free_name;
 use maia_base::names::shown;
+use maia_base::time::{self, Room};
 use maia_base::words::THE_BIN;
-use maia_base::{paths, say, time};
+use maia_base::{paths, say};
 use maia_fs::kind::Kind as About;
 use maia_ops::{Answer, Clash, Conflict};
 use maia_ui::{Button, Dialog as Sheet, Kind, Look, TextField, badge, check, line, style, words};
@@ -288,7 +289,7 @@ impl Taken {
 /// How large it is, and from when.
 fn facts(app: &App, side: Side) -> String {
     let date = side.changed();
-    let date = date.map(|at| time::date(at, &app.settings.date_format));
+    let date = date.map(|at| app.dated(at, Room::Wide));
     let size = (!side.folder).then(|| say::size(side.size));
     let facts: Vec<String> = size.into_iter().chain(date).collect();
     facts.join(" · ")

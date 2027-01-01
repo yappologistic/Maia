@@ -1,7 +1,8 @@
 //! What the columns of the details view say, and how wide they are.
 
 use maia_base::names::shown;
-use maia_base::{say, time};
+use maia_base::say;
+use maia_base::time::{self, Room};
 use maia_fs::facts::Facts;
 use maia_fs::listing::Item;
 use maia_fs::look::{Column, GroupBy, SortKey};
@@ -112,13 +113,34 @@ pub fn fit(
 
 /// What `column` says of `item`, as far as it is known.
 pub(super) fn say(app: &App, tab: &Tab, id: u32, item: &Item<'_>, column: Column) -> String {
+    say_in(app, tab, id, item, (column, Room::Wide))
+}
+
+/// The room that a column `wide` points wide has for a date.
+pub(super) fn room_for_date(wide: f32) -> Room {
+    if wide >= 176.0 {
+        Room::Wide
+    } else if wide >= 128.0 {
+        Room::Narrow
+    } else {
+        Room::Day
+    }
+}
+
+/// The same with no more `room` than that for a date.
+pub(super) fn say_in(
+    app: &App,
+    tab: &Tab,
+    id: u32,
+    item: &Item<'_>,
+    (column, room): (Column, Room),
+) -> String {
     if let Some(words) = app.say_of_drive(tab, id, column) {
         return words;
     }
-    let settings = &app.settings;
     let facts = &app.engines.knowledge;
     let path = || tab.path_of(id).unwrap_or_default();
-    let date = |at: Option<i64>| at.map(|at| time::date(at, &settings.date_format));
+    let date = |at: Option<i64>| at.map(|at| app.dated(at, room));
     let nanos = |at: Option<i64>| date(at.map(|at| at.div_euclid(1_000_000_000)));
     let total = || item.is_folder().then(|| facts.total(&path)).flatten();
     let inside = || facts.inside_of(item, &path());

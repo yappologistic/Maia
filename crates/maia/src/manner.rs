@@ -8,15 +8,19 @@
 //!
 //! That of Windows came first and takes the settings that all looks share. Turning it on chooses a
 //! theme, a ground for the window, the icons, the fonts and the signs of the system, and remembers
-//! what was there, which comes back when it is turned off; see [`Settings::set_windows_style`]. Settings that come from a system with the
-//! style to one without are read as if it were off, and go on saying what they said. The shapes are
-//! drawn by the shared parts, which ask the look.
+//! what was there, which comes back when it is turned off; see [`Settings::set_windows_style`].
+//!
+//! Settings that come from a system with a style to one without are read as if it were off, and go on
+//! saying what they said. The shapes are drawn by the shared parts, which ask the look.
 
 use maia_base::can;
+use maia_base::time::{self, Patterns, Room};
 use maia_config::Settings;
 use maia_desktop::appearance::Appearance;
 use maia_theme::{Colors, OF_MAC, OF_WINDOWS, Theme};
 use maia_ui::Style;
+
+use crate::app::App;
 
 /// Maia's own themes of the strongest contrast, the light one and the dark one.
 const STRONGEST: (&str, &str) = ("HighContrastLight", "HighContrastDark");
@@ -234,6 +238,19 @@ pub fn written(settings: &Settings, file: &Settings) -> Settings {
 #[cfg(not(any(test, feature = "pictures")))]
 const fn played() -> Option<Style> {
     None
+}
+
+impl App {
+    /// The moment `seconds` after 1970 as the person writes dates, in `room`. Without a pattern of
+    /// their own the style of macOS has the words of its file manager.
+    pub fn dated(&self, seconds: i64, room: Room) -> String {
+        let own = &self.settings.date_format;
+        if own.is_empty() && self.look.is_mac() {
+            time::as_macos(seconds, time::now(), Patterns::AMERICAN, room)
+        } else {
+            time::date(seconds, own)
+        }
+    }
 }
 
 #[cfg(any(test, feature = "pictures"))]

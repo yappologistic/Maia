@@ -77,8 +77,8 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
     rune::col()
         .size(wide, HIGH)
         .fill(c.sheet)
-        .child(rule(look))
+        .child(rule(look, false))
         .child(path)
-        .child(rule(look))
+        .child(rule(look, false))
         .child(state)
 }

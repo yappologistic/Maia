@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
 use maia_base::files::free_name;
+use maia_base::time::Room;
 use maia_base::{mounts, paths, say, the_bin, time};
 use maia_find::versions::{Found, Version, Versions, copy_name};
 use maia_ops::Task;
@@ -146,7 +147,7 @@ impl Earlier {
 
 /// When a version is from, as the person writes dates.
 fn day(app: &App, version: &Version) -> String {
-    time::date(moment(version), &app.settings.date_format)
+    app.dated(moment(version), Room::Wide)
 }
 
 fn moment(version: &Version) -> i64 {

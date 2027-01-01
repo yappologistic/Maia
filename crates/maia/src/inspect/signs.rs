@@ -51,13 +51,12 @@ pub fn sign_of(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> El 
         let tint = app.engines.tags.leading(&path);
         let tint = tint.and_then(|tag| label_color(look, &tag));
         // A folder that was given a colour shows it, which no icon of a theme can.
-        match themed().filter(|_| tint.is_none()) {
-            Some(icon) => icon,
+        if let Some(icon) = themed().filter(|_| tint.is_none()) {
+            icon
+        } else {
             // The usual one is in the accent, and would not be seen on it.
-            None => {
-                let tint = tint.or(on_accent.then_some(look.colors.on_selected));
-                folder_sign(look, size, tint, folder_icon(app, tab, &path))
-            }
+            let tint = tint.or(on_accent.then_some(look.colors.on_selected));
+            folder_sign(look, size, tint, folder_icon(app, tab, &path))
         }
     } else {
         match small_picture(app, tab, item, &path, size) {
