@@ -212,7 +212,7 @@ fn who_wants_less_transparency_or_more_contrast_sees_through_nothing() {
             !flat.has_glass() && flat.around().reduce_transparency,
             "{who}"
         );
-        assert_eq!(clear.has_glass(), !strong, "{who}");
+        assert_eq!(clear.has_glass(), !strong && maia_glass::DRAWN, "{who}");
         assert_eq!(clear.around().increase_contrast, strong, "{who}");
     }
 }

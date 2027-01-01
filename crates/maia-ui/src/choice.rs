@@ -37,7 +37,7 @@ fn check_of(look: &Look, on: bool, some: bool, side: f32) -> El {
     let filled = on || some;
     if look.is_mac() {
         let (ground, sign_ink) = if filled {
-            (c.lit, c.on_tint)
+            (look.mac_box(), c.on_tint)
         } else {
             (look.mac_track(), c.ink)
         };
@@ -289,7 +289,7 @@ impl<'a> Segments<'a> {
         let mut one = rune::row()
             .key(format!("{}/{place}", self.key))
             .h_full()
-            .px(10.0)
+            .px(if look.is_mac() { 10.5 } else { 10.0 })
             .center()
             .radius(if look.is_mac() {
                 look.corner(style::CONTROL)

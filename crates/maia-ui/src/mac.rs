@@ -50,6 +50,8 @@ const TITLED: Share = ([0.702, 0.898], [1.0, 1.0]);
 /// Under the place that is shown, in a list that does not have the keyboard, and in the sidebar.
 const RESTING: Share = ([0.137, 0.177], [0.22, 0.25]);
 const PLACE: Share = ([0.045, 0.078], [0.15, 0.15]);
+/// What lies over the accent in a box that is on.
+const BOXED: Share = ([0.024, 0.024], [0.086, 0.073]);
 /// The line around a field.
 const FRAME: Share = ([0.047, 0.044], [0.655, 0.645]);
 /// The line around a control where more contrast is wanted.
@@ -292,6 +294,11 @@ impl Look {
         el.box_shadow(line).shadow(edge.down, edge.blur, shadow)
     }
 
+    /// The ground of a box and of a round button that is on.
+    pub(crate) fn mac_box(&self) -> Color {
+        maia_theme::seen(self.over(BOXED), self.colors.lit)
+    }
+
     pub(crate) fn mac_place(&self) -> Color {
         self.over(PLACE)
     }
@@ -369,9 +376,9 @@ impl Look {
     }
 
     /// Whether anything is seen through glass: not where more contrast or less transparency is
-    /// wanted.
+    /// wanted, nor in a program that cannot draw it.
     pub fn has_glass(&self) -> bool {
-        self.glass > 0.0 && !self.colors.strong
+        maia_glass::DRAWN && self.glass > 0.0 && !self.colors.strong
     }
 
     /// What glass has to know of this window.
