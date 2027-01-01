@@ -163,6 +163,7 @@ impl BranchMenu {
                 about: "Commits that are nowhere else are asked about first.".into(),
                 yes: "Delete",
                 for_good: false,
+                is_red: true,
                 since: now,
             },
         });

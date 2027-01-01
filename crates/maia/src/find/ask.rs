@@ -23,6 +23,9 @@ pub struct Ask {
     pub yes: &'static str,
     /// Whether it can't be undone.
     pub for_good: bool,
+    /// Whether the button that goes on is red also where it can be undone or is asked about once
+    /// more. Return presses it there.
+    pub is_red: bool,
     /// When it came up, by the clock of the window.
     pub since: f64,
 }
@@ -89,7 +92,7 @@ pub fn foot(
     no: impl Fn(&mut App, &mut Tx) + 'static,
 ) -> Vec<El> {
     let (c, since) = (&look.colors, ask.since);
-    let kind = if ask.for_good {
+    let kind = if ask.for_good || ask.is_red {
         Kind::Danger
     } else {
         Kind::Main
@@ -157,6 +160,7 @@ mod tests {
             about: String::new(),
             yes: "Delete",
             for_good: true,
+            is_red: false,
             since: 0.0,
         };
         for (style, order) in [

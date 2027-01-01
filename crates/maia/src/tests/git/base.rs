@@ -248,6 +248,12 @@ fn the_menu_switches_makes_renames_and_deletes_branches() {
     stage.press("down");
     stage.press("delete");
     assert!(stage.shows("Delete dawn?"));
+    // The button is red, though what is lost is asked about once more and Return presses it.
+    let all = stage.window.elements();
+    let is_yes = |key: &String| key.ends_with("branches/yes");
+    let yes = all.iter().find(|el| el.key.as_ref().is_some_and(is_yes));
+    let red = stage.app().look.colors.danger;
+    assert_eq!(yes.and_then(|el| el.effective_fill), Some(red));
     stage.press("escape");
     assert!(lines(&stage).contains("dawn"));
     // The second press of a double one is no answer, nor is Delete itself.

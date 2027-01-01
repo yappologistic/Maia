@@ -94,6 +94,7 @@ impl Users {
             about,
             yes: if force { "Force Stop" } else { "Stop" },
             for_good: true,
+            is_red: false,
             since: tx.clock(),
         };
         ask.comes_up(KEY, tx);

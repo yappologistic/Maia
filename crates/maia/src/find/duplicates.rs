@@ -134,6 +134,7 @@ impl Sheets {
             about: "Each is compared once more with a copy that stays.".into(),
             yes: concat!("Move to ", bin!()),
             for_good: false,
+            is_red: false,
             since: now,
         });
         News::Some

@@ -186,6 +186,7 @@ impl SpaceUsed {
                 about: about.to_owned(),
                 yes: "Delete",
                 for_good: true,
+                is_red: false,
                 since: now,
             });
             return News::Some;
@@ -206,6 +207,7 @@ impl SpaceUsed {
             about: "Undo brings it back.".into(),
             yes: concat!("Move to ", bin!()),
             for_good: false,
+            is_red: false,
             since: now,
         });
         News::Some

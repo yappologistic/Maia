@@ -123,6 +123,7 @@ impl Builds {
                     about: "This can't be undone. A build or an install makes them again.".into(),
                     yes: "Delete",
                     for_good,
+                    is_red: false,
                     since: now,
                 }
             } else {
@@ -131,6 +132,7 @@ impl Builds {
                     about: "A build or an install makes them again.".into(),
                     yes: concat!("Move to ", bin!()),
                     for_good,
+                    is_red: false,
                     since: now,
                 }
             },
