@@ -236,7 +236,7 @@ mod tests {
                     wrong.push((bytes, ours, theirs));
                 }
             }
-            bytes = bytes * 13 / 9 + 1;
+            bytes += bytes / 9 * 4 + 1;
         }
         assert!(wrong.is_empty(), "{wrong:?}");
     }
@@ -265,6 +265,8 @@ mod tests {
             unsafe { msg_send![class, localeWithLocaleIdentifier: &*NSString::from_str("de_DE")] };
         let way = read(&in_english(german).unwrap(), 1_767_222_000).unwrap();
         let june = way.say(0, 1_749_996_000, 1_767_222_000);
+        // Older ones have no point after the day.
+        let june = june.replace("15.", "15");
         assert!(june.starts_with("15 Jun 2025"), "{june}");
         assert!(!june.contains('M'), "a clock of 24 hours: {june}");
         assert!(
