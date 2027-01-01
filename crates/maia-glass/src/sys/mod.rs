@@ -5,12 +5,6 @@
 /// and nothing of the rest is in the program.
 pub(crate) const DRAWN: bool = cfg!(any(target_os = "macos", feature = "everywhere", test));
 
-/// Whether the processor's painter stands back, so that a picture shows what the graphics card
-/// draws. Only programs for tests and pictures look at `GLASS_CARD`.
-pub(crate) fn only_card() -> bool {
-    cfg!(feature = "everywhere") && std::env::var_os("GLASS_CARD").is_some()
-}
-
 /// Whether the machines that test this must have a graphics card that can be used.
 #[cfg(test)]
 pub(crate) fn has_card() -> bool {

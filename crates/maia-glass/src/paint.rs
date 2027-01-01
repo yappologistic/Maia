@@ -8,7 +8,6 @@ use crate::card::Card;
 use crate::cpu::{Ground, Painter, Piece, Px};
 use crate::model::{Blur, Material, Tone, brightness};
 use crate::slot::{MARK, Slot};
-use crate::sys::only_card;
 
 /// Draws the glass of a window. Give it to `App::effect_compositor`; without it a piece of glass
 /// is the plain colour it falls back to.
@@ -77,7 +76,7 @@ impl EffectCompositor for Painting {
     }
 
     fn supports_cpu(&self) -> bool {
-        !only_card()
+        true
     }
 
     fn render_cpu(&mut self, frame: &mut CpuPaintFrame<'_>) {
