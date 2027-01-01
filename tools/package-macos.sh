@@ -16,8 +16,9 @@ app=$work/disk/Maia.app/Contents
 mkdir -p "$app/MacOS" "$app/Resources"
 lipo -create "$@" -output "$app/MacOS/maia"
 chmod 755 "$app/MacOS/maia"
-for_what=$(lipo -archs "$app/MacOS/maia")
-case " $for_what " in *" arm64 "*" x86_64 "* | *" x86_64 "*" arm64 "*) for_what=universal ;; esac
+# In the order of the alphabet: which comes first differs between versions of lipo.
+for_what=$(lipo -archs "$app/MacOS/maia" | tr ' ' '\n' | sed '/^$/d' | sort | paste -s -d - -)
+[ "$for_what" != arm64-x86_64 ] || for_what=universal
 image=Maia-$version-macos-$for_what.dmg
 sed "s/@VERSION@/$version/" packaging/macos/Info.plist > "$app/Info.plist"
 plutil -lint "$app/Info.plist"
