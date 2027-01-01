@@ -61,6 +61,11 @@ pub enum Mode {
 /// The stops of the size, from rows to the largest pictures.
 pub const STOPS: [f32; 6] = [0.0, 0.1, 0.2, 0.3, 0.65, 1.0];
 
+/// The size at which pictures are 64 points large, as they are in Finder at first.
+pub const MAC_USUAL: f32 = 0.3 + 0.7 * 16.0 / 96.0;
+/// The sizes of pictures, from the smallest to the largest.
+pub const PICTURES: [f32; 2] = [0.3, 1.0];
+
 impl Mode {
     /// The way `settings` say.
     pub fn of(settings: &ViewSettings) -> Self {
@@ -122,6 +127,9 @@ pub struct Laid {
     pub sizes: Sizes,
     /// Whether lines stand beside each other and the list scrolls to the side.
     pub along: bool,
+    /// Points at both sides of an item, and above and below it, that are its room and not the item:
+    /// a band there has not touched it yet.
+    pub free: [f32; 2],
     /// Points above the first line, and before the first item of each.
     pub inset: [f32; 2],
 }

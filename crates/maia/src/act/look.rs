@@ -11,7 +11,7 @@ use rune::Tx;
 use crate::app::App;
 use crate::chrome;
 use crate::early::Early;
-use crate::list::{Mode, STOPS};
+use crate::list::{MAC_USUAL, Mode, STOPS};
 use crate::panels::Id;
 use crate::popup::Lines;
 use crate::size;
@@ -81,7 +81,8 @@ fn order_of(command: Command) -> Option<(SortKey, Option<bool>)> {
 impl App {
     pub(super) fn run_look(&mut self, command: Command, tx: &mut Tx) -> bool {
         if let Some(zoom) = zoom_of(command) {
-            self.set_zoom(zoom);
+            let is_finder = self.look.is_mac() && command == Command::ViewMedium;
+            self.set_zoom(if is_finder { MAC_USUAL } else { zoom });
             return true;
         }
         if let Some(group) = group_of(command) {

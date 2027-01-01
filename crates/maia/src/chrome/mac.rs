@@ -12,7 +12,7 @@ use maia_ui::{IconButton, Look, icons};
 use rune::{Color, Cx, El, Icon, TextStyle, Titlebar, Tx};
 
 pub use bar::bar;
-pub use foot::{HIGH as FOOT, foot};
+pub use foot::{HIGH as FOOT, foot, size_key};
 pub use tabs::strip;
 
 use crate::app::App;

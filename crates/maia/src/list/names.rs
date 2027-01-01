@@ -35,6 +35,7 @@ pub(super) fn lay(view: &View, look: &Look, room: [f32; 2]) -> Laid {
     Laid {
         flow: Flow::new(view, sizes),
         sizes,
+        free: [0.0; 2],
         along: true,
         inset: [EDGE, EDGE + above],
     }

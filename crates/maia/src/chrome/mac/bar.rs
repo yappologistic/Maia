@@ -293,7 +293,7 @@ fn modes(app: &App, panel: &Panel) -> El {
     let (id, mode) = (panel.id, panel.tab().mode());
     let all = [
         (
-            Command::ViewLarge,
+            Command::ViewMedium,
             &icons::LAYOUT_GRID,
             matches!(mode, Mode::Tiles(_)),
         ),
@@ -322,7 +322,10 @@ fn modes(app: &App, panel: &Panel) -> El {
         };
         let tool = tool.el().on_press(move |app: &mut App, tx: &mut Tx| {
             app.panels.focus(id);
-            app.run(command, tx);
+            // The one that is on stays so, and keeps the size that was chosen.
+            if !is_on {
+                app.run(command, tx);
+            }
         });
         // There is a line between two of which neither is the chosen one.
         let is_last = at + 1 == 4;

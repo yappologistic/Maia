@@ -208,6 +208,10 @@ impl App {
                 [top - above, bottom - above],
             )
         };
+        // A band that is not as far in as that lies between items, and is made smaller for it.
+        let [beside, around] = laid.free;
+        let across = [across[0] + beside, across[1] - beside];
+        let down = [down[0] + around, down[1] - around];
         let touched = laid.flow.touched(across, down.map(f64::from));
         tab.choice.choose(band.before.in_tab(tab));
         let view = std::sync::Arc::clone(&tab.view);

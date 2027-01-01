@@ -96,9 +96,10 @@ fn a_press_on_the_toolbar_is_not_one_on_what_is_beneath_it() {
 #[test]
 fn a_band_and_the_wheel_are_about_what_is_under_the_pointer() {
     let mut stage = stage(Command::ViewLarge);
-    stage.wheel((600.0, 300.0), -2.0, "");
+    // So far that the list can go both ways at every size.
+    stage.wheel((600.0, 300.0), -24.0, "");
     let scrolled = stage.app().tab().scroll;
-    assert!(scrolled > 30.0);
+    assert!(scrolled > 600.0, "{scrolled}");
     // An item in the middle of what is seen.
     let found = many().into_iter().rev().find_map(|name| {
         let [x, y, w, h] = stage.finds(&stage.item(&name))?;
@@ -108,7 +109,7 @@ fn a_band_and_the_wheel_are_about_what_is_under_the_pointer() {
     // The band begins in the room between this item and the one before, near its lower end: one that
     // is reckoned from somewhere else is in the next line.
     let low = y + h - 24.0;
-    stage.carry((x - 2.0, low), (x + w / 2.0, low + 10.0));
+    stage.carry((x - 4.0, low), (x + w / 2.0, low + 10.0));
     assert_eq!(stage.chosen(), [name.as_str()]);
     // It stays under the pointer while the size changes, and when the list becomes one of rows.
     let at = (x + w / 2.0, y + h / 2.0);

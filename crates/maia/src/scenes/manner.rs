@@ -7,6 +7,7 @@ use maia_ui::Style;
 
 use super::Scene;
 use crate::app::App;
+use crate::list::MAC_USUAL;
 use crate::manner;
 use crate::tab::{Glance, Moment, Reach, Step};
 
@@ -105,6 +106,7 @@ fn mac(app: &mut App, scheme: Scheme, scene: &str) {
     put_on_like(app, desktop(scheme, MAC_BLUE), Style::Mac);
     play(app, scene);
     if scene == "tiles" {
+        app.set_zoom(MAC_USUAL);
         app.tab_mut().step(Step::By(1), Reach::One);
         app.tab_mut().step(Step::By(1), Reach::Run);
     }
@@ -155,6 +157,7 @@ pub fn put_on(app: &mut App, scheme: Scheme, accent: [f32; 3]) {
 }
 
 /// Has `app` look as on a Mac that is set to light, in the style of macOS.
+#[cfg(test)]
 pub fn put_on_mac(app: &mut App) {
     put_on_like(app, desktop(Scheme::Light, MAC_BLUE), Style::Mac);
 }

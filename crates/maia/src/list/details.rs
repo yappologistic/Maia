@@ -122,6 +122,7 @@ pub fn lay_rows(view: &View, high: f32, above: f32) -> Laid {
     Laid {
         flow: Flow::new(view, sizes),
         sizes,
+        free: [0.0; 2],
         along: false,
         inset: [above, 0.0],
     }

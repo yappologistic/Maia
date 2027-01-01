@@ -23,7 +23,7 @@ pub use title::{title, titlebar};
 pub use tools::{TINY, filter_key, tools};
 
 use maia_ui::{Look, style};
-use rune::{Cx, El};
+use rune::{Cx, El, Tx};
 
 use crate::app::App;
 use crate::frame::Rect;
@@ -45,6 +45,12 @@ pub fn foot_high(look: &Look) -> f32 {
 /// Prepares the window for the toolbars of the style of macOS; see [`mac_head`] for what it returns.
 pub fn mac_lead(app: &App, cx: &mut Cx<App>) -> f32 {
     mac::lead(app, cx)
+}
+
+/// Whether the keyboard is at the slider for the size of pictures below the list of `panel`.
+pub fn is_at_size(panel: u64, tx: &Tx) -> bool {
+    tx.focused()
+        .is_some_and(|at| at.ends_with(&mac::size_key(panel)))
 }
 
 /// The system's own buttons in a picture of the style of macOS that another system draws.

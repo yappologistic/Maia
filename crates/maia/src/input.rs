@@ -160,6 +160,12 @@ impl App {
             match event.key {
                 // On to the next one, not into the next panel.
                 Key::Tab => return Some(false),
+                // The slider below the pictures goes by these, which are the list's else.
+                Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End
+                    if chrome::is_at_size(self.panels.active(), tx) =>
+                {
+                    return Some(false);
+                }
                 // The answer that has the keyboard is pressed, not what is in the list behind it.
                 Key::Enter if self.page_asks() && !rows::is_free(tx) => return Some(false),
                 Key::Escape if !self.page_asks() => {
