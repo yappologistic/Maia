@@ -96,7 +96,7 @@ impl Labels {
             )
             .children(some);
         let tag = tag.to_owned();
-        look.answers(row, None)
+        look.ticked(row)
             .on_press(move |app: &mut App, _: &mut Tx| app.label(&tag, !on))
     }
 }

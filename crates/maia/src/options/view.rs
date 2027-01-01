@@ -7,7 +7,7 @@ use maia_ui::{
     Dialog as Sheet, IconButton, Look, OnCard, RAIL, Segments, Select, Slider, Style, TextField,
     empty, found, icons, key_caps, line, rail, style, switch, words,
 };
-use rune::{Cx, El, GrowthSpec, ScrollSpec, Tx};
+use rune::{Cx, El, GrowthSpec, ScrollSpec, TextStyle, Tx};
 
 use super::table::{ALL, Deed, Number, Opt, Own, Part};
 use super::{FIND, LIST, Line, Options, PAUSE, own, signs};
@@ -439,7 +439,7 @@ fn titled(look: &Look, typed: &Typed, at: usize, opt: &'static Opt, is_changed: 
             },
             format!("Put back: {}", opt.title),
         )
-        .size(24.0)
+        .size(if look.is_mac() { 20.0 } else { 24.0 })
         .on_press(move |app: &mut App, _: &mut Tx| {
             app.in_dialog(|it: &mut Options, app| {
                 it.put_back(app, at);
@@ -452,10 +452,19 @@ fn titled(look: &Look, typed: &Typed, at: usize, opt: &'static Opt, is_changed: 
     let name = found(opt.title, &places, look.label(), look.colors.inks(false));
     rune::row()
         .gap(4.0)
-        .min_h(20.0)
+        .min_h(if look.is_mac() { 16.0 } else { 20.0 })
         .items_center()
         .child(name.shrink())
         .children(reset.map(|reset| reset.my(-3.0)))
+}
+
+/// The type of what is said under a title.
+fn small(look: &Look) -> TextStyle {
+    if look.is_mac() {
+        look.caption()
+    } else {
+        style::META
+    }
 }
 
 /// What is said of the option under its title: something wrong always, the rest unless lists
@@ -480,7 +489,7 @@ fn explained(it: &Options, app: &App, opt: &'static Opt) -> Option<El> {
     } else {
         LINES
     };
-    (!about.is_empty()).then(|| words(about, style::META, ink).max_lines(most))
+    (!about.is_empty()).then(|| words(about, small(&app.look), ink).max_lines(most))
 }
 
 fn option(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> El {
@@ -490,12 +499,12 @@ fn option(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> E
     let waits = (!live).then(|| opt.waits_for()).flatten();
     let waits = waits.map(|of| {
         let of = format!("Depends on “{}”", of.title);
-        words(of, style::META, look.colors.quiet)
+        words(of, small(look), look.colors.quiet)
     });
     let is_changed = live && !opt.is_usual(settings);
     let typed = Typed::new(&it.find.text);
     let text = rune::col()
-        .gap(1.0)
+        .gap(if look.is_mac() { 2.0 } else { 1.0 })
         .min_w(0.0)
         .shrink()
         .child(titled(&app.look, &typed, at, opt, is_changed))
@@ -545,7 +554,13 @@ fn option(it: &Options, app: &App, at: usize, opt: &'static Opt, room: f32) -> E
     let row = rune::col()
         .w_full()
         .pl(below)
-        .py(if is_card || look.is_mac() { 10.0 } else { 7.0 })
+        .pt(if is_card || look.is_mac() { 10.0 } else { 7.0 })
+        // The line to the next row is in it on macOS.
+        .pb(match (is_card, look.is_mac()) {
+            (_, true) => 11.0,
+            (true, _) => 10.0,
+            (false, _) => 7.0,
+        })
         .min_h(match (settings.compact_lists, is_card) {
             _ if look.is_mac() => MAC_ROW,
             (true, _) => 38.0,
@@ -629,7 +644,11 @@ fn slider(it: &Options, app: &App, at: usize, opt: &Opt, number: &'static Number
         .items_center()
         .child(rune::row().w(48.0).justify_end().a11y_hidden().child(line(
             says.clone(),
-            style::META,
+            if look.is_mac() {
+                style::TEXT
+            } else {
+                style::META
+            },
             look.colors.quiet,
         )))
         .child(

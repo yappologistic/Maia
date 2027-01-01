@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use rune::{Color, Drag, El, Phase, Tx};
+use rune::{Drag, El, Phase, Tx};
 
 use crate::look::Look;
 use crate::shape::Style;
@@ -103,22 +103,26 @@ impl<'a> Slider<'a> {
                 .size((to - from).max(0.0), way)
                 .radius(look.corner(way / 2.0))
         };
-        let way_of = |bar: El| if is_mac { look.mac_outlined(bar) } else { bar };
+        let way_of = |bar: El, ground| {
+            let bar = bar.fill(ground);
+            if is_mac {
+                look.mac_outlined(bar, ground)
+            } else {
+                bar
+            }
+        };
         let knob = rune::el()
             .pin(Some(at), Some((HIGH - knob_high) / 2.0), None, None)
             .size(knob_wide, knob_high)
             .radius(look.corner(knob_high / 2.0));
         let knob = if is_mac {
-            look.mac_outlined(knob)
+            look.ringed(look.mac_outlined(knob, look.mac_pulled()))
         } else {
             knob.border(1.0, c.edge)
         };
         let knob = knob.shadow(1.0, 3.0, c.shadow.alpha(0.3));
         let knob = match (look.is_windows(), c.dark) {
-            // It lies on its own way, so nothing is seen through it.
-            (_, dark) if is_mac => {
-                knob.fill(Color::WHITE.mix_premul(Color::BLACK, if dark { 0.13 } else { 0.0 }))
-            }
+            _ if is_mac => knob.fill(look.mac_pulled()),
             (true, dark) => {
                 let ground = if dark {
                     maia_theme::between(c.raised, c.ink, 0.1)
@@ -143,6 +147,11 @@ impl<'a> Slider<'a> {
         } else {
             whole
         };
+        let whole = if is_mac {
+            whole.no_focus_ring()
+        } else {
+            whole.focus_ring(2.0, 0.0, look.ring())
+        };
         whole
             .role("slider")
             .label(self.label)
@@ -150,7 +159,6 @@ impl<'a> Slider<'a> {
             .range_value(f64::from(now), f64::from(least), f64::from(most))
             .range_step(f64::from(step))
             .focusable(true)
-            .focus_ring(2.0, 0.0, look.ring())
             .radius(look.corner(6.0))
             .touch_drag_axis(true)
             .on_step(move |state: &mut S, steps, tx: &mut Tx| {
@@ -166,12 +174,15 @@ impl<'a> Slider<'a> {
                 let to = ((to / step).round() * step).clamp(least, most);
                 pulled(state, to, drag.phase == Phase::Up, tx);
             })
-            .child(way_of(bar(0.0, width).fill(if is_mac {
-                look.mac_track()
-            } else {
-                c.faint.mix(c.sheet, 0.45)
-            })))
-            .child(way_of(bar(0.0, at + knob_wide / 2.0).fill(c.lit)))
+            .child(way_of(
+                bar(0.0, width),
+                if is_mac {
+                    look.mac_track()
+                } else {
+                    c.faint.mix(c.sheet, 0.45)
+                },
+            ))
+            .child(way_of(bar(0.0, at + knob_wide / 2.0), c.lit))
             .child(knob)
     }
 }

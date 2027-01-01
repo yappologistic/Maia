@@ -192,14 +192,11 @@ impl Connect {
             .checked(self.guest)
             .child(check(look, self.guest, false))
             .child(line("Connect as a guest", style::TEXT, c.ink));
-        parts.push(
-            look.answers(guest, None)
-                .on_press(|app: &mut App, _: &mut Tx| {
-                    if let Some(it) = app.dialog_as::<Self>() {
-                        it.guest = !it.guest;
-                    }
-                }),
-        );
+        parts.push(look.ticked(guest).on_press(|app: &mut App, _: &mut Tx| {
+            if let Some(it) = app.dialog_as::<Self>() {
+                it.guest = !it.guest;
+            }
+        }));
         parts
     }
 

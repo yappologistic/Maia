@@ -201,6 +201,10 @@ pub static VERSIONS: [Version; 9] = [
                         &icons::FOLDER_PLUS,
                         "A double click on the button for a new folder asks for its name too. Before, it could stay New folder",
                     ),
+                    line(
+                        &icons::PENCIL,
+                        "A new name is given when you go to another tab, also while the folder is read again just then",
+                    ),
                     only(
                         On::Mac,
                         &icons::ARROW_DOWN,

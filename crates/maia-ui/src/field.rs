@@ -175,8 +175,15 @@ impl<'a> TextField<'a> {
         let c = &look.colors;
         let font = match (self.mono, self.large) {
             (true, _) => style::CODE,
+            (false, true) if look.is_mac() => mac::SEARCH,
             (false, true) => style::TYPED,
             (false, false) => style::TEXT,
+        };
+        let searches = self.large && look.is_mac();
+        let (line, high) = if searches {
+            (mac::SEARCH.line_height, mac::SEARCH.line_height)
+        } else {
+            (LINE, look.high())
         };
         let (edit, changed) = (Rc::new(edit), Rc::new(changed));
         let unseen = {
@@ -187,7 +194,7 @@ impl<'a> TextField<'a> {
                 changed(state, tx);
             })
         };
-        let input = rune::text_input(self.edit, font.lh(LINE))
+        let input = rune::text_input(self.edit, font.lh(line))
             .single_line()
             .key(self.key.clone())
             .label(self.label)
@@ -203,13 +210,17 @@ impl<'a> TextField<'a> {
         } else {
             input.spans(self.spans)
         };
-        let size = if self.large { 18.0 } else { 15.0 };
+        let (size, gap) = match (searches, self.large) {
+            (true, _) => (26.0, 17.0),
+            (_, true) => (18.0, 12.0),
+            _ => (15.0, 7.0),
+        };
         let sign = self.icon.map(|icon| rune::icon(icon, size).color(c.quiet));
         let field = rune::row()
             .key(format!("{}/field", self.key))
-            .h(look.high())
+            .h(high)
             .min_w(0.0)
-            .gap(if self.large { 12.0 } else { 7.0 })
+            .gap(gap)
             .items_center()
             .children(sign)
             .child(input)
