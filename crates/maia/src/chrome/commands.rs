@@ -134,8 +134,13 @@ fn is_taken_by(app: &mut App, id: Id) -> bool {
 pub(super) fn press(app: &mut App, id: Id, command: Command, tx: &mut Tx) {
     // The second press of a double click would be for what comes after what the first took away. A
     // key that is held does not go on either.
-    if tx.press_clicks() < 2 && is_taken_by(app, id) {
+    if !is_taken_by(app, id) {
+        return;
+    }
+    if tx.press_clicks() < 2 {
         app.run(command, tx);
+    } else if matches!(command, Command::NewFolder | Command::NewFile) {
+        app.ask_name_again(tx);
     }
 }
 
