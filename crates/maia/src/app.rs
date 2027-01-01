@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
+use maia_base::can;
 use maia_base::work::lock;
 use maia_config::{Keymap, Saved, Session, Settings};
 use maia_fs::look::{SaveScope, ViewSettings};
@@ -161,7 +162,10 @@ impl App {
         let mut app = Self {
             keymap: manner::keymap(&settings),
             find: Kept::default(),
-            input: Input::default(),
+            input: Input {
+                carries_by_box: can::CARRY_BY_BOX,
+                ..Input::default()
+            },
             look: Rc::new(dress(&settings, session.dark)),
             panels: Panels::new(Panel::new(2, first)),
             sidebar: Sidebar::new(&session),
