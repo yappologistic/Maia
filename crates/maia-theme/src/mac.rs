@@ -238,6 +238,7 @@ impl Theme {
             accent: loud,
             tint,
             on_tint,
+            lit: made.plain,
             accent_text: written(made.plain),
             on_accent: on_loud,
             ink,
@@ -387,6 +388,7 @@ mod tests {
             };
             read("on_accent", c.on_accent, c.accent, READABLE);
             read("on_tint", c.on_tint, c.tint, READABLE);
+            read("a tick", c.on_tint, c.lit, VISIBLE);
             for ink in [c.on_selected, c.quiet_on_selected, c.found_on_selected] {
                 read("what is selected", ink, c.selected, READABLE);
             }

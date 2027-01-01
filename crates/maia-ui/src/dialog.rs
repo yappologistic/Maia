@@ -67,12 +67,11 @@ fn stand_in_middle(look: &Look, key: &str, panel: El) -> El {
 /// `window`, which is drawn like a window of its own, over the window it belongs to, with corners of
 /// `corner` points and the shadow of a window.
 pub fn as_window(look: &Look, key: &str, window: El, corner: f32) -> El {
-    let c = &look.colors;
     let window = look.window_ground(window, corner).clip_soft(0.0);
     scrim(look, format!("{key}/scrim"))
         .padding(16.0)
         .justify_center()
-        .fill(c.shade.alpha(c.shade.a * 0.5))
+        .fill(Color::TRANSPARENT)
         .child(look.grows(window).max_w_full().shrink().min_h(0.0))
 }
 

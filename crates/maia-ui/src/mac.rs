@@ -144,6 +144,23 @@ pub(crate) fn tick(partly: bool, ink: Color) -> El {
     rune::el().size(16.0, 16.0).shape(sign)
 }
 
+/// The line of a check in a menu, and of the arrow of a line there that opens another menu.
+const CHOSEN: [[f32; 2]; 3] = [[1.25, 6.5], [4.35, 10.25], [9.15, 2.75]];
+const MORE: [[f32; 2]; 3] = [[0.9, 1.0], [4.6, 4.9], [0.9, 8.8]];
+const SIGN: f32 = 1.5;
+
+/// The check before a line of a menu that is on.
+pub(crate) fn chosen(ink: Color) -> El {
+    let sign = Shape::new().stroke(CHOSEN.to_vec(), SIGN, ink);
+    rune::el().size(12.0, 12.0).shape(sign)
+}
+
+/// The arrow at the end of a line of a menu that opens another.
+pub(crate) fn more(ink: Color) -> El {
+    let sign = Shape::new().stroke(MORE.to_vec(), SIGN, ink);
+    rune::el().size(5.5, 9.8).shape(sign)
+}
+
 /// The two arrows that say that a list opens over what they are in.
 pub(crate) fn arrows(ink: Color) -> El {
     let sign = Shape::new()

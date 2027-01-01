@@ -19,8 +19,9 @@ const WIDE: f32 = 260.0;
 const WIDER: f32 = 340.0;
 /// More letters than this are too many for the narrow one: it would be a column.
 const MANY: usize = 220;
-/// From the edges to what is said, and to the buttons.
+/// From the edges to what is said, in an alert more so at its sides, and to the buttons.
 const ROOM: f32 = 20.0;
+const ALERT: f32 = 22.0;
 const EDGE: f32 = 16.0;
 /// Between buttons beside each other, and below each other.
 const BESIDE: f32 = 8.0;
@@ -123,7 +124,8 @@ pub(super) fn el<S: 'static>(
             .children(shut)
             .pb(if dialog.body.is_empty() { ROOM } else { 12.0 })
     };
-    let head = head.w_full().px(ROOM).pt(ROOM);
+    let side = if is_alert { ALERT } else { ROOM };
+    let head = head.w_full().px(side).pt(ROOM);
 
     let is_answered = dialog.alert || !dialog.foot.is_empty();
     let parts = with_the_way_out(dialog.foot);

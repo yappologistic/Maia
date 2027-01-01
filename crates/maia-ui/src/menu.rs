@@ -464,8 +464,7 @@ impl<'a> Menu<'a> {
             inks.off = c.quiet;
         }
         let check = self.has_checks().then(|| {
-            let check =
-                (entry.on == Some(true)).then(|| rune::icon(&icons::CHECK, CHECK).color(inks.name));
+            let check = (entry.on == Some(true)).then(|| mac::chosen(inks.name));
             rune::row().size(CHECK, CHECK).children(check)
         });
         let sign = entry.sign.is_some().then(|| {
@@ -485,11 +484,11 @@ impl<'a> Menu<'a> {
             .w_full()
             .h(mac::REGULAR)
             .pl(if check.is_some() { CHECKS } else { FIRST })
-            .pr(12.0)
+            .pr(9.0)
             .items_center()
             .radius(look.within(mac::ROW, 0.0))
             .children(check.map(|check| check.mr(3.0)))
-            .children(sign.map(|sign| sign.mr(5.0)))
+            .children(sign.map(|sign| sign.mr(7.0)))
             .child(found(&entry.label, &entry.found, look.label(), inks).grow(1.0))
             .children(pinned.map(|is| menu.pin(place, is, Rc::clone(pin))))
             .children(menu.ends(entry).map(|end| end.ml(10.0)));
@@ -569,11 +568,10 @@ impl<'a> Menu<'a> {
             .then(|| line(entry.note.clone(), style::META, c.quiet).max_w(self.width * 0.5));
         let keys = (!entry.keys.is_empty()).then(|| keys_at_end(self.look, &entry.keys, None));
         let more = entry.more.then(|| {
-            let sign = rune::icon(&icons::CHEVRON_RIGHT, 14.0);
             if self.look.is_mac() {
-                // It ends where the keys of the others do.
-                return sign.color(c.ink).mr(-4.0);
+                return mac::more(c.ink).mr(3.5);
             }
+            let sign = rune::icon(&icons::CHEVRON_RIGHT, 14.0);
             rune::row()
                 .size(18.0, 18.0)
                 .center()
