@@ -125,7 +125,8 @@ pub enum Of {
     /// A folder with this ending. Where that says that it is one thing for people it has the icon
     /// of its kind.
     Package(String),
-    /// Any file with this ending, without the dot; empty for one that has none.
+    /// Any file with this ending, without the dot; empty for one that has none. One that nobody knows
+    /// is [`Without::Plain`].
     Kind(String),
     /// Any file that is a program without an ending.
     Program,
@@ -219,9 +220,12 @@ pub fn icon(of: &Of, side: u32, dark: bool) -> Result<Picture, Without> {
         &Cancel::new(),
         move || {
             autoreleasepool(|_| {
-                if let Of::Own(path) = &of
-                    && is_plain(path)
-                {
+                let is_plain = match &of {
+                    Of::Own(path) => is_plain(path),
+                    Of::Kind(end) => is_nobodys(end),
+                    _ => false,
+                };
+                if is_plain {
                     return Some(Err(Without::Plain));
                 }
                 let image = image(&of)?;
@@ -357,6 +361,26 @@ fn kind(end: &str) -> Option<Retained<AnyObject>> {
     let class = AnyClass::get(c"UTType")?;
     // SAFETY: as above.
     unsafe { msg_send![class, typeWithFilenameExtension: &*NSString::from_str(end)] }
+}
+
+/// Whether nobody has said what files that end in `end` are, and no program opens them. They have the
+/// icon of any file, which is drawn once for all of them.
+fn is_nobodys(end: &str) -> bool {
+    let Some(kind) = kind(end) else {
+        return false;
+    };
+    // SAFETY: a type says whether it was made up, and the other object has this method since macOS 12,
+    // which takes a type and gives an address or nil.
+    unsafe {
+        let made_up: bool = msg_send![&*kind, isDynamic];
+        let opens: Option<Retained<AnyObject>> = match workspace() {
+            Some(workspace) if made_up => {
+                msg_send![&*workspace, URLForApplicationToOpenContentType: &*kind]
+            }
+            _ => return false,
+        };
+        opens.is_none()
+    }
 }
 
 /// The type of folders that end in `end` and are one thing for people, where somebody has made
@@ -521,7 +545,6 @@ mod tests {
             Of::Package("app".into()),
             Of::Package("no such ending".into()),
             Of::Kind("txt".into()),
-            Of::Kind("no such ending".into()),
             Of::Kind(String::new()),
             Of::Program,
             Of::Own(text.into()),
@@ -543,6 +566,8 @@ mod tests {
         assert_eq!(of(&Of::Package("no such ending".into())), folder);
         assert_ne!(of(&Of::Package("app".into())), folder);
         assert_ne!(of(&Of::Kind("txt".into())), of(&Of::Kind("mp3".into())));
+        let nobodys = Of::Kind("no-such-ending".into());
+        assert_eq!(icon(&nobodys, 32, false), Err(Without::Plain));
         assert_ne!(of(&Of::Own(text.into())), of(&Of::Package("app".into())));
     }
 
