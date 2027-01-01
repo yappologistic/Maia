@@ -166,6 +166,9 @@ impl Sidebar {
         let usual = if is_mac { MAC_WIDTH } else { WIDTH };
         if self.is_usual() {
             self.width = usual;
+        } else if self.width.total_cmp(&usual).is_eq() {
+            // Chosen in the other style. Kept as it is, this would say that nobody chose it.
+            self.width += 0.01;
         }
         self.usual = usual;
     }
@@ -396,6 +399,17 @@ mod tests {
                 sidebar.wear_mac(true);
                 assert!((sidebar.width - wide).abs() < 0.1);
             }
+        }
+    }
+
+    #[test]
+    fn a_width_that_is_the_usual_one_of_the_other_style_stays_chosen() {
+        let mut sidebar = Sidebar::new(&Session::default());
+        sidebar.set_width(MAC_WIDTH);
+        for is_mac in [true, false, true] {
+            sidebar.wear_mac(is_mac);
+            assert!((sidebar.width - MAC_WIDTH).abs() < 0.1);
+            assert!((sidebar.width_to_keep() - MAC_WIDTH).abs() < 0.1);
         }
     }
 
