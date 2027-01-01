@@ -81,3 +81,21 @@ fn a_hard_edge_ends_at_the_bar() {
         assert!(ours[104..].iter().all(|c| *c == content));
     }
 }
+
+/// macOS turns small glass dark where the ground is darker than 0.2 on average, and light where it
+/// is brighter than 0.9. Under the glass of a toolbar, which is 36 points high in the middle of the
+/// bar, no content brings the ground so far, so glass there need not turn.
+#[test]
+fn no_content_turns_the_glass_of_a_toolbar() {
+    for (ground, content) in [(255, 0), (30, 255)] {
+        let ours = rows(&bar([ground; 3], Side::Top, false, 52.0, 0.0), content);
+        let under = &ours[16..88];
+        let sum: f32 = under.iter().map(|c| f32::from(*c)).sum();
+        let mean = sum / 255.0 / under.len() as f32;
+        println!("{content} under {ground}: {mean:.3}");
+        assert!(
+            (0.25..0.85).contains(&mean),
+            "{content} under {ground}: {mean}"
+        );
+    }
+}

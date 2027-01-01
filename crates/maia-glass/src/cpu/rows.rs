@@ -54,6 +54,23 @@ impl Seen<'_> {
         }));
     }
 
+    /// The averages of the outermost pixels of `rows`, on the left and on the right.
+    pub(super) fn ends(&self, rows: Range<usize>) -> [Cell; 2] {
+        let rows = rows.start..rows.end.min(self.ground.height);
+        let mut sums = [[0_u32; 4]; 2];
+        for y in rows.clone() {
+            for (sum, pixel) in sums.iter_mut().zip(self.ground.ends(y)) {
+                for (sum, byte) in sum.iter_mut().zip(pixel) {
+                    *sum += u32::from(byte);
+                }
+            }
+        }
+        sums.map(|sum| {
+            let [r, g, b] = self.color(sum, share(rows.len(), 1));
+            [r, g, b, 0.0]
+        })
+    }
+
     /// The same for cells that are `N` / 4 pixels wide, with each colour for itself.
     fn split<const N: usize>(
         &self,

@@ -3,7 +3,7 @@
 use rune::render::EffectSite;
 
 use crate::cpu::Piece;
-use crate::model::{Curve, DARK_LAYERS, LIGHT_LAYERS, RIM, RIM_EDGE, RIM_FALL, RIM_OVAL, Tone};
+use crate::model::{Curve, Deep, LIGHT_LAYERS, RIM_OVAL, Tone};
 use crate::paint::Placed;
 use crate::scroll_edge::{CLEAR, FALL, Side, WIDER};
 
@@ -128,6 +128,7 @@ pub(super) fn of_piece(piece: &Piece, place: &Place, small: &Small) -> Numbers<P
         height,
         radii,
         smooth,
+        grown,
         scale,
         material,
     } = *piece;
@@ -153,9 +154,9 @@ pub(super) fn of_piece(piece: &Piece, place: &Place, small: &Small) -> Numbers<P
         rim.chroma,
         rim.share,
         flag(rim.around),
-        RIM,
-        RIM_EDGE,
-        RIM_FALL,
+        rim.width,
+        rim.edge,
+        rim.fall,
     ]);
     numbers.put(&tone.level);
     numbers.put(&[tone.chroma]);
@@ -165,7 +166,7 @@ pub(super) fn of_piece(piece: &Piece, place: &Place, small: &Small) -> Numbers<P
     numbers.put(&[
         tone.keep,
         tone.thick,
-        flag(tone.dark),
+        flag(matches!(tone.deep, Deep::Summed(_))),
         flag(tone.curve.is_some()),
         // Where the processor looks at a ground half as large, the card takes a softer look
         flag(!(blur.far > 0.0 && scale >= 1.5)),
@@ -184,8 +185,11 @@ pub(super) fn of_piece(piece: &Piece, place: &Place, small: &Small) -> Numbers<P
     numbers.put(&small.far_size);
     numbers.put(&[small.far_step.max(1.0), small.beyond]);
     numbers.put(&curve(tone));
-    let layers = if tone.dark { DARK_LAYERS } else { LIGHT_LAYERS };
-    for line in &layers {
+    let layers = match tone.deep {
+        Deep::Summed(table) => table,
+        Deep::Layered => &LIGHT_LAYERS,
+    };
+    for line in layers {
         numbers.put(line);
     }
     let (ground, others) = material.veil.map_or_else(Default::default, |veil| {
@@ -203,14 +207,12 @@ pub(super) fn of_piece(piece: &Piece, place: &Place, small: &Small) -> Numbers<P
             over,
             times,
             less,
-            0.0,
-            0.0,
-            0.0,
         ];
         (veil.ground, others)
     });
     numbers.put(&ground);
     numbers.put(&others);
+    numbers.put(&[grown, rim.beyond * scale, 0.0]);
     numbers.put(&place.clip);
     numbers.put(&place.fade.map(f32::from_bits));
     numbers.put(&place.origin);

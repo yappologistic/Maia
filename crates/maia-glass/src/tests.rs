@@ -3,6 +3,7 @@
 use crate::cpu::{Ground, Painter, Piece, Px};
 use crate::glass::State;
 use crate::model::{Look, LookKind};
+use crate::paint::Placed;
 use crate::scroll_edge::Side;
 use crate::slot::Slot;
 
@@ -37,6 +38,7 @@ impl Picture {
             stride: self.width * 4,
             width: self.width,
             height: self.height,
+            skip: [0; 2],
             at,
         }
     }
@@ -49,6 +51,8 @@ pub(crate) const REST: Look = Look {
     dusk: false,
     bar: false,
     active: true,
+    flat: false,
+    strong: false,
     strength: 1.0,
 };
 
@@ -67,6 +71,7 @@ pub(crate) fn piece(look: Look, [width, height]: [usize; 2], radius: f32, scale:
         height,
         radii: [radius; 4],
         smooth: false,
+        grown: 0.0,
         scale,
         material: look.material(short),
     }
@@ -318,6 +323,7 @@ fn glass_moved_by_whole_pixels_with_its_ground_is_the_same() {
         });
         let from = (down * wider.width + right) * 4;
         let cut = Ground {
+            skip: [0; 2],
             pixels: &wider.pixels[from..],
             stride: wider.width * 4,
             width: ground.width,
@@ -394,6 +400,84 @@ fn an_emptied_painter_holds_nothing() {
     assert_eq!(painter.bytes(), 0);
 }
 
+/// Glass of this size in points, ten points from the corner of a window, as Rune hands it over.
+pub(crate) fn handed_over(look: Look, [width, height]: [f32; 2]) -> Placed {
+    let instance = rune::render::Instance {
+        rect: [20.0, 20.0, width * 2.0, height * 2.0],
+        params: [0.0, 0.0, 0.0, 2.0],
+        radii: [height.min(40.0); 4],
+        uv: Slot::Piece(look).packed(),
+        ..rune::render::Instance::end_layer()
+    };
+    Placed::of(&instance, [0.0; 2]).unwrap()
+}
+
+/// Glass over one colour: the green of the rows from two pixels above it to `deep` pixels below its
+/// edge, in its middle.
+fn down_the_edge(look: Look, size @ [width, height]: [f32; 2], ground: u8, deep: usize) -> Vec<u8> {
+    let placed = handed_over(look, size);
+    let [wide, high] = [width as usize * 2 + 40, height as usize * 2 + 40];
+    let under = Picture::new(wide, high, |_, _| [ground; 3]);
+    let Placed { piece, at, .. } = placed;
+    let glass = painted(&mut Painter::default(), piece, under.at(at));
+    let mut all = under.pixels;
+    for (index, px) in glass.iter().enumerate() {
+        let (x, y) = (index % piece.width, index / piece.width);
+        let to = ((y + at[1] as usize) * wide + x + at[0] as usize) * 4;
+        crate::paint::lay((&mut all[to..to + 4]).try_into().unwrap(), *px, 1.0);
+    }
+    let row = |y: usize| all[(y * wide + wide / 2) * 4 + 1];
+    (18..20 + deep).map(row).collect()
+}
+
+/// A group of a toolbar where the settings of macOS ask for less transparency or more contrast:
+/// two pixels above it, and the first four of it.
+#[test]
+fn less_transparency_and_more_contrast_look_as_on_macos() {
+    for (dark, flat, strong, ground, of_macos) in [
+        (false, true, false, 247, [247, 247, 253, 249, 242, 242]),
+        (true, true, false, 30, [30, 30, 46, 35, 20, 20]),
+        (false, false, true, 247, [247, 130, 13, 133, 248, 248]),
+        (true, false, true, 27, [27, 130, 231, 126, 21, 21]),
+    ] {
+        let look = Look {
+            flat,
+            strong,
+            bar: true,
+            ..look(dark)
+        };
+        let ours = down_the_edge(look, [120.0, 36.0], ground, 4);
+        println!("dark {dark} flat {flat} strong {strong}: {ours:?}, macOS {of_macos:?}");
+        let far = ours.iter().zip(of_macos).map(|(a, b)| a.abs_diff(b));
+        assert!(far.max().is_some_and(|far| far <= 3), "{ours:?}");
+    }
+}
+
+/// A menu over black, grey and white with these settings.
+#[test]
+fn a_menu_with_these_settings_is_as_bright_as_that_of_macos() {
+    for (dark, flat, of_macos) in [
+        (false, true, [242, 242, 242]),
+        (true, true, [20, 20, 20]),
+        (false, false, [231, 239, 247]),
+        (true, false, [14, 35, 55]),
+    ] {
+        for (ground, theirs) in [0, 128, 255].into_iter().zip(of_macos) {
+            let look = Look {
+                flat,
+                strong: !flat,
+                ..look(dark)
+            };
+            let [ours, ..] = middle(look, [252, 376], [ground; 3]);
+            println!("dark {dark} flat {flat} over {ground}: {ours}, macOS {theirs}");
+            assert!(
+                ours.abs_diff(theirs) <= 2,
+                "over {ground}: {ours} and not {theirs}"
+            );
+        }
+    }
+}
+
 /// A place travels as four numbers and arrives as it was sent.
 #[test]
 fn a_slot_arrives_as_it_was_sent() {
@@ -404,12 +488,14 @@ fn a_slot_arrives_as_it_was_sent() {
         LookKind::Tinted([1.0, 0.0, 0.2]),
     ] {
         for state in [State::Rest, State::Hovered, State::Pressed] {
-            for bits in 0..8 {
+            for bits in 0..32 {
                 let slot = Slot::Piece(Look {
                     kind,
                     state,
                     active: bits & 1 == 0,
                     bar: bits & 4 == 0,
+                    flat: bits & 8 == 0,
+                    strong: bits & 16 == 0,
                     ..look(bits & 2 == 0)
                 });
                 assert_eq!(Slot::of(slot.packed()), slot);

@@ -182,16 +182,25 @@ impl Placed {
             }
         };
         let radii = instance.radii;
+        if x1 <= x0 || y1 <= y0 {
+            return None;
+        }
+        let grown = (material.rim.beyond * scale).ceil();
+        let more = whole(grown)?;
+        let side = |from: i32, to: i32| usize::try_from(to - from + 2 * more).ok();
+        // A corner without a radius stays one
+        let radius = |r: f32| if r.is_finite() { r.abs() + grown } else { 0.0 };
         Some(Self {
             piece: Piece {
-                width: usize::try_from(x1 - x0).ok().filter(|side| *side > 0)?,
-                height: usize::try_from(y1 - y0).ok().filter(|side| *side > 0)?,
-                radii: radii.map(|r| if r.is_finite() { r.abs() } else { 0.0 }),
+                width: side(x0, x1)?,
+                height: side(y0, y1)?,
+                radii: radii.map(radius),
                 smooth: radii.iter().any(|r| *r < 0.0),
+                grown,
                 scale,
                 material,
             },
-            at: [x0, y0],
+            at: [x0 - more, y0 - more],
             behind,
         })
     }
@@ -211,6 +220,7 @@ fn paint(painter: &mut Painter, site: &mut CpuEffectSite<'_>) -> Option<()> {
         stride: ground.stride(),
         width: usize::try_from(width).ok()?,
         height: usize::try_from(height).ok()?,
+        skip: [0; 2],
         at: [x0 - from(gx)?, y0 - from(gy)?],
     };
     let shape = painter.begin(piece, seen, behind)?;

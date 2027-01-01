@@ -78,7 +78,11 @@ fn shrink_again(@builtin(position) at: vec4f) -> @location(0) vec4f {
             let cell = first + (vec2f(f32(x), f32(y)) + 0.5) * wide;
             let place = pass_.grid + cell * pass_.step;
             if any(place < pass_.known.xy) || any(place > pass_.known.zw) {
-                sum += ground_at(place);
+                // Four looks along the edge, as one would miss what repeats there
+                for (var k = 0; k < 4; k++) {
+                    let along = (f32(k) - 1.5) * wide * pass_.step / 4.0;
+                    sum += ground_at(place + along) / 4.0;
+                }
             } else {
                 sum += picture_at(cell).rgb;
             }

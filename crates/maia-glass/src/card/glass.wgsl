@@ -62,6 +62,9 @@ struct Piece {
     veil_over: f32,
     veil_times: f32,
     veil_less: f32,
+    // How many pixels at each side are there for a line beyond the edge, and how far that goes
+    grown: f32,
+    rim_beyond: f32,
     clip: vec4f,
     fade: vec4<u32>,
     // Where the picture drawn to begins in the window, and its size
@@ -224,7 +227,8 @@ fn glass(@builtin(position) position: vec4f) -> @location(0) vec4f {
         select(piece.radii.w, piece.radii.z, right),
         low,
     );
-    let point = near(radius, corner);
+    var point = near(radius, corner);
+    point.x -= piece.grown;
     let place = max(1.0 - corner / (piece.size / 2.0), vec2f(0.0));
     var bend = 0.0;
     if piece.lens_depth > 0.0 {
@@ -289,7 +293,7 @@ fn glass(@builtin(position) position: vec4f) -> @location(0) vec4f {
         shown = clamp(mix(shown, bright, clamp(light, 0.0, 1.0)), vec3f(0.0), vec3f(1.0));
     }
 
-    let cover = painted * clamp(point.x + 0.5, 0.0, 1.0) * piece.opacity
+    let cover = painted * clamp(point.x + piece.rim_beyond + 0.5, 0.0, 1.0) * piece.opacity
         * clip_alpha(position.xy + piece.origin, piece.clip, piece.fade);
     if piece.linear_light > 0.5 {
         let low_part = shown / 12.92;

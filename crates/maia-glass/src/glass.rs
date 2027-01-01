@@ -180,13 +180,15 @@ impl Glass {
             dusk: around.dark,
             active: around.active,
             bar: self.bar,
+            flat: around.reduce_transparency,
+            strong: around.increase_contrast,
             strength: around.strength,
         }
     }
 
     /// The colour it has where the ground is as light or as dark as the window.
     fn usual(&self, around: Environment) -> Color {
-        if !drawn(around) {
+        if !DRAWN {
             return self.plain(around);
         }
         let ground = [if around.dark { 0.12 } else { 1.0 }; 3];
@@ -216,7 +218,7 @@ impl Glass {
     /// `el` with this glass as its ground. Everything else about `el` stays as it is.
     pub fn on(&self, el: El, around: Environment) -> El {
         let el = self.shaped(el);
-        if !drawn(around) {
+        if !DRAWN {
             return self.solid(el, around);
         }
         let look = self.look(around);
@@ -305,11 +307,6 @@ impl Glass {
 const HALF: f32 = 9999.0;
 /// Black is easier to read than white on what is brighter than this.
 const READS_BLACK: f32 = 0.179;
-
-/// Whether anything is seen through glass.
-fn drawn(around: Environment) -> bool {
-    DRAWN && !around.reduce_transparency && !around.increase_contrast
-}
 
 /// A part of a colour as the screen counts it.
 pub(crate) fn encoded(part: f32) -> f32 {

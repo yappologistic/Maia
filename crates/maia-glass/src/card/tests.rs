@@ -21,7 +21,7 @@ use crate::paint::Placed;
 use crate::scroll_edge::Side;
 use crate::scroll_edge::tests::bar;
 use crate::sys::has_card;
-use crate::tests::{Picture, REST, painted, piece};
+use crate::tests::{Picture, REST, handed_over, painted, piece};
 use crate::{Environment, Glass, Painting};
 
 /// A card to draw with, or nothing where a machine has none.
@@ -251,6 +251,32 @@ fn the_card_and_the_processor_draw_the_same() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn the_card_and_the_processor_agree_on_less_transparency_and_more_contrast() {
+    let Some(gpu) = card() else { return };
+    let mut card = Card::default();
+    for (flat, strong) in [(true, false), (false, true), (true, true)] {
+        for (size, dark) in [([120.0, 36.0], false), ([200.0, 160.0], true)] {
+            for paper in 0..3 {
+                let look = Look {
+                    flat,
+                    strong,
+                    dark,
+                    dusk: dark,
+                    ..REST
+                };
+                let Placed { piece, at, .. } = handed_over(look, size);
+                let picture = ground(paper);
+                let one = by_processor(piece, at, &picture);
+                let other = drawn(&gpu, &mut card, piece, at, &picture);
+                let (mean, most, worst) = apart(&one, &other, picture.width, piece, at);
+                println!("flat {flat} strong {strong} {size:?} {paper}: {mean:.2} {most} {worst}");
+                assert!(mean <= 0.5 && most <= 2 && worst <= 4);
+            }
+        }
+    }
 }
 
 #[test]
