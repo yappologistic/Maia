@@ -120,12 +120,10 @@ pub(super) struct Said {
 /// What the foot of `panel` says.
 pub(super) fn said_of(app: &App, panel: &Panel) -> Said {
     let (look, tab) = (&app.look, panel.tab());
-    // Of columns Finder tells of the last one.
-    let last = app.last_column(tab);
-    let words = match last {
-        Some(last) => listed(app, last),
-        None if tab.choice.marks.is_empty() => listed(app, tab),
-        None => chosen(app, tab),
+    let words = if tab.choice.marks.is_empty() {
+        listed(app, tab)
+    } else {
+        chosen(app, tab)
     };
     let room = app.room_at(&tab.path).filter(|_| tab.is_real());
     Said {

@@ -508,16 +508,6 @@ impl App {
         self.views.strips.get(&number)
     }
 
-    /// The folder in the last column of `tab` in the style of macOS, where that is the one that is
-    /// chosen in it and its list is there.
-    pub fn last_column(&self, tab: &Tab) -> Option<&Tab> {
-        if !self.look.is_mac() || tab.mode() != Mode::Columns {
-            return None;
-        }
-        let strip = self.strip_of(tab.id)?;
-        strip.known(strip.ahead.as_ref()?)
-    }
-
     /// Goes to a folder beside the list, with `item` chosen in it. What was pressed stays where
     /// it is on the screen.
     fn go_beside(&mut self, id: Id, folder: PathBuf, item: Option<PathBuf>) {

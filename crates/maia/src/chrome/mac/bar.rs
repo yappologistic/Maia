@@ -241,11 +241,9 @@ fn parting(look: &Look) -> El {
 /// The name of the folder. All of it moves the window, and its menu has what the path has.
 fn title(app: &App, panel: &Panel) -> El {
     let (tab, id) = (panel.tab(), panel.id);
-    // Of columns it is the last one.
-    let shown = app.last_column(tab).unwrap_or(tab);
-    let path = shown.path.clone();
+    let path = tab.path.clone();
     let ink = said_ink(&app.look, bar_inks(&app.look)[0]);
-    let name = line(app.title_of(shown), TITLE, ink).truncate().min_w(0.0);
+    let name = line(app.title_of(tab), TITLE, ink).truncate().min_w(0.0);
     let row = rune::row()
         .key(format!("title/{id}"))
         .grow(1.0)

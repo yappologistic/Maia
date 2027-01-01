@@ -23,6 +23,10 @@ const BEFORE: f32 = 7.25;
 /// A panel narrower than this has the words alone, and one narrower than the second has less of
 /// the jobs.
 const NARROW: f32 = 420.0;
+/// A panel narrower than these has no ring, and no changes and no slider, beside what there is not
+/// always: the jobs and the branch. So the words in the middle keep some room in every width.
+const BESIDE_ONE: f32 = 560.0;
+const BESIDE_BOTH: f32 = 700.0;
 /// The slider for the size of pictures, and what is after it besides the edge of the line.
 const SLIDER: f32 = 80.0;
 const SLIDER_END: f32 = 3.0;
@@ -44,14 +48,29 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
     };
     let is_last = app.panels.tree.leaves().last() == Some(&panel.id);
     let jobs = is_last.then(|| files::chip(app, wide < NARROW)).flatten();
-    let is_roomy = wide >= NARROW;
-    let ring = is_roomy.then(|| crate::chrome::kinds::ring(look, panel));
-    // Both sides are as wide as each other, so that the words are in the middle.
+    // Keys that are waited for cannot be cut, so the branch gives way to them.
+    let has_git = waiting.is_none() || (jobs.is_none() && wide >= BESIDE_BOTH);
+    let branch = has_git
+        .then(|| crate::git::foot_branch(app, panel, wide))
+        .flatten();
+    let changes = (has_git && (jobs.is_none() || wide >= BESIDE_ONE))
+        .then(|| crate::git::foot_changes(app, panel, wide))
+        .flatten();
+    let least = if jobs.is_some() { BESIDE_ONE } else { NARROW };
+    let ring = (wide >= least)
+        .then(|| crate::chrome::kinds::ring(look, panel))
+        .flatten();
+    let least = match (&branch, &jobs) {
+        (Some(_), Some(_)) => BESIDE_BOTH,
+        _ => least,
+    };
+    let sizes = sizes(app, panel).filter(|_| wide >= least);
+    // Both sides are as wide as each other, so that the words are in the middle. Neither is ever
+    // narrower than what is in it: then it is the words that are cut.
     let side = || {
         rune::row()
             .grow(1.0)
             .flex_basis(0.0)
-            .min_w(0.0)
             .gap(8.0)
             .items_center()
     };
@@ -70,19 +89,15 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
         .gap(8.0)
         .items_center()
         .role("status")
-        .child(
-            side()
-                .children(crate::git::foot_branch(app, panel, wide))
-                .children(crate::git::foot_changes(app, panel, wide)),
-        )
+        .child(side().children(branch).children(changes))
         .child(words)
         .children(busy)
         .child(
             side()
                 .justify_end()
-                .children(ring.flatten())
+                .children(ring)
                 .children(jobs)
-                .children(sizes(app, panel).filter(|_| is_roomy)),
+                .children(sizes),
         );
     let path = rune::row()
         .key(format!("path/{}", panel.id))

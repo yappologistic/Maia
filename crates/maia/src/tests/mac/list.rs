@@ -253,8 +253,9 @@ fn a_narrow_list_goes_on_sideways_with_the_columns_of_finder_and_stripes_to_its_
 }
 
 #[test]
-fn of_columns_the_last_one_is_told_of() {
-    let mut stage = styled((1100.0, 560.0), &FILES);
+fn of_columns_the_folder_is_told_of_that_new_folders_land_in() {
+    let mut stage = styled((1100.0, 560.0), &["work/plans/a.txt", "work/b.txt"]);
+    stage.go("work");
     stage.run(Command::ViewColumns);
     let heading = |stage: &mut Stage| {
         stage.rest();
@@ -264,10 +265,15 @@ fn of_columns_the_last_one_is_told_of() {
         let mut words = elements.iter().filter(|el| el.path.contains(&within));
         words.find_map(|el| el.text.clone()).expect("a heading")
     };
-    stage.select(&["a"]);
-    assert_eq!(heading(&mut stage), "a");
-    assert!(stage.shows("1 folder, 1 file"), "what is in the folder");
-    stage.select(&["c.txt"]);
-    assert_ne!(heading(&mut stage), "a");
-    assert!(stage.shows("1 of 6 selected"));
+    stage.select(&["plans"]);
+    assert_eq!(heading(&mut stage), "work");
+    assert!(stage.shows("1 of 2 selected"));
+    // Paste goes where a new folder does.
+    stage.run(Command::NewFolder);
+    stage.write("box");
+    stage.press("enter");
+    stage.rest();
+    assert!(stage.path("work/box").is_dir());
+    assert!(!stage.is("work/plans/box"));
+    assert_eq!(heading(&mut stage), "work");
 }

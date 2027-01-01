@@ -1,5 +1,5 @@
-//! What the system calls the kinds of files, for the style of macOS. It is asked on a thread of its own and once for each ending; until it has answered, the
-//! words are Maia's.
+//! What the system calls the kinds of files, for the style of macOS. It is asked on a thread of its
+//! own and once for each ending; until it has answered, the words are Maia's.
 
 use std::path::Path;
 
