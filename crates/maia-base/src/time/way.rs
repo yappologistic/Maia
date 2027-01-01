@@ -76,8 +76,8 @@ impl Form {
 /// How the system writes dates.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Way {
-    /// The day with the name of its month and the time of day, as in "Dec 24, 2026 at 9:04 AM", the
-    /// same in figures, and the day in figures alone.
+    /// One for each [`Room`](super::Room): the day with the name of its month and the time of day, as
+    /// in "Dec 24, 2026 at 9:04 AM", the same in figures, and the day in figures alone.
     pub forms: Vec<Form>,
     /// The names in them.
     pub names: Names,

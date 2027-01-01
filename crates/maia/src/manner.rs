@@ -13,8 +13,8 @@
 //! Settings that come from a system with a style to one without are read as if it were off, and go on
 //! saying what they said. The shapes are drawn by the shared parts, which ask the look.
 
-use maia_base::can;
-use maia_base::time::{self, Patterns, Room};
+use maia_base::time::{self, Patterns, Room, Way};
+use maia_base::{can, say};
 use maia_config::Settings;
 use maia_desktop::appearance::Appearance;
 use maia_theme::{Colors, OF_MAC, OF_WINDOWS, Theme};
@@ -242,14 +242,36 @@ const fn played() -> Option<Style> {
 
 impl App {
     /// The moment `seconds` after 1970 as the person writes dates, in `room`. Without a pattern of
-    /// their own the style of macOS has the words of its file manager.
+    /// their own the style of macOS has the words of its file manager, in the order and with the
+    /// clock that are set there. Until those are read it is the American way.
     pub fn dated(&self, seconds: i64, room: Room) -> String {
         let own = &self.settings.date_format;
         if own.is_empty() && self.look.is_mac() {
-            time::as_macos(seconds, time::now(), Patterns::AMERICAN, room)
+            as_told(time::way().as_deref(), seconds, time::now(), room)
         } else {
             time::date(seconds, own)
         }
+    }
+
+    /// A size in a list. The style of macOS has as many digits of it as its file manager.
+    pub fn sized(&self, bytes: u64) -> String {
+        match time::way().filter(|_| self.look.is_mac()) {
+            Some(way) => way.size(bytes),
+            None => say::size(bytes),
+        }
+    }
+}
+
+/// The moment `seconds` after 1970 seen from `now`, written the way that macOS says.
+fn as_told(way: Option<&Way>, seconds: i64, now: i64, room: Room) -> String {
+    let form = match room {
+        Room::Wide => 0,
+        Room::Narrow => 1,
+        Room::Day => 2,
+    };
+    match way {
+        Some(way) => way.say(form, seconds, now),
+        None => time::as_macos(seconds, now, Patterns::AMERICAN, room),
     }
 }
 
@@ -276,5 +298,43 @@ mod play {
     /// it is.
     pub fn play(style: Option<Style>) {
         PLAYED.set(style);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use maia_base::time::{Form, Names, Near};
+
+    use super::*;
+
+    #[test]
+    fn a_date_has_the_order_and_the_clock_that_macos_says() {
+        let near = |before: &str| Near {
+            ago: 0,
+            before: before.to_owned(),
+            after: String::new(),
+        };
+        let form = |whole, clock, before| Form::new(whole, clock, vec![near(before)]).unwrap();
+        let way = Way {
+            forms: vec![
+                form("d. M. y 'um' HH:mm", "HH:mm", "Today at "),
+                form("dd.MM.yy, HH:mm", "HH:mm", "Today, "),
+                form("dd.MM.yy", "", "Today"),
+            ],
+            names: Names::default(),
+            point: ",".to_owned(),
+        };
+        let at = |day, hour| time::from_local(2026, 12, day, hour, 5, 0).unwrap();
+        let said = |way, day| {
+            [Room::Wide, Room::Narrow, Room::Day]
+                .map(|room| as_told(way, at(day, 21), at(24, 23), room))
+        };
+        assert_eq!(
+            said(Some(&way), 24),
+            ["Today at 21:05", "Today, 21:05", "Today"]
+        );
+        let before = ["3. 12. 2026 um 21:05", "03.12.26, 21:05", "03.12.26"];
+        assert_eq!(said(Some(&way), 3), before);
+        assert_eq!(said(None, 3)[2], "12/3/26");
     }
 }

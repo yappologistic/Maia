@@ -228,8 +228,8 @@ mod tests {
             for bytes in [
                 bytes,
                 bytes + 1,
-                bytes * 5 / 4,
-                bytes * 999_499 / 1_000_000 + 1,
+                bytes / 4 * 5,
+                bytes / 1_000_000 * 999_499 + 1,
             ] {
                 let (ours, theirs) = (way.size(bytes), theirs(bytes));
                 if ours != theirs {
