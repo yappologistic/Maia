@@ -9,6 +9,7 @@ use super::news::{First, Go, Group, Line, Picture, VERSIONS, Version};
 use super::parts;
 use super::tour::{in_the_middle, sheet_in};
 use crate::app::App;
+use crate::chrome;
 use crate::dialog::{Dialog, News};
 use crate::options::{Options, Part};
 
@@ -374,9 +375,9 @@ impl Dialog for WhatsNew {
             return rune::el();
         };
         let (wide, high) = cx.window_size();
-        let insets = cx.chrome_insets();
+        let [leading, trailing, bar_high] = chrome::page_bar(app, cx);
         let is_wide = wide >= WIDE;
-        let sheet = sheet_in(wide, high);
+        let sheet = sheet_in(look, wide, high);
         let side = if is_wide { SIDE } else { 0.0 };
         let pad = if is_wide { 40.0 } else { 16.0 };
         let room = sheet[0] - side - 2.0 * pad;
@@ -434,9 +435,9 @@ impl Dialog for WhatsNew {
             .child(foot(look, wide, pad));
         let bar = rune::row()
             .w_full()
-            .h(style::BAR)
-            .pl(insets.leading + 16.0)
-            .pr(insets.trailing + style::GAP)
+            .h(bar_high)
+            .pl(leading + 16.0)
+            .pr(trailing + style::GAP)
             .items_center()
             .window_drag()
             .gap(8.0)

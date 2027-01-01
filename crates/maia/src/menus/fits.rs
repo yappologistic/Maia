@@ -79,7 +79,7 @@ impl App {
             | Command::GroupSize
             | Command::GroupTag
             | Command::GroupTaken
-            | Command::GroupOrigin => listed && !tab.is_tree(),
+            | Command::GroupOrigin => listed && (!tab.is_tree() || self.look.is_mac()),
             Command::GroupFree
             | Command::GroupFs
             | Command::GroupFull

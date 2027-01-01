@@ -21,6 +21,8 @@ pub struct Choice {
     left: Option<u32>,
     /// Whether the keys begin at the first item, as in a folder that was just opened.
     at_first: bool,
+    /// Whether the keys brought the keyboard to where it is and left the choice alone.
+    is_apart: bool,
     /// How often the person chose or let go of something, whatever is chosen by now. It never
     /// goes back: with a number that was there before, something could be chosen again that the
     /// person let go of, and the next command would be about it.
@@ -60,6 +62,18 @@ impl Choice {
             Some(at) => at == id && !(self.marks.len() == 1 && self.marks.has(id)),
             None => self.first(view) == Some(id),
         }
+    }
+
+    /// Whether the keyboard went to `id` without choosing anything, so that what is chosen does not
+    /// say where it is.
+    pub fn is_apart_at(&self, id: u32) -> bool {
+        self.is_apart && self.cursor == Some(id)
+    }
+
+    /// The keyboard is at `id`, one of those that are chosen.
+    pub fn is_now_at(&mut self, id: u32) {
+        self.cursor = Some(id);
+        self.is_apart = false;
     }
 
     /// The keyboard begins at the first item when `on`. That one is not chosen: only what opens
@@ -134,7 +148,7 @@ impl Choice {
         self.acts += 1;
         self.marks.clear();
         self.marks.add(id);
-        self.cursor = Some(id);
+        self.is_now_at(id);
         self.anchor = Some(id);
     }
 
@@ -143,7 +157,7 @@ impl Choice {
         self.acts += 1;
         let on = !self.marks.has(id);
         self.marks.set(id, on);
-        self.cursor = Some(id);
+        self.is_now_at(id);
         self.anchor = Some(id);
     }
 
@@ -159,7 +173,7 @@ impl Choice {
         }
         self.add(view, from.min(to)..from.max(to) + 1);
         self.anchor = view.items.get(from).copied();
-        self.cursor = Some(id);
+        self.is_now_at(id);
     }
 
     /// Chooses the items at `places` too.
@@ -202,6 +216,7 @@ impl Choice {
                 self.acts += u64::from(self.marks.is_empty());
                 self.cursor = Some(id);
                 self.anchor = Some(id);
+                self.is_apart = true;
             }
         }
         true

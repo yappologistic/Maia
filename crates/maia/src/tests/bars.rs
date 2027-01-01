@@ -1,5 +1,7 @@
 //! The bars of the window: the path, the ways, the tabs.
 
+use std::time::{Duration, Instant};
+
 use maia_config::Command;
 
 use super::Stage;
@@ -243,6 +245,47 @@ fn a_button_makes_a_folder_in_its_own_panel_and_asks_for_the_name() {
     stage.comes_to("it has its name", |stage| stage.is("l/Lamps"));
     let made = |name: &str| std::fs::read_dir(stage.path(name)).unwrap().count();
     assert_eq!((made("l"), made("r")), (2, 1));
+}
+
+/// The folder is often there between the two presses of a double click. The second one takes the
+/// keyboard to the button, which is no reason to keep the name that nobody typed.
+#[test]
+fn a_slow_double_click_still_asks_for_the_name_of_the_folder() {
+    let mut stage = Stage::new(&["a.txt"]);
+    let id = stage.app().panels.active();
+    let (x, y) = stage.at(&format!("{id}/new_folder"));
+    stage.window.pointer_move(x, y);
+    let asks = |stage: &mut Stage| {
+        let rename = stage.app().underway.rename.as_ref();
+        rename.is_some_and(|it| it.path.ends_with("New folder"))
+    };
+    stage.window.pointer_down(x, y);
+    stage.window.pointer_up(x, y);
+    let begun = Instant::now();
+    while !asks(&mut stage) {
+        assert!(begun.elapsed() < Duration::from_secs(20), "no name");
+        // The clock of the window hardly goes on, so that the next press belongs to this one.
+        stage.window.frame(0.0001);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // The field is drawn and has the keyboard.
+    for _ in 0..3 {
+        stage.window.frame(0.0001);
+    }
+    for _ in 0..2 {
+        stage.window.pointer_down(x, y);
+        stage.window.pointer_up(x, y);
+        stage.rest();
+        assert!(asks(&mut stage), "the next press ended it");
+    }
+    stage.write("Lamps");
+    stage.press("enter");
+    stage.comes_to("it has its name", |stage| stage.is("Lamps"));
+    // A moment later the same presses make the next folder and leave this one alone.
+    stage.window.frame(1.0);
+    stage.double_click((x, y));
+    stage.comes_to("the next one is made", |stage| stage.is("New folder"));
+    assert!(stage.is("Lamps"));
 }
 
 #[test]

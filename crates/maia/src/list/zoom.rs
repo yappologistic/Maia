@@ -80,14 +80,17 @@ impl App {
             return;
         };
         let steps = panel.notches.take(&wheel);
-        let (room, zoomed) = (panel.room, panel.zoomed.take());
+        // All that follows is about the list below the toolbar: with rows it begins there.
+        let under = panel.under(&look);
+        let [wide, high] = panel.room;
+        let (room, zoomed) = ([wide, high - under], panel.zoomed.take());
         let tab = panel.tab_mut();
         if steps == 0 || !tab.mode().has_sizes() {
             return;
         }
         // Items beside each other move from line to line with the size. One is held on to while
         // the wheel turns, or the way back would lead elsewhere.
-        let at = [wheel.x, wheel.y];
+        let at = [wheel.x, wheel.y - under];
         let now = wheel.time.unwrap_or_default();
         let last = zoomed
             .filter(|(spot, then)| {

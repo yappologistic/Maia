@@ -10,6 +10,7 @@ use super::parts::{self, heading};
 use super::practice::{PLAY, Practice};
 use super::steps::{behaves, extras, looks};
 use crate::app::App;
+use crate::chrome;
 use crate::dialog::{Dialog, News};
 
 /// The button that goes on, which has the keyboard where nothing else has a use for it.
@@ -300,7 +301,7 @@ impl Tour {
     fn bar(&self, app: &App, cx: &Cx<App>, by_name: bool) -> El {
         let look = &app.look;
         let c = &look.colors;
-        let insets = cx.chrome_insets();
+        let [leading, trailing, high] = chrome::page_bar(app, cx);
         let skip = (self.step != Step::Ready).then(|| {
             Button::new(look, "tour/skip", "Skip")
                 .kind(Kind::Plain)
@@ -315,9 +316,9 @@ impl Tour {
             .children(skip);
         let bar = rune::row()
             .w_full()
-            .h(style::BAR)
-            .pl(insets.leading + style::GAP)
-            .pr(insets.trailing + style::GAP)
+            .h(high)
+            .pl(leading + style::GAP)
+            .pr(trailing + style::GAP)
             .items_center()
             .window_drag();
         if by_name {
@@ -640,10 +641,10 @@ fn scrolls(el: El) -> El {
 }
 
 /// The size of the sheet in a window.
-pub(super) fn sheet_in(wide: f32, high: f32) -> [f32; 2] {
+pub(super) fn sheet_in(look: &Look, wide: f32, high: f32) -> [f32; 2] {
     [
         (wide - 2.0 * style::GAP).min(SHEET[0]),
-        (high - style::BAR - style::GAP).min(SHEET[1]),
+        (high - chrome::page_bar_high(look) - style::GAP).min(SHEET[1]),
     ]
 }
 
@@ -662,7 +663,7 @@ impl Dialog for Tour {
         let look = &app.look;
         let (wide, high) = cx.window_size();
         let is_wide = wide >= WIDE && high >= HIGH;
-        let sheet = sheet_in(wide, high);
+        let sheet = sheet_in(look, wide, high);
         let is_first = self.step == Step::Welcome;
         let room = [sheet[0], sheet[1] - if is_first { 0.0 } else { FOOT }];
         let step = match self.step {

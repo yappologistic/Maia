@@ -73,6 +73,14 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     } else {
         None
     };
+    // In a picture the system's buttons are over the page that is on top, as on a screen.
+    let open = app.over.dialog.as_deref();
+    let top = if open.is_some_and(|open| open.is_page(look)) {
+        2
+    } else {
+        usize::from(app.page_beneath().is_some())
+    };
+    let lights = |at: usize| lead.filter(|_| at == top).and(chrome::mac_lights(app));
     let window = window
         .children(frame.dividers.iter().map(|line| divider(app, line)))
         .children(
@@ -86,7 +94,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         )
         .children(app.picking.as_ref().map(|it| picker::bar(app, it, size)))
         .children(shelf)
-        .children(lead.and_then(|_| chrome::mac_lights(app)))
+        .children(lights(0))
         .children(app.loose_chip(&frame.panels))
         .children(app.viewer([size.0, size.1]))
         .child(notice::view(
@@ -95,11 +103,13 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
             size,
         ))
         .children(app.page_beneath().map(|page| page.view(app, cx)))
+        .children(lights(1))
         // Nothing under a dialog hears of a press while it is open.
         .children(app.over.dialog.as_ref().map(|dialog| {
             let dialog = dialog.view(app, cx);
             dialog.on_any_press(crate::input::pointed)
         }))
+        .children(lights(2))
         .children(popup(app, cx, size))
         .children(files::right_tile(app))
         .children(chrome::docking(app, size))
@@ -166,7 +176,20 @@ fn panel(app: &App, panel: &Panel, rect: Rect, many: bool, lead: Option<f32>) ->
             1.0
         });
     let whole = match lead {
-        Some(lead) => whole.child(chrome::mac_head(app, panel, rect, lead).instant_changes()),
+        // Its toolbar lies over the list, which may go on beneath it.
+        Some(lead) => {
+            let under = if panel.under(look) > 0.0 { top } else { 0.0 };
+            let head = chrome::mac_head(app, panel, rect, lead).key("head");
+            return whole
+                .child(
+                    body(app, panel, rect, top)
+                        .key("body")
+                        .pin(Some(0.0), Some(top - under), None, None)
+                        .instant_changes(),
+                )
+                .child(head.pin(Some(0.0), Some(0.0), None, None).instant_changes())
+                .children(note);
+        }
         None => whole
             .child(chrome::tools(app, panel, rect).instant_changes())
             .children(chrome::commands(app, panel, rect).map(El::instant_changes))

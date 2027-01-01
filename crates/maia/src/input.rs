@@ -86,10 +86,10 @@ impl App {
     /// the first that a filter found.
     pub fn marks_cursor(&self, tab: &Tab, id: u32) -> bool {
         let is_let_go = || tab.choice.cursor == Some(id) && !tab.choice.marks.has(id);
-        // That of macOS has no such mark. It is there for an item that is not chosen, which only
-        // the keys can come to.
-        if self.look.is_mac() && tab.choice.marks.has(id) {
-            return false;
+        // That of macOS shows where the keyboard is by what is chosen. The mark is there when that
+        // does not say it: the keys went on and chose nothing, or nothing is chosen.
+        if self.look.is_mac() && (tab.choice.is_apart_at(id) || !tab.choice.marks.is_empty()) {
+            return tab.choice.is_apart_at(id) && tab.choice.shows_cursor(&tab.view, id);
         }
         let is_seen = self.input.by_keys
             || self.look.style == maia_ui::Style::Own
@@ -160,6 +160,12 @@ impl App {
             match event.key {
                 // On to the next one, not into the next panel.
                 Key::Tab => return Some(false),
+                // The slider below the pictures goes by these, which are the list's else.
+                Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End
+                    if chrome::is_at_size(self.panels.active(), tx) =>
+                {
+                    return Some(false);
+                }
                 // The answer that has the keyboard is pressed, not what is in the list behind it.
                 Key::Enter if self.page_asks() && !rows::is_free(tx) => return Some(false),
                 Key::Escape if !self.page_asks() => {
@@ -223,6 +229,16 @@ impl App {
     /// was not to be seen. A button of the mouse does not, nor a command chosen by its name.
     fn run_of(&mut self, chord: Chord, command: Command, tx: &mut Tx) {
         let by_key = matches!(chord.input, Input::Key(_));
+        // Return gives a name in the style of macOS. Where nothing can get one it opens, as the
+        // drives, and it is the answer to somebody who asked for a file.
+        let gives_none = || self.picking.is_some() || !self.can(Command::Rename);
+        let is_return = command == Command::Rename
+            && chord == Chord::bare(Input::Key(maia_config::keys::Key::Named("Enter")));
+        let command = if self.look.is_mac() && is_return && gives_none() {
+            Command::Activate
+        } else {
+            command
+        };
         if command == Command::Activate && by_key && self.first_was_hidden() {
             return;
         }

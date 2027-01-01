@@ -76,4 +76,6 @@ pub struct Underway {
     pub rename: Option<Rename>,
     /// What was made just now and is given a name.
     pub name_next: Option<PathBuf>,
+    /// What was made last, once its name was asked for.
+    pub named_last: Option<PathBuf>,
 }

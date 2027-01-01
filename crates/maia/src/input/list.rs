@@ -1,5 +1,6 @@
 //! What keys do over the list: they move through it, or are the letters of a name.
 
+use maia_config::keys::CONTROL_APART;
 use maia_config::settings::CharKeyAction;
 use rune::{Key, KeyEvent, Tx};
 
@@ -23,15 +24,27 @@ impl App {
     /// The keys that move through the list.
     pub(super) fn list_key(&mut self, event: &KeyEvent) -> bool {
         let mods = event.mods;
-        if mods.alt {
+        let side = matches!(event.key, Key::Left | Key::Right);
+        // On a Mac Option does what Shift does with a folder of the tree.
+        let is_deep = self.look.is_mac() && side && self.tab().mode() == Mode::Tree;
+        // There Command with the arrows leads up to the folder around and down into the chosen one,
+        // so the keyboard goes on without choosing by Option and Shift.
+        let is_along = matches!(event.key, Key::Up | Key::Down);
+        let has_mac_keys = (CONTROL_APART || self.look.is_mac()) && is_along;
+        if has_mac_keys && mods.cmd && !mods.shift {
+            return false;
+        }
+        let only_moves = has_mac_keys && mods.alt && mods.shift;
+        if mods.alt && !is_deep && !only_moves {
             return false;
         }
         let id = self.panels.active();
         let panel = self.panels.now_mut();
-        let (room, tab) = (panel.room, panel.tab_mut());
+        let ([wide, high], under) = (panel.room, panel.under(&self.look));
+        let (room, tab) = ([wide, high - under], panel.tab_mut());
         match (&event.key, tab.mode()) {
             (side @ (Key::Left | Key::Right), Mode::Tree) => {
-                return self.tree_key(*side == Key::Right, mods.shift);
+                return self.tree_key(*side == Key::Right, mods.shift || mods.alt);
             }
             (side @ (Key::Left | Key::Right), Mode::Columns) => {
                 self.column_step(*side == Key::Right);
@@ -44,6 +57,7 @@ impl App {
             return false;
         };
         let reach = match (mods.shift, mods.cmd) {
+            _ if only_moves => Reach::Keep,
             (true, _) => Reach::Run,
             (false, true) => Reach::Keep,
             (false, false) => Reach::One,
