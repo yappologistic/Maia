@@ -218,10 +218,18 @@ impl Theme {
         let (window, glass) = (WINDOW.at(place), GLASS.at(place));
 
         let mut grounds = vec![window, glass];
+        let mut lists = vec![window];
         let mut ground = window;
         if let Some((behind, own)) = behind {
             ground = window.alpha(behind.share(own));
-            grounds.extend(behind.ends(dark).map(|end| seen(ground, end)));
+            let ends = behind.ends(dark).map(|end| seen(ground, end));
+            grounds.extend(ends);
+            if behind == Behind::Tinted && dark {
+                // The lists of a window stand on it too, with every other row lighter.
+                let stripe = over.alpha(share(STRIPE));
+                lists.extend(ends.into_iter().chain(ends.map(|end| seen(stripe, end))));
+                grounds.extend(&lists);
+            }
         }
         let written = |ink| readable(ink, &grounds, DRAWN, dark);
         let as_seen = |shares| seen(over.alpha(share(shares)), window);
@@ -251,7 +259,7 @@ impl Theme {
             press: over.alpha(share(PRESS)),
             stripe: over.alpha(share(STRIPE)),
             selected,
-            cursor: readable(made.ring, &[window], VISIBLE, dark),
+            cursor: readable(made.ring, &lists, VISIBLE, dark),
             on_selected,
             quiet_on_selected: on_selected,
             found_on_selected: on_selected,
@@ -430,6 +438,39 @@ mod tests {
                     );
                 }
                 read("quiet on a stripe", c.quiet, seen(c.stripe, ground), 4.0);
+            }
+        }
+    }
+
+    #[test]
+    fn what_stands_on_the_ground_that_macos_tints_can_be_read_on_every_desktop() {
+        for accent in accents() {
+            for id in [OF_MAC.0, OF_MAC.1] {
+                let theme = by_id(id).with_accent(Some(accent));
+                for theme in [theme.clone(), theme.stronger()] {
+                    let c = theme.over(Behind::Tinted, 1.0);
+                    let name = format!("{id} {accent:?} strong {}", theme.is_strong());
+                    for end in Behind::Tinted.ends(c.dark) {
+                        let ground = seen(c.ground, end);
+                        assert!(near(parts(ground), parts(end), 0), "{name}: {ground:?}");
+                        let stripe = c.dark.then(|| seen(c.stripe, ground));
+                        for on in std::iter::once(ground).chain(stripe) {
+                            for (what, ink, least) in [
+                                ("ink", c.ink, READABLE),
+                                ("quiet", c.quiet, READABLE),
+                                ("the accent", c.accent_text, READABLE),
+                                ("danger", c.danger, READABLE),
+                                ("warn", c.warn, READABLE),
+                                ("good", c.good, READABLE),
+                                ("faint", c.faint, VISIBLE),
+                                ("the keyboard", c.cursor, VISIBLE),
+                            ] {
+                                let got = contrast(ink, on);
+                                assert!(got >= least, "{name}: {what} has {got:.2}");
+                            }
+                        }
+                    }
+                }
             }
         }
     }
