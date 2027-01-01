@@ -64,8 +64,9 @@ const OUTLINE: f32 = 0.82;
 
 /// Under something that destroys, at rest and pressed.
 const HARM: [f32; 2] = [0.25, 0.35];
-/// What becomes of the accent when it is pressed.
-const DARKER: f32 = 0.1;
+/// How much darker the accent is when it is pressed: usually, and where more contrast is wanted. In
+/// the dark macOS makes it lighter, on which white can be read less than it has to be.
+const DARKER: [f32; 2] = [0.1, 0.35];
 
 /// The edge of glass and of a window: how much white is in the line inside it, black in the one
 /// outside of it and black in its shadow, light and dark, and how far down and how soft that is. It
@@ -207,9 +208,11 @@ impl Look {
         } else {
             Color::WHITE
         };
+        let [usual, more] = DARKER;
+        let darker = if c.strong { more } else { usual };
         Ground {
             rest: c.tint,
-            pressed: maia_theme::seen(to.alpha(DARKER), c.tint),
+            pressed: maia_theme::seen(to.alpha(darker), c.tint),
             off: c.tint.alpha(0.43),
             ink: c.on_tint,
         }

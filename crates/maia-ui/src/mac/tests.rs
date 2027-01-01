@@ -255,3 +255,20 @@ fn the_knob_of_a_slider_is_as_bright_as_that_of_macos() {
         assert!((red * 255.0 - usual).abs() < 1.0, "{who} {}", red * 255.0);
     }
 }
+
+#[test]
+fn the_main_button_is_pressed_as_in_macos_in_a_light_window() {
+    // Usually it is a little darker than that of macOS already at rest, for white to be read on it.
+    for (strong, real) in [(false, [0.0, 102.0, 214.0]), (true, [0.0, 42.0, 144.0])] {
+        let theme = maia_theme::by_id(OF_MAC.0).clone();
+        let theme = if strong { theme.stronger() } else { theme };
+        let look = Look {
+            style: Style::Mac,
+            ..Look::new(theme.colors())
+        };
+        let [red, green, blue, _] = look.mac_main().pressed.premul_srgb(1.0);
+        for (part, real) in [red, green, blue].into_iter().zip(real) {
+            assert!((part * 255.0 - real).abs() < 2.0, "{strong} {part} {real}");
+        }
+    }
+}
