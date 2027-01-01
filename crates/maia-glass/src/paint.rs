@@ -5,8 +5,8 @@ use rune::gpu::Device;
 use rune::render::{EffectPhase, Instance, Kind, effect_mark};
 
 use crate::card::{Begun, Card};
-use crate::cpu::{Ground, Painter, Piece, Px};
-use crate::model::{Blur, Material, Tone, brightness};
+use crate::cpu::{Ground, Painter, Piece, Px, lit};
+use crate::model::{Blur, Material, Rim, Tone, brightness};
 use crate::scroll_edge::{Side, Veil};
 use crate::slot::{MARK, Slot};
 
@@ -298,7 +298,10 @@ fn paint(painter: &mut Painter, site: &mut CpuEffectSite<'_>) -> Option<()> {
     let mut clip = Vec::new();
     for y in top..foot {
         let line = painter.line(shape, usize::try_from(y - y0).ok()?);
-        let line = line.get(columns.clone())?;
+        let (pixels, beside) = (
+            line.pixels.get(columns.clone())?,
+            line.beside.get(columns.clone())?,
+        );
         let row = u32::try_from(y).ok()?;
         #[expect(clippy::cast_precision_loss, reason = "a window is not that large")]
         let place = |x: i32| {
@@ -320,24 +323,37 @@ fn paint(painter: &mut Painter, site: &mut CpuEffectSite<'_>) -> Option<()> {
             continue;
         };
         let shares = clip.iter().copied().chain(std::iter::repeat(1.0));
-        for ((to, px), share) in out.as_chunks_mut::<4>().0.iter_mut().zip(line).zip(shares) {
-            lay(to, *px, share);
+        let glass = pixels.iter().zip(beside).zip(shares);
+        for (to, ((px, light), share)) in out.as_chunks_mut::<4>().0.iter_mut().zip(glass) {
+            lay(to, *px, &piece.material.rim, *light, share);
         }
     }
     Some(())
 }
 
-/// Lays a pixel of glass over what is there.
-pub(crate) fn lay(to: &mut Px, px: Px, share: f32) {
+/// Lays a pixel of glass over what is there, then the light `beside` the glass, and of both only
+/// `share`.
+pub(crate) fn lay(to: &mut Px, px: Px, rim: &Rim, beside: u8, share: f32) {
     let [b, g, r, cover] = px;
     if cover == 255 && share >= 1.0 {
         *to = px;
         return;
     }
-    let cover = f32::from(cover) / 255.0 * share;
     let over = [b, g, r, 255];
-    for (to, c) in to.iter_mut().zip(over) {
-        let mixed = f32::from(*to) + (f32::from(c) - f32::from(*to)) * cover;
+    if beside == 0 {
+        mix(to, over, f32::from(cover) / 255.0 * share);
+        return;
+    }
+    let mut both = *to;
+    mix(&mut both, over, f32::from(cover) / 255.0);
+    lit(&mut both, rim, beside);
+    mix(to, both, share);
+}
+
+/// Brings `to` nearer to `other` by `share`.
+fn mix(to: &mut Px, other: Px, share: f32) {
+    for (to, c) in to.iter_mut().zip(other) {
+        let mixed = f32::from(*to) + (f32::from(c) - f32::from(*to)) * share;
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,

@@ -79,8 +79,10 @@ struct Piece {
 @group(0) @binding(4) var wide_picture: texture_2d<f32>;
 @group(0) @binding(5) var far_picture: texture_2d<f32>;
 
-const SMOOTH: f32 = 1.5286648;
-const CURVE: vec4f = vec4f(1.1460229, -0.3757316, 0.3079661, -0.07724354);
+const SMOOTH: f32 = 1.44;
+const CURVE: array<f32, 6> = array(1.127416, -0.264861, -0.172465, 0.988639, -1.069646, 0.390917);
+// How much light a rim gets for each part of it that faces the light, which comes from a corner.
+const FACING: f32 = 0.72832;
 const WEIGHTS: vec3f = vec3f(0.2126, 0.7152, 0.0722);
 
 @vertex
@@ -90,41 +92,47 @@ fn placed(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
     return vec4f(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, 0.0, 1.0);
 }
 
+// Which way is out of a round corner whose centre lies `reach` from both sides, and how far that is
+// from the point `at`. Nothing where the corner does not reach.
 fn from_corner(reach: f32, at: vec2f) -> vec3f {
     let to = vec2f(reach) - at;
-    return vec3f(to, length(to));
+    let far = length(to);
+    if min(to.x, to.y) <= 0.0 || far <= 0.0 {
+        return vec3f(0.0);
+    }
+    return vec3f(to / far, far);
 }
 
 // How deep the point `at` from a corner lies, and which way is out.
 fn near(radius_asked: f32, at: vec2f) -> vec3f {
     let room = min(piece.size.x, piece.size.y) / 2.0;
     let radius = clamp(radius_asked, 0.0, room);
-    let straight = min(at.x, at.y);
+    let straight = vec3f(min(at.x, at.y), select(vec2f(0.0, 1.0), vec2f(1.0, 0.0), at.x <= at.y));
     let round = from_corner(radius, at);
-    var depth = straight;
-    if round.x > 0.0 && round.y > 0.0 {
-        depth = radius - round.z;
+    let circle = select(straight, vec3f(radius - round.z, round.xy), round.z > 0.0);
+    if piece.smooth_corners < 0.5 || radius <= 0.0 {
+        return circle;
     }
-    var reach = radius;
-    if piece.smooth_corners > 0.5 && radius > 0.0 {
-        let wide = radius * SMOOTH;
-        reach = min(wide, room);
-        let gentle = from_corner(wide, at);
-        var smooth_depth = straight;
-        if gentle.x > 0.0 && gentle.y > 0.0 {
-            let turn = atan2(gentle.y, gentle.x) * 1.2732395 - 1.0;
-            let t = turn * turn;
-            let curve = ((CURVE.w * t + CURVE.z) * t + CURVE.y) * t + CURVE.x;
-            smooth_depth = wide * curve - gentle.z;
+    let reach = radius * SMOOTH;
+    let gentle = from_corner(reach, at);
+    var smooth_one = straight;
+    if gentle.z > 0.0 {
+        let turn = atan2(gentle.y, gentle.x) * 1.2732395 - 1.0;
+        let t = turn * turn;
+        var curve = 0.0;
+        var slope = 0.0;
+        for (var part = 5; part >= 0; part--) {
+            slope = slope * t + curve;
+            curve = curve * t + CURVE[part];
         }
-        let share = clamp((room / radius - 1.0) / (SMOOTH - 1.0), 0.0, 1.0);
-        depth = mix(depth, smooth_depth, share);
+        // The curve does not run straight across the line from its centre
+        slope = slope * turn * 2.5464791 / curve;
+        let long = length(vec2f(slope, 1.0));
+        smooth_one = vec3f(reach * curve - gentle.z, gentle.x + slope * gentle.y, gentle.y - slope * gentle.x) / long;
     }
-    let out = from_corner(reach, at);
-    if out.x > 0.0 && out.y > 0.0 && out.z > 0.0 {
-        return vec3f(depth, out.xy / out.z);
-    }
-    return vec3f(depth, select(vec2f(0.0, 1.0), vec2f(1.0, 0.0), at.x <= at.y));
+    // Where there is no room for the gentle beginning the corner is a plain arc
+    let both = mix(circle, smooth_one, clamp((room / radius - 1.0) / (SMOOTH - 1.0), 0.0, 1.0));
+    return vec3f(both.x, normalize(both.yz));
 }
 
 fn turned(out: vec2f, place: vec2f, share: f32) -> vec2f {
@@ -278,27 +286,49 @@ fn glass(@builtin(position) position: vec4f) -> @location(0) vec4f {
         shown = mix(shown, piece.veil, piece.veil_share * select(1.0, veil.y, fading));
     }
 
-    if piece.rim_share > 0.0 {
-        let points = point.x / piece.scale;
-        let inner = clamp((piece.rim_width - points) * piece.scale + 0.5, 0.0, 1.0);
-        var light = piece.rim_share * inner * max(piece.rim_edge - piece.rim_fall * max(points, 0.0), 0.0);
-        if piece.rim_around < 0.5 {
-            let out = turned(point.yz, place, piece.rim_oval);
-            let toward = select(out.x - out.y, out.x + out.y, right == low);
-            let t = clamp((abs(toward) * 0.70710678 - 0.38) * 2.0, 0.0, 1.0);
-            light *= t * t * (3.0 - 2.0 * t);
+    // A pixel is wider from corner to corner
+    let across = max(abs(point.y) + abs(point.z), 1.0);
+    let inside_it = clamp(point.x / across + 0.5, 0.0, 1.0);
+    let reached = clamp((point.x + piece.rim_beyond) / across + 0.5, 0.0, 1.0);
+    let points = point.x / piece.scale;
+    var light = 0.0;
+    if piece.rim_share > 0.0 && reached > 0.0 {
+        let before = (piece.rim_width - points) * piece.scale;
+        var inner = clamp(before + 0.5, 0.0, 1.0);
+        if piece.rim_beyond <= 0.0 {
+            // Light does not reach a pixel whose middle lies beyond its end
+            inner *= clamp(before * 8.0 + 0.5, 0.0, 1.0);
         }
-        let l = dot(shown, WEIGHTS);
-        let bright = min(piece.rim_level + piece.rim_slope * l + (shown - l) * piece.rim_chroma, vec3f(1.0));
-        shown = clamp(mix(shown, bright, clamp(light, 0.0, 1.0)), vec3f(0.0), vec3f(1.0));
+        light = piece.rim_share * inner * max(piece.rim_edge - piece.rim_fall * max(points, 0.0), 0.0);
+        let out = turned(point.yz, place, piece.rim_oval);
+        let falls = abs(select(out.x - out.y, out.x + out.y, right == low)) * FACING;
+        light = clamp(light * mix(falls, 1.0, piece.rim_around), 0.0, 1.0) * reached;
     }
+    var cover = inside_it;
+    if light > 0.0 {
+        // The light lies over what the edge looks like with the ground beside it. So the ground is
+        // taken into account here, and then taken off again, as the card adds it
+        let here = ground_here(position.xy);
+        let both = mix(here, shown, inside_it);
+        let l = dot(both, WEIGHTS);
+        let bright = min(piece.rim_level + piece.rim_slope * l + (both - l) * piece.rim_chroma, vec3f(1.0));
+        let ground = out_of(here);
+        let lit = out_of(clamp(mix(both, bright, light), vec3f(0.0), vec3f(1.0)));
+        // No more of the ground may be left than there is of any colour in the end
+        let left = min(lit / max(ground, vec3f(0.0001)), vec3f((1.0 - inside_it) * (1.0 - light)));
+        cover = 1.0 - min(left.x, min(left.y, left.z));
+        shown = lit - ground * (1.0 - cover);
+    } else {
+        shown = out_of(shown) * cover;
+    }
+    let share = painted * piece.opacity * clip_alpha(position.xy + piece.origin, piece.clip, piece.fade);
+    return vec4f(max(shown, vec3f(0.0)), cover) * share;
+}
 
-    let cover = painted * clamp(point.x + piece.rim_beyond + 0.5, 0.0, 1.0) * piece.opacity
-        * clip_alpha(position.xy + piece.origin, piece.clip, piece.fade);
-    if piece.linear_light > 0.5 {
-        let low_part = shown / 12.92;
-        let high_part = pow((shown + 0.055) / 1.055, vec3f(2.4));
-        shown = select(high_part, low_part, shown <= vec3f(0.04045));
+// A colour as the picture drawn to counts it.
+fn out_of(color: vec3f) -> vec3f {
+    if piece.linear_light < 0.5 {
+        return color;
     }
-    return vec4f(shown * cover, cover);
+    return select(pow((color + 0.055) / 1.055, vec3f(2.4)), color / 12.92, color <= vec3f(0.04045));
 }

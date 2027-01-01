@@ -15,14 +15,14 @@ use rune::{App, AppSpec, Color, Cx, El, Env, Runtime, el};
 
 use super::numbers::{Place, Small, of_piece};
 use super::{Begun, Card, Painted};
-use crate::cpu::{Painter, Piece};
+use crate::cpu::Piece;
 use crate::glass::State;
 use crate::model::{Look, LookKind};
 use crate::paint::Placed;
 use crate::scroll_edge::Side;
 use crate::scroll_edge::tests::bar;
 use crate::sys::{ON_CARD, has_card};
-use crate::tests::{Picture, REST, handed_over, painted, piece};
+use crate::tests::{Picture, REST, handed_over, laid, piece};
 use crate::{Environment, Glass, Painting};
 
 /// A card to draw with, or nothing where a machine has none.
@@ -158,23 +158,6 @@ fn drawn_as(
     (target.read(&gpu.device), painted)
 }
 
-/// The same by the processor.
-fn by_processor(piece: Piece, at: [i32; 2], ground: &Picture) -> Vec<u8> {
-    let mut painter = Painter::default();
-    let glass = painted(&mut painter, piece, ground.at(at));
-    let mut out = ground.pixels.clone();
-    for (index, px) in glass.iter().enumerate() {
-        let x = at[0] + (index % piece.width) as i32;
-        let y = at[1] + (index / piece.width) as i32;
-        if x < 0 || y < 0 || x >= ground.width as i32 || y >= ground.height as i32 {
-            continue;
-        }
-        let to = (y as usize * ground.width + x as usize) * 4;
-        crate::paint::lay((&mut out[to..to + 4]).try_into().unwrap(), *px, 1.0);
-    }
-    out
-}
-
 /// How far two pictures are apart where the piece is: on average, at 99 of 100 places, and at most.
 fn apart(one: &[u8], other: &[u8], width: usize, piece: Piece, at: [i32; 2]) -> (f32, u8, u8) {
     let inside = |index: usize| {
@@ -236,7 +219,7 @@ fn the_card_and_the_processor_draw_the_same() {
                         ..piece(look, size, radius, 2.0)
                     };
                     let ground = ground(paper);
-                    let one = by_processor(piece, at, &ground);
+                    let one = laid(piece, at, &ground);
                     let other = drawn(&gpu, &mut card, piece, at, &ground);
                     let (mean, most, worst) = apart(&one, &other, ground.width, piece, at);
                     println!(
@@ -272,7 +255,7 @@ fn the_card_and_the_processor_agree_at_each_side_of_the_window() {
             let [w, h] = size.map(|side| left - side as i32);
             let (right, foot) = (wide as i32 - left, high as i32 - left);
             for at in [[w, 20], [20, h], [right, 20], [20, foot]] {
-                let one = by_processor(piece, at, &picture);
+                let one = laid(piece, at, &picture);
                 let other = drawn(&gpu, &mut card, piece, at, &picture);
                 let (mean, most, worst) = apart(&one, &other, wide, piece, at);
                 println!("{size:?} at {at:?}: {mean:.2} {most} {worst}");
@@ -298,7 +281,7 @@ fn the_card_and_the_processor_agree_on_less_transparency_and_more_contrast() {
                 };
                 let Placed { piece, at, .. } = handed_over(look, size);
                 let picture = ground(paper);
-                let one = by_processor(piece, at, &picture);
+                let one = laid(piece, at, &picture);
                 let other = drawn(&gpu, &mut card, piece, at, &picture);
                 let (mean, most, worst) = apart(&one, &other, picture.width, piece, at);
                 println!("flat {flat} strong {strong} {size:?} {paper}: {mean:.2} {most} {worst}");
@@ -318,7 +301,7 @@ fn the_card_and_the_processor_veil_the_same() {
                 for paper in 0..3 {
                     let Placed { piece, at, .. } = bar(ground, side, hard, 52.0, 40.0);
                     let picture = self::ground(paper);
-                    let one = by_processor(piece, at, &picture);
+                    let one = laid(piece, at, &picture);
                     let other = drawn(&gpu, &mut card, piece, at, &picture);
                     let (mean, most, worst) = apart(&one, &other, picture.width, piece, at);
                     println!("{side:?} hard {hard} {ground:?} {paper}: {mean:.2} {most} {worst}");
@@ -419,6 +402,29 @@ fn the_card_takes_the_programs_and_says_why_it_takes_no_others() {
     assert_ne!(why, "");
 }
 
+#[test]
+fn a_window_shows_glass_wherever_it_was_asked_for() {
+    for dark in [false, true] {
+        let Some(shown) = shown(Card::default(), dark) else {
+            return;
+        };
+        println!("{shown:?}");
+        for (index, (glass, ground)) in shown.into_iter().enumerate() {
+            let plain = if dark { 20 } else { 242 };
+            if index < 2 {
+                assert!(
+                    far(glass, [plain, plain, plain, 255]) > 2,
+                    "piece {index} is plain: {glass:?}"
+                );
+            }
+            assert!(
+                far(glass, ground) > 8,
+                "piece {index} is not painted: {glass:?}"
+            );
+        }
+    }
+}
+
 /// A window never waits for its programs: it begins with the plain colour, and glass fades over
 /// that once it can be had, without going back or jumping.
 #[test]
@@ -450,29 +456,6 @@ fn glass_fades_over_the_plain_colour_once_the_programs_are_there() {
     assert_eq!(seen.first(), Some(&20));
     assert!(seen.is_sorted(), "{seen:?}");
     assert!(seen.len() > 5, "it jumped: {seen:?}");
-}
-
-#[test]
-fn a_window_shows_glass_wherever_it_was_asked_for() {
-    for dark in [false, true] {
-        let Some(shown) = shown(Card::default(), dark) else {
-            return;
-        };
-        println!("{shown:?}");
-        for (index, (glass, ground)) in shown.into_iter().enumerate() {
-            let plain = if dark { 20 } else { 242 };
-            if index < 2 {
-                assert!(
-                    far(glass, [plain, plain, plain, 255]) > 2,
-                    "piece {index} is plain: {glass:?}"
-                );
-            }
-            assert!(
-                far(glass, ground) > 8,
-                "piece {index} is not painted: {glass:?}"
-            );
-        }
-    }
 }
 
 #[test]
