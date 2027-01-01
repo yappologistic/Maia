@@ -120,18 +120,25 @@ fn a_toolbar_in_a_window_behind_is_as_bright_as_that_of_macos() {
 }
 
 /// Read from the sidebar and the toolbar of a file window of macOS 26.7 behind another, where less
-/// transparency is wanted.
+/// transparency is wanted. However strong glass is in a program, whoever wants that gets it.
 #[test]
 fn less_transparency_in_a_window_behind_is_as_bright_as_on_macos() {
     for (size, bar) in [([200, 72], true), ([424, 1480], false)] {
         for (active, grey) in [(true, 242), (false, 250)] {
-            let look = Look {
-                active,
-                bar,
-                flat: true,
-                ..look(false)
-            };
-            assert_eq!(middle(look, size, [255; 3]), [grey; 3], "{size:?}");
+            for strength in [1.0, 0.0] {
+                let look = Look {
+                    active,
+                    bar,
+                    flat: true,
+                    strength,
+                    ..look(false)
+                };
+                assert_eq!(
+                    middle(look, size, [255; 3]),
+                    [grey; 3],
+                    "{size:?} {strength}"
+                );
+            }
         }
     }
 }
@@ -221,16 +228,29 @@ fn around(dark: bool) -> crate::Environment {
 #[test]
 fn ink_reads_on_glass_over_every_colour() {
     let levels = [0, 128, 255];
-    for dark in [false, true] {
-        let ink = crate::Glass::regular().ink(around(dark)).primary;
+    for (dark, wishes) in [false, true]
+        .into_iter()
+        .flat_map(|d| (0..8).map(move |w| (d, w)))
+    {
+        let around = crate::Environment {
+            active: wishes & 1 == 0,
+            ..around(dark)
+        };
+        let ink = crate::Glass::regular().ink(around).primary;
+        let look = Look {
+            active: around.active,
+            flat: wishes & 2 != 0,
+            strong: wishes & 4 != 0,
+            ..look(dark)
+        };
         for (width, height) in [(80, 72), (160, 160), (200, 200)] {
             for color in 0..27 {
                 let ground = [color / 9, color / 3 % 3, color % 3].map(|i: usize| levels[i]);
-                let glass = middle(look(dark), [width, height], ground);
+                let glass = middle(look, [width, height], ground);
                 let contrast = contrast(ink, glass);
                 assert!(
                     contrast >= 4.5,
-                    "dark {dark}, {height} high, over {ground:?}: {contrast:.2}"
+                    "{look:?}, {height} high, over {ground:?}: {contrast:.2}"
                 );
             }
         }

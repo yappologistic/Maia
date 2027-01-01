@@ -211,9 +211,14 @@ impl Glass {
         };
         let ink = if light { grey(255) } else { grey(0) };
         // A colour may lie halfway between black and white, where only all of the ink is enough
-        let tinted = matches!(self.kind, Kind::Tinted(_));
+        let primary = match self.kind {
+            Kind::Tinted(_) => 1.0,
+            // Dark glass of a window behind lets more colour through
+            _ if light && !around.active => 0.9,
+            Kind::Regular | Kind::Clear => 0.85,
+        };
         Ink {
-            primary: ink.alpha(if tinted { 1.0 } else { 0.85 }),
+            primary: ink.alpha(primary),
             secondary: ink.alpha(if around.increase_contrast { 0.75 } else { 0.6 }),
         }
     }
