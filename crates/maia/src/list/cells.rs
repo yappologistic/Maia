@@ -209,8 +209,8 @@ pub(super) fn say_in(
     let inside = || facts.inside_of(item, &path());
     let text = match column {
         Column::Type => Some(facts.short_type_name(item)),
-        Column::Size if item.is_folder() => total().map(|total| say::size(total.size)),
-        Column::Size => Some(say::size(item.size())),
+        Column::Size if item.is_folder() => total().map(|total| app.sized(total.size)),
+        Column::Size => Some(app.sized(item.size())),
         Column::Folders => total().map(|total| say::number(total.folders)),
         Column::Files => total().map(|total| say::number(total.files)),
         Column::Modified => nanos(item.modified()),

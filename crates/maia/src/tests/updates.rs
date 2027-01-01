@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use maia_config::Command;
 use maia_desktop::update::State;
+use rune::Tx;
 
 use super::Stage;
 use crate::start::VERSION;
@@ -16,7 +17,7 @@ fn answer(version: &str) -> String {
         format!("maia-linux-{arch}.sha256"),
         format!("Maia-{version}-windows-{arch}-setup.exe"),
         format!("Maia-{version}-windows-{arch}-setup.exe.sha256"),
-        format!("Maia-{version}-macos.dmg"),
+        format!("Maia-{version}-macos-universal.dmg"),
     ];
     let below = format!("https://github.com/yappologistic/Maia/releases/download/v{version}");
     let files = files
@@ -203,4 +204,31 @@ fn an_update_that_is_on_offer_begins_with_one_press() {
         });
         assert_eq!(questions(&asked), tried + 1);
     }
+}
+
+/// The answer comes while nobody touches anything: the window has to be told of it by the updater.
+#[test]
+fn the_page_says_by_itself_how_far_an_update_is() {
+    let mut stage = Stage::new(&["a.txt"]);
+    // Apart from the folder on the screen, which would say itself that there is something new.
+    let may = stage.folder.path().join("may-answer");
+    let words = stage.folder.path().join("answer");
+    std::fs::write(&words, answer("99.0.0")).unwrap();
+    let (gate, text) = (may.display(), words.display());
+    let script = format!("while [ ! -e '{gate}' ]; do sleep 0.05; done\ncat '{text}'");
+    stage.tool("curl", &script);
+    stage.run(Command::CheckUpdates);
+    assert!(stage.shows("Checking"));
+    // A window at rest draws only when this says so.
+    let polls = |stage: &mut Stage| stage.app().poll(1.0, &mut Tx::at(1.0));
+    stage.soon("the page has all the rest", |stage| {
+        stage.rest();
+        !polls(stage)
+    });
+    std::fs::write(&may, "").unwrap();
+    while stage.app().setup.update() == State::Checking {
+        std::thread::yield_now();
+    }
+    assert!(polls(&mut stage), "what it says now is another thing");
+    assert!(!polls(&mut stage), "and then it is known");
 }

@@ -12,7 +12,7 @@ use maia_base::can;
 use maia_config::{Keymap, Saved, Session, Settings};
 use maia_fs::look::{SaveScope, ViewSettings};
 use maia_fs::smart::SmartFolder;
-use maia_ui::{Look, icons};
+use maia_ui::{Look, Style, icons};
 use rune::{Icon, Tx, WakeKey};
 
 use crate::chrome::MenuBar;
@@ -121,7 +121,7 @@ pub struct App {
     /// What is the same in every list.
     pub rules: Rules,
     /// The font of the person's own that words are drawn in, as the settings have it.
-    pub font: (String, bool),
+    pub font: (String, Style, Style),
     /// The signs on buttons.
     pub signs: Signs,
     /// What the window lies on.
@@ -663,12 +663,8 @@ impl App {
         changed |= self.poll_work(tx);
         changed |= self.poll_files(tx);
         changed |= self.poll_band(seconds, tx);
-        changed |= self.poll_appearance();
-        changed |= self.poll_calm();
-        changed |= self.poll_ground(tx);
-        self.poll_font(tx);
+        changed |= self.poll_worn(tx);
         self.poll_view_of_drives();
-        changed |= self.poll_signs();
         changed |= self.poll_launched();
         changed |= self.poll_terminal(clock, tx);
         changed |= self.poll_requests(tx);

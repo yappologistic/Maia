@@ -216,6 +216,12 @@ pub static VERSIONS: [Version; 9] = [
                         "Command and the arrow up leads to the folder above, and with the arrow down it opens what is chosen",
                     ),
                     only(
+                        On::Mac,
+                        &icons::DOWNLOAD,
+                        "From now on Maia updates itself when you ask it to, and the version before goes back if the new one does not start",
+                    )
+                    .go(Go::Run(Command::CheckUpdates)),
+                    only(
                         On::Linux,
                         &icons::DOWNLOAD,
                         "An AppImage says where the next one is, so programs that update AppImages find it",
