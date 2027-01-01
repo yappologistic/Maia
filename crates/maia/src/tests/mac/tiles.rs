@@ -105,3 +105,41 @@ fn a_long_name_has_two_lines_and_keeps_its_ending() {
         assert!(line[0] >= x && line[0] + line[2] <= x + w, "{line:?}");
     }
 }
+
+/// Where the small pictures in the list are.
+fn sheets(stage: &Stage) -> Vec<[f32; 4]> {
+    let all = stage.window.elements();
+    let is_one = |key: &String| key.rsplit_once("picture/").is_some();
+    all.iter()
+        .filter(|el| !el.exiting && el.key.as_ref().is_some_and(is_one))
+        .map(|el| el.rect)
+        .collect()
+}
+
+#[test]
+fn a_photo_is_whole_in_rows_and_in_the_middle_of_its_place() {
+    let photo = include_bytes!("../../../../maia-media/samples/full-colour.jpg");
+    let mut stage = styled((900.0, 560.0), &["photo.jpg"]);
+    std::fs::write(stage.path("photo.jpg"), photo).unwrap();
+    // It is half as wide again as it is high. The sizes are those of Finder.
+    for (view, size, wide) in [
+        (Command::ViewTree, 16.0, 14.0),
+        (Command::ViewMedium, 64.0, 56.0),
+    ] {
+        stage.run(view);
+        stage.wait_until(|stage| sheets(stage).len() == 1);
+        let [_, y, w, h] = sheets(&stage)[0];
+        assert!((w - wide).abs() < 0.01, "{view:?}: {w} wide");
+        assert!((h - wide / 1.5).abs() <= 0.5, "{view:?}: {h} high");
+        let [_, over, _, high] = stage.rect(&stage.item("photo.jpg"));
+        let middle = if size > 16.0 {
+            over + size / 2.0
+        } else {
+            over + high / 2.0
+        };
+        assert!(
+            (y + h / 2.0 - middle).abs() <= 1.0,
+            "{view:?}: {y} {h} in {over}"
+        );
+    }
+}
