@@ -217,13 +217,14 @@ mod tests {
         let theirs = |bytes: u64| {
             let bytes = i64::try_from(bytes).unwrap();
             // SAFETY: the class has this method, which takes a number and one of four styles, of
-            // which 1 is that for files, and gives a text.
+            // which 0 is that for files, and gives a text.
             let said: Retained<NSString> =
-                unsafe { msg_send![class, stringFromByteCount: bytes, countStyle: 1_isize] };
+                unsafe { msg_send![class, stringFromByteCount: bytes, countStyle: 0_isize] };
             said.to_string().replace('\u{a0}', " ")
         };
         let mut wrong = vec![];
-        let mut bytes = 1_u64;
+        // For nothing Finder writes "Zero bytes", and this here "Zero KB".
+        let mut bytes = 4_u64;
         while bytes < 1 << 62 {
             for bytes in [
                 bytes,
@@ -259,19 +260,20 @@ mod tests {
         let chinese = english("zh_Hant_TW@calendar=gregorian", true);
         assert_eq!(chinese, Some("en_TW@hours=h12".into()));
         assert_eq!(english("eo", false), Some("en@hours=h23".into()));
-        let class = AnyClass::get(c"NSLocale").unwrap();
-        // SAFETY: the class has this method, which takes a text and gives an object.
-        let german: Retained<AnyObject> =
-            unsafe { msg_send![class, localeWithLocaleIdentifier: &*NSString::from_str("de_DE")] };
-        let way = read(&in_english(german).unwrap(), 1_767_222_000).unwrap();
+        let region = |name: &str| -> Retained<AnyObject> {
+            let class = AnyClass::get(c"NSLocale").unwrap();
+            // SAFETY: the class has this method, which takes a text and gives an object.
+            unsafe { msg_send![class, localeWithLocaleIdentifier: &*NSString::from_str(name)] }
+        };
+        let way = read(&in_english(region("de_DE")).unwrap(), 1_767_222_000).unwrap();
         let june = way.say(0, 1_749_996_000, 1_767_222_000);
         // Older ones have no point after the day.
         let june = june.replace("15.", "15");
         assert!(june.starts_with("15 Jun 2025"), "{june}");
         assert!(!june.contains('M'), "a clock of 24 hours: {june}");
-        assert!(
-            way.say(0, 1_767_222_000, 1_767_222_000)
-                .starts_with("Today")
-        );
+        // macOS says so of the day that it is.
+        let now = time::now();
+        let way = read(&in_english(region("de_DE")).unwrap(), now).unwrap();
+        assert!(way.say(0, now, now).starts_with("Today"));
     }
 }
