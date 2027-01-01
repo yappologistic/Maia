@@ -159,7 +159,7 @@ impl App {
         let first = Tab::new(1, view, &engines.shop.wake, engines.read_archive());
         let git = Git::new(&engines);
         let mut app = Self {
-            keymap: Keymap::new(&settings.hotkeys),
+            keymap: manner::keymap(&settings),
             find: Kept::default(),
             input: Input::default(),
             look: Rc::new(dress(&settings, session.dark)),
@@ -513,7 +513,7 @@ impl App {
     /// The settings have changed: everything that depends on them follows.
     pub fn settings_changed(&mut self) {
         self.settings_known();
-        self.keymap = Keymap::new(&self.settings.hotkeys);
+        self.keymap = manner::keymap(&self.settings);
         self.look = Rc::new(self.dressed(self.theme()));
         self.rules_changed();
         self.follow_meaning();

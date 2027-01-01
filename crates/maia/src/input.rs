@@ -229,6 +229,16 @@ impl App {
     /// was not to be seen. A button of the mouse does not, nor a command chosen by its name.
     fn run_of(&mut self, chord: Chord, command: Command, tx: &mut Tx) {
         let by_key = matches!(chord.input, Input::Key(_));
+        // Return gives a name in the style of macOS. Where nothing can get one it opens, as the
+        // drives, and it is the answer to somebody who asked for a file.
+        let gives_none = || self.picking.is_some() || !self.can(Command::Rename);
+        let is_return = command == Command::Rename
+            && chord == Chord::bare(Input::Key(maia_config::keys::Key::Named("Enter")));
+        let command = if self.look.is_mac() && is_return && gives_none() {
+            Command::Activate
+        } else {
+            command
+        };
         if command == Command::Activate && by_key && self.first_was_hidden() {
             return;
         }
