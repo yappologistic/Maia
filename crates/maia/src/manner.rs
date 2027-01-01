@@ -15,7 +15,7 @@
 
 use maia_base::can;
 use maia_base::time::{self, Patterns, Room};
-use maia_config::Settings;
+use maia_config::{Keymap, Settings};
 use maia_desktop::appearance::Appearance;
 use maia_theme::{Colors, OF_MAC, OF_WINDOWS, Theme};
 use maia_ui::Style;
@@ -119,6 +119,15 @@ pub fn worn(settings: &Settings) -> Style {
         Some(Style::Windows) if settings.windows_style => Style::Windows,
         Some(Style::Mac) if settings.mac_style => Style::Mac,
         _ => Style::Own,
+    }
+}
+
+/// Which keys do what: those the person chose, and in the style of macOS Return as in Finder.
+pub fn keymap(settings: &Settings) -> Keymap {
+    if worn(settings) == Style::Mac {
+        Keymap::as_in_finder(&settings.hotkeys)
+    } else {
+        Keymap::new(&settings.hotkeys)
     }
 }
 

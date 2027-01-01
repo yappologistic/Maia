@@ -340,11 +340,13 @@ impl Editing {
         let kit = kit::kit(look, &letters);
         let (language, code) = (self.language, c.code);
         let hits = self.hunt.as_ref().and_then(Hunt::finder);
+        // The line of the cursor is lighter, and words of the dark macOS style are weaker than white.
+        let strongest = if look.is_mac() { 0.42 } else { 0.5 };
         let hits = hits.map(|finder| {
             let hits = finder.within(0..self.text.text.len());
             // As many as are ever tinted at once in a preview.
             let hits = hits.take(2000).map(|(bytes, is_current)| {
-                let strength = if is_current { 0.5 } else { 0.24 };
+                let strength = if is_current { strongest } else { 0.24 };
                 rune::TextHighlight::new(bytes, c.warn.alpha(strength))
             });
             hits.collect::<Vec<_>>()

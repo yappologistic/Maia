@@ -3,12 +3,14 @@
 
 use maia_desktop::appearance::{Appearance, Scheme, Watch};
 use maia_fs::kind::Kind;
+use maia_fs::look::GroupBy;
 use maia_ui::Style;
 
 use super::Scene;
 use crate::app::App;
+use crate::list::MAC_USUAL;
 use crate::manner;
-use crate::tab::{Moment, Reach, Step};
+use crate::tab::{Glance, Moment, Reach, Step};
 
 /// The usual accent of Windows, and one that is hard to write on.
 const BLUE: [f32; 3] = [0.0, 0.47, 0.83];
@@ -75,6 +77,23 @@ pub(super) const ALL: &[Scene] = &[
     ("mac-list-dark", |app| mac(app, Scheme::Dark, "details")),
     ("mac-tiles", |app| mac(app, Scheme::Light, "tiles")),
     ("mac-tiles-dark", |app| mac(app, Scheme::Dark, "tiles")),
+    ("mac-tiles-far", |app| {
+        mac(app, Scheme::Light, "tiles");
+        app.tab_mut().glance = Some(Glance::To(70.0));
+    }),
+    ("mac-tiles-far-dark", |app| {
+        mac(app, Scheme::Dark, "tiles");
+        app.tab_mut().glance = Some(Glance::To(70.0));
+    }),
+    ("mac-tree", |app| tree(app, Scheme::Light)),
+    ("mac-tree-dark", |app| tree(app, Scheme::Dark)),
+    ("mac-keys", |app| keys(app, Scheme::Light, "list-unfolded")),
+    ("mac-keys-dark", |app| {
+        keys(app, Scheme::Dark, "list-unfolded");
+    }),
+    ("mac-keys-tiles", |app| keys(app, Scheme::Light, "tiles")),
+    ("mac-groups", |app| groups(app, Scheme::Light)),
+    ("mac-groups-dark", |app| groups(app, Scheme::Dark)),
     ("mac-split", |app| mac(app, Scheme::Light, "split")),
     ("mac-split-dark", |app| mac(app, Scheme::Dark, "split")),
     ("mac-tabs", |app| {
@@ -105,9 +124,35 @@ fn mac(app: &mut App, scheme: Scheme, scene: &str) {
     put_on_mac(app, scheme, false);
     play(app, scene);
     if scene == "tiles" {
+        app.set_zoom(MAC_USUAL);
         app.tab_mut().step(Step::By(1), Reach::One);
         app.tab_mut().step(Step::By(1), Reach::Run);
     }
+}
+
+/// The tree of the style of macOS with four items chosen that are below each other.
+fn tree(app: &mut App, scheme: Scheme) {
+    mac(app, scheme, "list-unfolded");
+    for _ in 0..3 {
+        app.tab_mut().step(Step::By(1), Reach::One);
+    }
+    app.tab_mut().step(Step::By(3), Reach::Run);
+}
+
+/// Three items chosen in the style of macOS, and the keyboard gone back to the second of them.
+fn keys(app: &mut App, scheme: Scheme, scene: &str) {
+    mac(app, scheme, scene);
+    app.tab_mut().step(Step::By(1), Reach::One);
+    app.tab_mut().step(Step::By(2), Reach::Run);
+    app.tab_mut().step(Step::By(-1), Reach::Keep);
+}
+
+/// A folder in groups, in the style of macOS.
+fn groups(app: &mut App, scheme: Scheme) {
+    mac(app, scheme, "list-kinds");
+    app.tab_mut().group_by(GroupBy::Type);
+    app.tab_mut().step(Step::By(2), Reach::One);
+    app.settle();
 }
 
 fn light(app: &mut App, scene: &str) {

@@ -1,5 +1,7 @@
 //! The menu of a folder, and how it is shown: the view, the order and the groups.
 
+use std::rc::Rc;
+
 use maia_config::Command;
 use maia_config::commands::GROUPINGS;
 use maia_fs::look::{Column, GroupBy};
@@ -8,6 +10,7 @@ use rune::Tx;
 
 use super::Where;
 use crate::app::App;
+use crate::list::cells;
 use crate::palette::sign;
 use crate::panels::Id;
 use crate::popup::Lines;
@@ -232,9 +235,19 @@ impl App {
         }
     }
 
+    /// What a menu calls an order or a group: `usual`, but by the word of Finder in the style of
+    /// macOS, as the title of the column has it.
+    pub(crate) fn word_of(&self, command: Command, usual: &'static str) -> &'static str {
+        match command {
+            Command::SortType | Command::GroupType => cells::title_of(&self.look, Column::Type),
+            _ => usual,
+        }
+    }
+
     pub(super) fn orders(&self) -> Lines {
         let mut lines = Lines::new();
         for (command, name) in ORDERS {
+            let name = self.word_of(command, name);
             if self.can(command) {
                 lines.named(self, command, None, name);
             }
@@ -262,6 +275,7 @@ impl App {
             }
             let title = command.info().title;
             let name = title.strip_prefix("Group by ").unwrap_or("None");
+            let name = self.word_of(command, name);
             lines.named(self, command, None, name);
             if command == Command::GroupNone {
                 lines.rule();
@@ -312,7 +326,7 @@ impl App {
         let Some(tab) = self.tab_of(panel) else {
             return;
         };
-        let columns = &tab.settings.columns;
+        let columns = cells::picked(&self.look, tab);
         let shown = |column| columns.iter().any(|(known, _)| *known == column);
         let mut lines = Lines::new();
         lines.head("Columns");
@@ -320,10 +334,14 @@ impl App {
             if column == Column::Name {
                 continue;
             }
-            let item = Item::act(column.title()).turned(shown(column));
+            let item = Item::act(cells::title_of(&self.look, column)).turned(shown(column));
             lines.line(item, move |app, _| {
+                let look = Rc::clone(&app.look);
                 if let Some(tab) = app.tab_of_mut(panel) {
-                    tab.toggle_column(column);
+                    cells::change(&look, tab, |tab| {
+                        let wide = cells::starting_width(&look, column);
+                        tab.toggle_column(column, wide);
+                    });
                 }
             });
         }

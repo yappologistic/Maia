@@ -16,8 +16,9 @@ pub enum Ways {
 }
 
 /// `list`, a viewport, with its bars. They show while it moves and while the pointer is at its
-/// edge, or always where the desktop says so.
-pub fn with_bars(look: &Look, list: El, ways: Ways) -> El {
+/// edge, or always where the desktop says so. They begin `under` the toolbar that lies over so much
+/// of the list.
+pub fn with_bars(look: &Look, list: El, ways: Ways, under: f32) -> El {
     let c = &look.colors;
     let style = ScrollBarStyle::neutral(c.dark)
         .thumb(c.faint.alpha(0.6))
@@ -26,6 +27,11 @@ pub fn with_bars(look: &Look, list: El, ways: Ways) -> El {
     let style = match look.scroll_bar() {
         Some([rest, held]) => style.width(rest).hover_width(held).thumb(c.faint),
         None => style,
+    };
+    let style = if under > 0.0 {
+        style.track_offset(under, 0.0)
+    } else {
+        style
     };
     match ways {
         Ways::Down => list.scroll_bar_styled(style),

@@ -2,6 +2,7 @@
 //! find something in it, on glass. What there is no room for is in the menu at its end.
 
 use maia_config::Command;
+use maia_fs::look::GroupBy;
 use maia_ui::{Look, icons, line};
 use rune::{El, Icon, TextStyle, Tx};
 
@@ -291,14 +292,19 @@ fn way(app: &App, id: Id, command: Command, icon: &'static Icon) -> El {
 /// The four ways to show a folder that Finder has too.
 fn modes(app: &App, panel: &Panel) -> El {
     let (id, mode) = (panel.id, panel.tab().mode());
+    // The list of Finder has an arrow at each folder, and none with groups.
+    let list = match panel.tab().settings.group {
+        GroupBy::None => Command::ViewTree,
+        _ => Command::ViewDetails,
+    };
     let all = [
         (
-            Command::ViewLarge,
+            Command::ViewMedium,
             &icons::LAYOUT_GRID,
             matches!(mode, Mode::Tiles(_)),
         ),
         (
-            Command::ViewDetails,
+            list,
             &icons::LIST,
             matches!(mode, Mode::Details | Mode::Tree | Mode::Names),
         ),
@@ -322,7 +328,10 @@ fn modes(app: &App, panel: &Panel) -> El {
         };
         let tool = tool.el().on_press(move |app: &mut App, tx: &mut Tx| {
             app.panels.focus(id);
-            app.run(command, tx);
+            // The one that is on stays so, and keeps the size that was chosen.
+            if !is_on || command == Command::ViewTree && mode != Mode::Tree {
+                app.run(command, tx);
+            }
         });
         // There is a line between two of which neither is the chosen one.
         let is_last = at + 1 == 4;

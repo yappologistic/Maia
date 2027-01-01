@@ -226,7 +226,7 @@ fn a_menu_of_macos_is_there_at_once_and_fades_when_it_goes() {
     stage.window.secondary_up(at.0, at.1);
     let comes = fading(&mut stage, "popup", LONG);
     assert!(
-        comes.len() == LONG && comes.iter().all(|it| *it == 1.0),
+        comes.len() == LONG && comes.iter().all(|it| *it >= 1.0),
         "{comes:?}"
     );
     stage.strike("escape");

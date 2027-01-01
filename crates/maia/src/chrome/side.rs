@@ -204,15 +204,17 @@ fn section(app: &App, part: &Part<'_>) -> El {
     let c = &look.colors;
     let (key, open) = (part.key, is_open(app, part.key));
     let count = (!open).then(|| line(part.count.to_string(), style::META, c.quiet));
-    let [high, above, around] = if look.is_mac() {
-        [19.0, 13.0, 6.0]
+    // What can be pressed is a little higher than the line in Finder, whose words stay where they are.
+    let [high, above, lower, around] = if look.is_mac() {
+        [24.0, 8.0, 5.0, 6.0]
     } else {
-        [26.0, 12.0, 10.0]
+        [26.0, 12.0, 0.0, 10.0]
     };
     let row = rune::row()
         .key(format!("section/{key}"))
         .h(high)
         .mt(above)
+        .pt(lower)
         .px(around)
         .gap(4.0)
         .items_center()

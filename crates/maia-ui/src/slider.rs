@@ -27,6 +27,7 @@ pub struct Slider<'a> {
     ends: [f32; 2],
     step: f32,
     width: f32,
+    is_small: bool,
 }
 
 impl<'a> Slider<'a> {
@@ -47,6 +48,7 @@ impl<'a> Slider<'a> {
             ends,
             step: 1.0,
             width: 132.0,
+            is_small: false,
         }
     }
 
@@ -71,6 +73,13 @@ impl<'a> Slider<'a> {
         self
     }
 
+    /// A smaller one where the style has two sizes, as macOS does for the line below a list.
+    #[must_use]
+    pub fn small(mut self) -> Self {
+        self.is_small = true;
+        self
+    }
+
     /// The element. `set` gets the number, and whether the hand has let go of it.
     pub fn el<S: 'static>(self, set: impl Fn(&mut S, f32, bool, &mut Tx) + 'static) -> El {
         let look = self.look;
@@ -80,13 +89,12 @@ impl<'a> Slider<'a> {
         let (step, width, now) = (self.step, self.width, self.now.clamp(least, most));
         let share = (now - least) / (most - least).max(f32::EPSILON);
         // The knob of Windows has the accent in its middle.
-        let knob_wide = match look.style {
-            Style::Own => KNOB,
-            Style::Windows => 18.0,
-            Style::Mac => 20.0,
+        let [knob_wide, knob_high, way] = match (look.style, self.is_small) {
+            (Style::Own, _) => [KNOB, KNOB, 4.0],
+            (Style::Windows, _) => [18.0, 18.0, 4.0],
+            (Style::Mac, false) => [20.0, 16.0, 6.0],
+            (Style::Mac, true) => [17.5, 14.0, 4.0],
         };
-        let knob_high = if is_mac { KNOB } else { knob_wide };
-        let way = if is_mac { 6.0 } else { 4.0 };
         let at = share * (width - knob_wide);
         let middle = (HIGH - way) / 2.0;
         let bar = |from: f32, to: f32| {
