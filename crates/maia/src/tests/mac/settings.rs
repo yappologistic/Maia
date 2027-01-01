@@ -4,13 +4,16 @@
 use std::collections::BTreeSet;
 
 use maia_config::{Known, Settings};
+use maia_desktop::appearance::Scheme;
 use maia_testkit::{Dice, TempFolder, cases};
 use maia_theme::{OF_MAC, THEMES};
 use maia_ui::Style;
 use serde_json::{Map, Value};
 
 use crate::manner;
-use crate::options::{ALL, Deed};
+use crate::options::{ALL, Deed, Options};
+use crate::scenes::manner::put_on_mac;
+use crate::tests::Stage;
 
 /// What the style has a value of its own for.
 const APART: [&str; 5] = [
@@ -258,4 +261,22 @@ fn a_nonsense_value_costs_that_value_alone() {
         "Nord",
         "where the style cannot be had"
     );
+}
+
+#[test]
+fn options_name_the_half_of_the_theme_that_is_seen() {
+    let mut stage = Stage::new(&["a.txt"]);
+    for (scheme, seen, other) in [
+        (Scheme::Dark, "Mac Dark", "Mac Light"),
+        (Scheme::Light, "Mac Light", "Mac Dark"),
+    ] {
+        put_on_mac(stage.app(), scheme, false);
+        stage.window.update(|app, _| {
+            let options = Options::finding(app, "colour theme");
+            app.show(options);
+        });
+        stage.rest();
+        assert!(stage.shows(seen), "{scheme:?}");
+        assert!(!stage.shows(other), "{scheme:?}");
+    }
 }
