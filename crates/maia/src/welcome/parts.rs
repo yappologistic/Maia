@@ -264,7 +264,8 @@ pub fn kept(app: &App, about: [&'static str; 2], is_on: bool, set: fn(&mut Setti
 /// A setting that is one of a few.
 pub fn one_of<const N: usize>(
     app: &App,
-    [name, about]: [&'static str; 2],
+    name: &'static str,
+    about: &str,
     names: [&'static str; N],
     at: Option<usize>,
     room: f32,
