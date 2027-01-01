@@ -90,7 +90,12 @@ fn one(app: &App, panel: &Panel, tab: &Tab, is_front: bool, wide: f32) -> El {
     let sign = tab
         .pinned
         .then(|| rune::icon(app.icon_of(tab), 13.0).color(c.quiet));
-    let ink = if is_front { c.ink } else { c.quiet };
+    // The ground of the bar takes some of the contrast that the quiet ink has elsewhere.
+    let ink = if is_front {
+        c.ink
+    } else {
+        maia_theme::between(c.quiet, c.ink, 0.25)
+    };
     let name = (!tab.pinned || wide > 100.0).then(|| {
         line(title.clone(), SMALL, ink)
             .truncate_middle()

@@ -27,7 +27,7 @@ use crate::app::App;
 use crate::frame::Rect;
 use crate::panel::Panel;
 
-pub use mac::SMALL as MAC_SMALL;
+pub use mac::{SMALL as MAC_SMALL, rule as mac_rule};
 
 /// How high the foot of a panel is.
 pub fn foot_high(look: &Look) -> f32 {

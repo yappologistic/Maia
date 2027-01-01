@@ -5,9 +5,10 @@ use std::sync::mpsc::Receiver;
 
 use maia_base::bin;
 use maia_base::names::shown;
+use maia_base::say;
+use maia_base::time::Room;
 use maia_base::words::{BIN, THE_BIN};
 use maia_base::work::{Cancel, CancelOnDrop};
-use maia_base::{say, time};
 use maia_find::dupes::{Checked, Duplicates, check as compare};
 use maia_ops::Task;
 use maia_ui::{
@@ -376,7 +377,7 @@ fn one(app: &App, at: usize) -> El {
     };
     let kept =
         (set.first() == Some(copy.path.as_path())).then(|| line("oldest", style::META, faint));
-    let date = time::date(copy.modified, &app.settings.date_format);
+    let date = app.dated(copy.modified, Room::Wide);
     row(look, ONE, here)
         .role("checkbox")
         .checked(on)

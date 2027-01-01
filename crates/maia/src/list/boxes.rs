@@ -9,7 +9,7 @@ use maia_fs::marks::Marks;
 use maia_ui::{Look, check_in_line};
 use rune::{Drag, El, Phase, Tx};
 
-use super::details::{ARROW, LEVEL};
+use super::details::{LEVEL, arrow_room};
 use super::named::APART;
 use super::{Mode, ROW, lay};
 use crate::app::App;
@@ -158,7 +158,7 @@ pub(super) fn with_sign(
         let left = (BOX - ROW) / 2.0 - AROUND;
         // In a tree they are below each other all the same, before the arrows.
         let (left, room) = if tab.is_tree() {
-            let before = f32::from(item.depth()) * LEVEL + ARROW;
+            let before = f32::from(item.depth()) * LEVEL + arrow_room(look);
             (left - room - before, 0.0)
         } else {
             (left, room)
