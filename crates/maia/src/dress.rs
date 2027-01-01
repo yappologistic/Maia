@@ -130,10 +130,11 @@ impl App {
             return false;
         }
         self.calm.heeded = asks;
-        if self.settings.smooth_animations {
+        let glides = manner::glides(&self.settings);
+        if glides {
             self.look = Rc::new(self.dressed(self.theme()));
         }
-        self.settings.smooth_animations
+        glides
     }
 
     /// The desktop is dark, or light. True when the window was not.
@@ -307,7 +308,7 @@ fn dress_in(settings: &Settings, theme: &Theme, behind: Option<(Behind, f32)>, t
         glass: told.glass(settings),
         round: settings.round_corners,
         still: !settings.animations,
-        smooth: settings.animations && settings.smooth_animations,
+        smooth: settings.animations && manner::glides(settings),
         tooltips: settings.tooltips,
         grounded: settings.rect_buttons,
         room: settings.spacing.clamp(0.7, 1.8),

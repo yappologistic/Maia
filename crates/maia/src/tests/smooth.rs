@@ -62,6 +62,23 @@ fn is_drawn(stage: &Stage, part: &str) -> bool {
     all.iter().any(|el| el.path.contains(part))
 }
 
+/// Every program of Windows and macOS moves, so the window does in their manner. It asks for that in a
+/// setting of its own: who turned it off there, or on elsewhere, said nothing of the others.
+#[test]
+fn in_the_manner_of_a_system_things_glide_until_somebody_turns_it_off() {
+    let mut stage = styled(WIDE, &["a.txt"]);
+    assert!(!stage.app().settings.smooth_animations);
+    assert!(stage.app().look.is_windows() && stage.app().look.smooth);
+    stage.run(Command::ToggleSmooth);
+    assert!(!stage.app().look.smooth && !stage.app().settings.style_animations);
+    assert!(!stage.app().settings.smooth_animations);
+    stage.run(Command::ToggleSmooth);
+    assert!(stage.app().look.smooth);
+    stage.window.set_system_reduced_motion(true);
+    stage.pause();
+    assert!(!stage.app().look.smooth, "the system has the last word");
+}
+
 #[test]
 fn what_opens_closes_and_goes_elsewhere_glides() {
     let mut stage = smooth(&["one/a.txt", "one/b.txt", "two/c.txt"]);
