@@ -66,14 +66,15 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     };
     let window = window
         .children(frame.dividers.iter().map(|line| divider(app, line)))
-        .children(frame.terminal.into_iter().flat_map(|rect| {
-            let gap = Rect {
-                y: rect.y - style::GAP,
-                h: style::GAP,
-                ..rect
-            };
-            [terminal::pane(app, rect), terminal::edge(app, gap, rect.h)]
-        }))
+        .children(
+            frame
+                .terminal
+                .zip(frame.edge)
+                .into_iter()
+                .flat_map(|(rect, edge)| {
+                    [terminal::pane(app, rect), terminal::edge(app, edge, rect.h)]
+                }),
+        )
         .children(app.picking.as_ref().map(|it| picker::bar(app, it, size)))
         .children(shelf)
         .children(app.loose_chip(&frame.panels))
@@ -164,7 +165,7 @@ fn divider(app: &App, divider: &Divider) -> El {
     let Rect { x, y, w, h } = divider.rect;
     let (way, stacked, [start, long]) = (divider.way.clone(), divider.stacked, divider.span);
     let even = way.clone();
-    let half = if stacked { h } else { w } * 0.5;
+    let gap = divider.gap;
     let line = if stacked {
         rune::el().size(36.0, 3.0)
     } else {
@@ -204,7 +205,7 @@ fn divider(app: &App, divider: &Divider) -> El {
                 } else {
                     drag.window_point()[0]
                 };
-                split.set_ratio((at - half - start) / (long - style::GAP).max(1.0));
+                split.set_ratio((at - gap / 2.0 - start) / (long - gap).max(1.0));
                 tx.instant();
             }
         })

@@ -30,6 +30,11 @@ pub(crate) fn is_same(a: &Path, b: &Path) -> bool {
     real(a).is_some_and(|a| Some(a) == real(b))
 }
 
+/// Whether the folder at `path` is shown to people as one thing. A desktop here has no such folders.
+pub(crate) fn is_package(_: &Path) -> bool {
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

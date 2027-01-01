@@ -18,6 +18,7 @@ so that a crash or a full disk leaves the old one as it was.
 | `~/.local/share/maia/picker-folder` | the folder that the Open and Save window was last in |
 | `~/.local/share/maia/previous-file-chooser.json`, `previous-file-manager`, `previous-file-manager.json` | what the desktop used before Maia, to give it back. Linux only |
 | `~/.local/share/maia/trash.jsonl` | what Maia put in the Trash, which macOS does not tell. macOS only |
+| `~/.local/share/maia/finder.json` | which programs showed files and opened folders before Maia did. macOS only, while that is turned on |
 | `~/.local/state/maia/kept/` | the second names that files have for a moment while they go to the Recycle Bin. Windows only |
 | `~/.local/state/maia/crash.log` | where Maia was when it crashed; it stays on this computer |
 | `~/.cache/thumbnails/` | thumbnails, shared with other programs as freedesktop.org describes |
@@ -46,6 +47,11 @@ What changes how a file is written:
   counts on both systems, and the style stays on where it can be had.
 - A Maia that does not know the two leaves them in the file, and one that does not know the themes
   `WindowsLight` and `WindowsDark` shows its usual one.
+- `mac_style` in `config.json` turns the style of macOS on, and what it wears is in settings of its own:
+  `mac_theme` (empty for the light and dark theme that belong to it), `mac_follow_system_theme`,
+  `mac_alt_rows`, `mac_selection_boxes`, `mac_icons`, `mac_fonts` and `mac_signs`. While it is on, the same
+  options are read from and written to those. The settings of every other look stay as they are, so the
+  file can go to Windows or Linux and back. A Maia that does not know them leaves them in the file.
 - The first start of 0.8 leaves `config.json` as it was beside the new one, as
   `config.json.before-0.8.0`. It is never written again and may be deleted.
 - Older names keep being read. The tests in `maia-config` hold files as older versions wrote them.

@@ -266,11 +266,17 @@ pub struct Settings {
     pub system_signs: bool,
     /// The parts in the manner of Windows 11. It is turned by [`Settings::set_windows_style`].
     pub windows_style: bool,
-    /// The window in the manner of macOS. What it wears then is in the four settings below, and
-    /// those for every other look stay as they are, so turning it off needs nothing to go back to.
+    /// The window in the manner of macOS. What it wears then is in the settings below, and those for
+    /// every other look stay as they are, so turning it off needs nothing to go back to.
     pub mac_style: bool,
     /// The theme in that manner. Empty for the pair that goes with it.
     pub mac_theme: String,
+    /// Light or dark as the desktop is, in that manner.
+    pub mac_follow_system_theme: bool,
+    /// Every other row on a ground of its own, in that manner.
+    pub mac_alt_rows: bool,
+    /// Boxes to select items by, in that manner.
+    pub mac_selection_boxes: bool,
     /// Files, folders and drives with the icons of macOS, in that manner.
     pub mac_icons: bool,
     /// The fonts of macOS, in that manner.
@@ -400,6 +406,9 @@ impl Default for Settings {
             windows_style: false,
             mac_style: false,
             mac_theme: String::new(),
+            mac_follow_system_theme: true,
+            mac_alt_rows: true,
+            mac_selection_boxes: false,
             mac_icons: true,
             mac_fonts: true,
             mac_signs: true,

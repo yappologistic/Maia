@@ -319,7 +319,7 @@ fn place(stage: &Stage) -> [f32; 4] {
 
 #[test]
 fn a_press_with_the_other_button_opens_the_menu_there() {
-    for size in [13.0, 18.0] {
+    for size in [13.0, 18.0, 8.4] {
         let mut stage = Stage::new(&["a.txt", "b.txt"]);
         stage.app().settings.font_size = size;
         stage.rest();

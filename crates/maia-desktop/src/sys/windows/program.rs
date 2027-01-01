@@ -17,6 +17,11 @@ pub(crate) fn make_private(folder: &Path) -> io::Result<()> {
     fs::create_dir(folder)
 }
 
+/// Whether the folder at `path` is shown to people as one thing. Windows has no such folders.
+pub(crate) fn is_package(_: &Path) -> bool {
+    false
+}
+
 /// Shows the dialog of Windows for `files`, and is back when it is closed.
 pub(crate) fn properties(files: &[PathBuf]) -> io::Result<()> {
     maia_base::own::desktop::properties(files)

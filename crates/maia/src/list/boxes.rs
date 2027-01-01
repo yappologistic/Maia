@@ -13,6 +13,7 @@ use super::details::{ARROW, LEVEL};
 use super::named::APART;
 use super::{Mode, ROW, lay};
 use crate::app::App;
+use crate::manner;
 use crate::panels::Id;
 use crate::tab::Tab;
 
@@ -27,7 +28,7 @@ const CORNER: f32 = 28.0;
 
 /// Whether the items of `tab` have boxes. Nothing is done to several drives at once.
 pub(super) fn has(app: &App, tab: &Tab) -> bool {
-    app.settings.selection_boxes && !tab.shows_drives()
+    manner::has_boxes(&app.settings) && !tab.shows_drives()
 }
 
 /// The room before the signs of the lines of `tab` for their boxes. In the manner of Windows a box

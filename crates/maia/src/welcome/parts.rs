@@ -1,7 +1,7 @@
 //! What the steps of the tour and What's New are put together from.
 
 use maia_config::settings::Settings;
-use maia_theme::{OF_WINDOWS, Theme};
+use maia_theme::{OF_MAC, OF_WINDOWS, Theme};
 use maia_ui::{Look, Segments, icons, line, style, switch, words};
 use rune::{El, Icon, Tx};
 
@@ -70,11 +70,13 @@ pub fn part(look: &Look, text: &str) -> El {
 /// Themes to begin with: the plain ones, and a few that look like nothing else.
 const THEMES: [&str; 6] = ["Day", "Night", "Graphite", "TokyoNight", "Mocha", "Paper"];
 
-/// The one on the card `at`. In the manner of Windows its own two are the plain ones.
+/// The one on the card `at`. In the manner of a system its own two are the plain ones.
 fn theme(look: &Look, at: usize) -> Option<&'static Theme> {
     let id = match at {
         0 if look.is_windows() => OF_WINDOWS.0,
         1 if look.is_windows() => OF_WINDOWS.1,
+        0 if look.is_mac() => OF_MAC.0,
+        1 if look.is_mac() => OF_MAC.1,
         _ => THEMES.get(at)?,
     };
     Some(maia_theme::by_id(id))

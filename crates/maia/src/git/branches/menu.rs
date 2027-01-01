@@ -162,7 +162,7 @@ impl BranchMenu {
                 words: format!("Delete {name}?"),
                 about: "Commits that are nowhere else are asked about first.".into(),
                 yes: "Delete",
-                for_good: true,
+                for_good: false,
                 since: now,
             },
         });
