@@ -6,7 +6,6 @@ use rune::{Cursor, Cx, Drag, El, Phase, Tx};
 use crate::app::App;
 use crate::beside::body;
 use crate::chrome;
-use crate::dialog::Dialog;
 use crate::files;
 use crate::find::filter_note;
 use crate::frame::{Divider, Frame, Rect};
@@ -74,6 +73,14 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
     } else {
         None
     };
+    // In a picture the system's buttons are over the page that is on top, as on a screen.
+    let open = app.over.dialog.as_deref();
+    let top = if open.is_some_and(|open| open.is_page(look)) {
+        2
+    } else {
+        usize::from(app.page_beneath().is_some())
+    };
+    let lights = |at: usize| lead.filter(|_| at == top).and(chrome::mac_lights(app));
     let window = window
         .children(frame.dividers.iter().map(|line| divider(app, line)))
         .children(
@@ -87,7 +94,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
         )
         .children(app.picking.as_ref().map(|it| picker::bar(app, it, size)))
         .children(shelf)
-        .children(lead.and_then(|_| chrome::mac_lights(app)))
+        .children(lights(0))
         .children(app.loose_chip(&frame.panels))
         .children(app.viewer([size.0, size.1]))
         .child(notice::view(
@@ -96,17 +103,13 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
             size,
         ))
         .children(app.page_beneath().map(|page| page.view(app, cx)))
-        .children(lead.and_then(|_| app.page_beneath().and(chrome::mac_lights(app))))
+        .children(lights(1))
         // Nothing under a dialog hears of a press while it is open.
         .children(app.over.dialog.as_ref().map(|dialog| {
             let dialog = dialog.view(app, cx);
             dialog.on_any_press(crate::input::pointed)
         }))
-        .children(lead.and_then(|_| {
-            let is_page = |open: &&Box<dyn Dialog>| open.is_page(&app.look);
-            let open = app.over.dialog.as_ref().filter(is_page);
-            open.and(chrome::mac_lights(app))
-        }))
+        .children(lights(2))
         .children(popup(app, cx, size))
         .children(files::right_tile(app))
         .children(chrome::docking(app, size))

@@ -31,7 +31,7 @@ const OF_FINDER: [(Column, f32); 4] = [
     (Column::Name, 320.0),
     (Column::Modified, 181.0),
     (Column::Size, 97.0),
-    (Column::Type, 114.0),
+    (Column::Type, 113.5),
 ];
 
 /// The columns that are picked for `tab`: in the style of macOS those of Finder as long as the
