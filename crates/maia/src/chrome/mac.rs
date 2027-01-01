@@ -106,8 +106,8 @@ fn lit(look: &Look) -> Color {
     let share = match (is_behind(look), look.colors.dark) {
         (false, true) => 0.18,
         (false, false) => 0.115,
-        (true, true) => 0.16,
-        (true, false) => 0.1,
+        (true, true) => 0.195,
+        (true, false) => 0.12,
     };
     look.colors.ink.alpha(share)
 }

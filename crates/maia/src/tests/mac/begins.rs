@@ -224,3 +224,22 @@ fn a_list_has_the_short_kinds_that_finder_has_and_a_page_of_facts_the_whole() {
         assert_eq!(knowledge.kind_of(&name, Shape::File, true), words);
     }
 }
+
+#[test]
+fn the_sidebar_is_as_wide_as_in_finder_until_a_person_draws_it() {
+    let mut stage = styled((900.0, 560.0), &["a.txt"]);
+    stage.app().sidebar.volumes = vec![disk("")];
+    stage.rest();
+    assert_eq!(stage.app().sidebar.width, 168.0);
+    assert!(stage.shows("Locations") && !stage.shows("Drives"));
+    let wear = |stage: &mut Stage, on: bool| {
+        stage.app().settings.mac_style = on;
+        stage.app().settings_changed();
+        stage.rest();
+        stage.app().sidebar.width
+    };
+    assert_eq!(wear(&mut stage, false), 220.0);
+    assert!(stage.shows("Drives") && !stage.shows("Locations"));
+    stage.app().sidebar.set_width(300.0);
+    assert_eq!(wear(&mut stage, true), 300.0);
+}

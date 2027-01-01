@@ -127,6 +127,9 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
         step(look)[0]
     };
     let mut inks = c.inks(false);
+    if look.is_mac() {
+        inks.name = mac_ink(look);
+    }
     if dress.faint {
         inks.name = c.quiet;
     }
@@ -362,6 +365,12 @@ fn place_sign(app: &App, goal: &Goal, icon: &'static Icon, here: bool) -> El {
 
 /// The sign of a row, lit when one is `here`.
 fn sign(look: &Look, icon: &'static Icon, here: bool) -> El {
+    // The sheet of Documents has no lines in Finder.
+    let icon = if look.is_mac() && icon.name == icons::FILE_TEXT.name {
+        &icons::FILE
+    } else {
+        icon
+    };
     rune::icon(icon, sign_size(look)).color(ink(look, here))
 }
 
@@ -369,9 +378,18 @@ fn ink(look: &Look, here: bool) -> Color {
     let c = &look.colors;
     match (look.is_mac(), here) {
         // Finder of macOS 26 has them all in the ink of the names.
-        (true, _) => c.ink,
+        (true, _) => mac_ink(look),
         (false, true) => c.accent_text,
         (false, false) => c.quiet,
+    }
+}
+
+/// What the sidebar is written in in the style of macOS, which is stronger than the names in a list.
+fn mac_ink(look: &Look) -> Color {
+    match (look.colors.strong, look.colors.dark) {
+        (true, _) => look.colors.ink,
+        (false, true) => Color::WHITE.alpha(0.95),
+        (false, false) => Color::BLACK.alpha(0.9),
     }
 }
 

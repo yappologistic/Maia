@@ -20,6 +20,8 @@ use crate::places::volumes::{Volume, volumes};
 
 /// The width it starts with, and how far it can be drawn.
 const WIDTH: f32 = 220.0;
+/// The same in the style of macOS, as in Finder.
+const MAC_WIDTH: f32 = 168.0;
 const LEAST: f32 = 168.0;
 const MOST: f32 = 420.0;
 /// Folders gone to lately that it shows, and those asked for, since some are gone.
@@ -85,6 +87,8 @@ pub struct Sidebar {
     pub open: bool,
     /// How wide it is.
     pub width: f32,
+    /// How wide it is until a person draws it wider or narrower.
+    usual: f32,
     /// What is typed to narrow it down; `None` when there is no field for that.
     pub filter: Option<TextEdit>,
     /// Places everyone has.
@@ -127,6 +131,7 @@ impl Sidebar {
         Self {
             open: session.sidebar,
             width: width.clamp(LEAST, MOST),
+            usual: WIDTH,
             filter: None,
             places: Vec::new(),
             volumes: Vec::new(),
@@ -149,6 +154,31 @@ impl Sidebar {
     /// Makes it `points` wide, or as near to that as it can be.
     pub fn set_width(&mut self, points: f32) {
         self.width = points.clamp(LEAST, MOST);
+        if self.usual != WIDTH && self.width == WIDTH {
+            // Kept as it is, this would say that nobody chose it.
+            self.width += 0.01;
+        }
+    }
+
+    /// Takes the usual width of the style of macOS, or of the others, where a person never chose
+    /// one.
+    pub fn wear_mac(&mut self, is_mac: bool) {
+        let usual = if is_mac { MAC_WIDTH } else { WIDTH };
+        if self.is_usual() {
+            self.width = usual;
+        }
+        self.usual = usual;
+    }
+
+    /// Whether nobody chose a width.
+    fn is_usual(&self) -> bool {
+        self.width.total_cmp(&self.usual).is_eq()
+    }
+
+    /// The width to keep for the next start, which is the same in every style as long as nobody
+    /// chose one.
+    pub fn width_to_keep(&self) -> f32 {
+        if self.is_usual() { WIDTH } else { self.width }
     }
 
     /// Looks for places and drives again.
@@ -341,6 +371,32 @@ mod tests {
         let found = places(&folders, &trash);
         let names: Vec<_> = found.iter().map(|place| place.name.as_str()).collect();
         assert_eq!(names, ["Computer", "Home", "Downloads", BIN]);
+    }
+
+    #[test]
+    fn a_style_has_a_usual_width_and_a_person_has_the_last_word() {
+        let mut sidebar = Sidebar::new(&Session::default());
+        sidebar.wear_mac(true);
+        assert_eq!((sidebar.width, sidebar.width_to_keep()), (168.0, WIDTH));
+        sidebar.wear_mac(false);
+        assert_eq!(sidebar.width, WIDTH);
+        // What was chosen stays in every style and through the next start, also the usual width.
+        sidebar.wear_mac(true);
+        for wide in [300.0, WIDTH] {
+            sidebar.set_width(wide);
+            let session = Session {
+                sidebar_width: sidebar.width_to_keep(),
+                ..Session::default()
+            };
+            let mut next = Sidebar::new(&session);
+            next.wear_mac(true);
+            for sidebar in [&mut sidebar, &mut next] {
+                assert!((sidebar.width - wide).abs() < 0.1);
+                sidebar.wear_mac(false);
+                sidebar.wear_mac(true);
+                assert!((sidebar.width - wide).abs() < 0.1);
+            }
+        }
     }
 
     #[test]
