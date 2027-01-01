@@ -66,8 +66,8 @@ pub struct Popup {
     pub row: Option<String>,
     /// As it was given, before pinned lines were put first.
     whole: Lines,
-    /// How high its lines are when nothing is typed.
-    high: f32,
+    /// Its lines when nothing is typed, for which it has room all the time.
+    all: Rc<Lines>,
     /// The menu itself and those that are open beside it. The first is always there.
     levels: Vec<Level>,
     /// What is typed to find a line.
@@ -143,13 +143,14 @@ impl Popup {
         } else {
             self.whole.find(typed, pins)
         };
+        let lines = Rc::new(lines);
         if typed.is_empty() {
-            self.high = Menu::height(&lines.items);
+            self.all = Rc::clone(&lines);
         }
         let first = Item::step(&lines.items, None, true);
         self.levels = vec![Level {
             marked: first.filter(|_| !typed.is_empty()),
-            lines: Rc::new(lines),
+            lines,
             beside: 0,
         }];
         (self.sign, self.due) = (None, None);
@@ -234,7 +235,7 @@ impl App {
             hook,
             row: None,
             whole: lines,
-            high: 0.0,
+            all: Rc::default(),
             levels: Vec::new(),
             query: TextEdit::new(""),
             sign: None,
