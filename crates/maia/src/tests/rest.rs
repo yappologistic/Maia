@@ -129,6 +129,7 @@ impl Stage {
             ("a preview", app.inspect_reads()),
             ("keys for an editor", app.is_holding_keys()),
             ("the places", app.sidebar.is_looking()),
+            ("a server", app.waits_for_a_server()),
             ("an answer", !app.later.is_empty()),
             ("a program that is started", !app.launching.is_empty()),
             ("a name that is asked for", app.underway.name_next.is_some()),

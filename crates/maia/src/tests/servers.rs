@@ -141,6 +141,29 @@ fn a_server_never_seen_before_is_for_the_person_to_judge() {
     }
 }
 
+/// Scenes connect and are looked at once the window rests, on slow machines too.
+#[test]
+fn a_window_that_waits_for_a_server_is_not_at_rest() {
+    if !can::NETWORK_PLACES {
+        return;
+    }
+    let mut stage = Stage::prepared((1100.0, 700.0), &["note.txt"], |folder| {
+        let tools = folder.join("tools");
+        made_up::shares(&tools).unwrap();
+        let gio = fs::read_to_string(tools.join("gio")).unwrap();
+        let slow = gio.replacen(
+            "case \"$1 $2\" in",
+            "case \"$2\" in smb*) sleep 0.5 ;; esac\ncase \"$1 $2\" in",
+            1,
+        );
+        assert_ne!(gio, slow);
+        fs::write(tools.join("gio"), slow).unwrap();
+    });
+    stage.app().connect(NAS.into(), Login::default(), Way::Here);
+    stage.rest();
+    assert!(stage.app().over.dialog.is_some());
+}
+
 #[test]
 fn closing_the_question_gives_up() {
     if !can::NETWORK_PLACES {

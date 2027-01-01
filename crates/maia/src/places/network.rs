@@ -37,6 +37,12 @@ impl App {
         all.any(|it| it.address == address) || self.places.leaving.iter().any(|it| it == address)
     }
 
+    /// Whether a server or a device is still to say something: it asks, lets in or refuses.
+    #[cfg(test)]
+    pub fn waits_for_a_server(&self) -> bool {
+        self.places.joining.iter().any(|it| it.asked.is_none())
+    }
+
     /// Opens the share or the device at `address` and shows it in the panel in front.
     pub fn connect(&mut self, address: String, login: Login, way: Way) {
         if self.is_joining(&address) {
