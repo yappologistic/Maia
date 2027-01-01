@@ -22,7 +22,8 @@ so that a crash or a full disk leaves the old one as it was.
 | `~/.local/state/maia/kept/` | the second names that files have for a moment while they go to the Recycle Bin. Windows only |
 | `~/.local/state/maia/crash.log` | where Maia was when it crashed; it stays on this computer |
 | `~/.cache/thumbnails/` | thumbnails, shared with other programs as freedesktop.org describes |
-| `~/.cache/maia/` | what can be worked out again; it can be deleted at any time |
+| `~/.cache/maia/` | what can be worked out again; it can be deleted at any time. On macOS an update that was fetched waits in `updates/` until Maia closes |
+| `.maia-update/` beside `Maia.app` | the new version until it takes the place of the old one, and then the old one until the new one has started. Then it goes, or at the next start. macOS only |
 
 What changes how a file is written:
 
