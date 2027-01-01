@@ -120,6 +120,35 @@ pub(crate) struct Material {
     pub oval: f32,
 }
 
+impl Material {
+    /// One colour that nothing is seen through, with a grey line around it.
+    pub(crate) fn plain([r, g, b, _]: [f32; 4], [line, _, _, share]: [f32; 4]) -> Self {
+        Self {
+            tone: Tone {
+                level: [r, g, b],
+                ..Tone::grey(0.0, 0.0, 0.0, 0.0)
+            },
+            rim: Rim {
+                level: line,
+                slope: 0.0,
+                chroma: 0.0,
+                share,
+                around: true,
+            },
+            blur: Blur {
+                middle: 0.0,
+                wide: 0.0,
+                sharp: [0.0; 2],
+                strength: 0.0,
+                far: 0.0,
+            },
+            lens_depth: 0.0,
+            lens_reach: 0.0,
+            oval: 0.0,
+        }
+    }
+}
+
 /// How much each colour adds to the brightness.
 pub(crate) const WEIGHTS: Rgb = [0.2126, 0.7152, 0.0722];
 /// Up to this height, in points, glass is as thin as a button or a bar.
@@ -215,12 +244,14 @@ impl Tone {
     fn thickened(&self, near: Rgb, ground: Rgb, far: Rgb) -> Rgb {
         let (here, there) = (brightness(ground), brightness(far));
         let ([r, g, b], [near_r, near_g, near_b], [far_r, far_g, far_b]) = (ground, near, far);
+        let sum = |[one, by_here, by_there, by_both]: [f32; 4]| {
+            one + by_here * here + (by_there + by_both * here) * there
+        };
         if self.dark {
-            let level = 0.059
-                + (0.153 + 0.076 * here) * here
-                + (0.246 - 0.031 * there - 0.138 * here) * there;
-            let keep = 0.346 - 0.009 * here + 0.157 * there;
-            let keep_far = 0.417 - 0.225 * here - 0.064 * there;
+            let [level, squares, keep, keep_far] = DARK_LAYERS;
+            let [_, _, here_twice, there_twice] = squares;
+            let level = sum(level) + here_twice * here * here + there_twice * there * there;
+            let (keep, keep_far) = (sum(keep), sum(keep_far));
             let one = |near: f32, c: f32, far: f32| {
                 between(
                     near,
@@ -234,16 +265,36 @@ impl Tone {
                 one(near_b, b, far_b),
             ];
         }
-        let share =
-            (0.146 + 0.217 * here + (0.349 * here - 0.038) * there).clamp(0.0, 1.0) * self.thick;
-        let level = 0.828 + 0.141 * there;
+        let [share, level, keep, tops] = LIGHT_LAYERS;
+        let [top, top_far, ..] = tops;
+        let share = sum(share).clamp(0.0, 1.0) * self.thick;
+        let (level, keep) = (sum(level), sum(keep));
         let one = |near: f32, far: f32| {
-            let layer = (level + (far - there) * 1.041).clamp(0.0, 1.66);
-            between(near.clamp(0.0, 1.07), layer, share)
+            let layer = (level + (far - there) * keep).clamp(0.0, top_far);
+            between(near.clamp(0.0, top), layer, share)
         };
         [one(near_r, far_r), one(near_g, far_g), one(near_b, far_b)]
     }
 }
+
+/// What the thickest light glass is made of. Of each line the first number counts alone, the
+/// second times the brightness of the ground, the third times that of the ground far around, and
+/// the last times both: the share of the lower layer, its brightness and how much colour it keeps.
+/// Then the brightest that the upper and the lower layer can be.
+pub(crate) const LIGHT_LAYERS: [[f32; 4]; 4] = [
+    [0.146, 0.217, -0.038, 0.349],
+    [0.828, 0.0, 0.141, 0.0],
+    [1.041, 0.0, 0.0, 0.0],
+    [1.07, 1.66, 0.0, 0.0],
+];
+/// The same for dark glass: its brightness, what of it grows with the square of either brightness
+/// (in the last two), and how much it keeps of the colour of the ground and of that far around.
+pub(crate) const DARK_LAYERS: [[f32; 4]; 4] = [
+    [0.059, 0.153, 0.246, -0.138],
+    [0.0, 0.0, 0.076, -0.031],
+    [0.346, -0.009, 0.157, 0.0],
+    [0.417, -0.225, -0.064, 0.0],
+];
 
 /// The value of `curve` over a ground of the brightness `l`.
 #[inline]
@@ -298,7 +349,7 @@ impl Look {
             LookKind::Dimmed => CLEAR.under([0.0; 3], CLEAR_DIM),
             LookKind::Tinted(color) => self.tinted(color, thin, thick),
         };
-        let ground = if self.dark { 20.0 * B } else { 250.0 * B };
+        let ground = if self.dark { 20.0 * B } else { 242.0 * B };
         let solid = match self.kind {
             LookKind::Tinted(color) => color,
             LookKind::Regular | LookKind::Clear | LookKind::Dimmed => [ground; 3],

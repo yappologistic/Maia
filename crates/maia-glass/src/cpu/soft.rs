@@ -102,7 +102,7 @@ impl Through {
 }
 
 /// How many times smaller the picture for a blur of `sigma` pixels can be.
-fn step_for(sigma: f32) -> usize {
+pub(crate) fn step_for(sigma: f32) -> usize {
     [(32.0, 16), (12.0, 8), (8.0, 6), (5.0, 4), (2.5, 2)]
         .into_iter()
         .find_map(|(least, step)| (sigma >= least).then_some(step))
@@ -111,7 +111,7 @@ fn step_for(sigma: f32) -> usize {
 
 /// What is left to blur of `sigma` pixels in a picture `step` times smaller, counted in its
 /// pixels: making it small and large again blurs too.
-fn remains(sigma: f32, step: usize) -> f32 {
+pub(crate) fn remains(sigma: f32, step: usize) -> f32 {
     let step = px(step);
     let already = if step > 1.0 {
         (step * step - 1.0) / 12.0 + step * step / 6.0
@@ -122,7 +122,7 @@ fn remains(sigma: f32, step: usize) -> f32 {
 }
 
 /// How many cells beyond the picture a blur of `sigma` cells sees.
-fn margin(sigma: f32) -> usize {
+pub(crate) fn margin(sigma: f32) -> usize {
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,

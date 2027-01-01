@@ -9,10 +9,17 @@ publish.workspace = true
 
 [features]
 # Draws glass on every system, for tests and for pictures of it. Never part of a release.
-everywhere = []
+everywhere = ["rune/wgsl-compiler"]
 
 [dependencies]
 rune.workspace = true
+
+# Only the painter for the graphics card brings programs of its own, which have to be translated
+[target.'cfg(target_os = "macos")'.dependencies]
+rune = { workspace = true, features = ["metal-wgsl-compiler"] }
+
+[dev-dependencies]
+rune = { workspace = true, features = ["tooling", "wgsl-compiler"] }
 
 [lints]
 workspace = true

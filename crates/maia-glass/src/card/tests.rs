@@ -1,0 +1,392 @@
+//! The graphics card draws what the processor draws.
+
+use std::sync::Arc;
+
+use rune::compose::DeviceKey;
+use rune::gpu::{
+    CommandEncoderDescriptor, Extent3d, LoadOp, Operations, Origin3d, RenderPassColorAttachment,
+    RenderPassDescriptor, StoreOp, TexelCopyBufferLayout, TexelCopyTextureInfo, TextureAspect,
+    TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor,
+};
+use rune::render::{EffectSite, Gpu, Instance, Offscreen};
+use rune::tooling::HeadlessStepperConfig;
+use rune::{App, AppSpec, Color, Cx, El, el};
+
+use super::Card;
+use super::numbers::{Place, Small, of_piece};
+use crate::cpu::{Painter, Piece};
+use crate::glass::State;
+use crate::model::{Look, LookKind};
+use crate::paint::Placed;
+use crate::sys::has_card;
+use crate::tests::{Picture, REST, painted, piece};
+use crate::{Environment, Glass, Painting};
+
+/// A card to draw with, or nothing where a machine has none.
+fn card() -> Option<(Gpu, DeviceKey)> {
+    match Gpu::try_new(Gpu::instance(), None) {
+        Ok(gpu) => Some((gpu, DeviceKey::next())),
+        Err(error) => {
+            assert!(!has_card(), "there is no graphics card: {error}");
+            println!("not tested, as there is no graphics card: {error}");
+            None
+        }
+    }
+}
+
+/// The ground with the piece drawn over it by the card: red, green, blue, opacity.
+fn drawn(
+    (gpu, key): &(Gpu, DeviceKey),
+    card: &mut Card,
+    piece: Piece,
+    at: [i32; 2],
+    ground: &Picture,
+) -> Vec<u8> {
+    let size = [ground.width as u32, ground.height as u32];
+    let [width, height] = size;
+    let extent = Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+    };
+    let make = |usage| {
+        let texture = gpu.device.create_texture(&TextureDescriptor {
+            label: None,
+            size: extent,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: TextureFormat::Bgra8Unorm,
+            usage: usage | TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        gpu.queue.write_texture(
+            TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: Origin3d::ZERO,
+                aspect: TextureAspect::All,
+            },
+            &ground.pixels,
+            TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: None,
+            },
+            extent,
+        );
+        texture
+    };
+    let behind = make(TextureUsages::TEXTURE_BINDING);
+    let view = behind.create_view(&TextureViewDescriptor::default());
+    let target = make(TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC);
+    let target = Offscreen::from_texture(target).with_readback(&gpu.device);
+    let instance = Instance {
+        clip: [0.0, 0.0, width as f32, height as f32],
+        ..Instance::end_layer()
+    };
+    let site = EffectSite {
+        index: 0,
+        instance: &instance,
+        mark: 0,
+        data: [0.0; 4],
+        scale: piece.scale,
+        opacity: 1.0,
+        slant: 0.0,
+        format: TextureFormat::Bgra8Unorm,
+        origin: [0.0; 2],
+        size,
+        scissor: [0, 0, width, height],
+        in_layer: false,
+        srgb_blend: true,
+        backdrop: Some(&view),
+        fade_stops: [0.0; 2],
+    };
+    let placed = Placed {
+        piece,
+        at,
+        behind: 0.5,
+    };
+    let mut encoder = gpu
+        .device
+        .create_command_encoder(&CommandEncoderDescriptor::default());
+    assert!(card.begin(&gpu.device, *key, TextureFormat::Bgra8Unorm));
+    let tools = (&gpu.device, &gpu.queue);
+    assert!(card.soften(tools, &mut encoder, &site, &placed).is_some());
+    {
+        let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+            label: None,
+            color_attachments: &[Some(RenderPassColorAttachment {
+                view: &target.view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: Operations {
+                    load: LoadOp::Load,
+                    store: StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        assert!(card.draw(&mut pass, &site).is_some());
+    }
+    target.copy(&mut encoder);
+    gpu.queue.submit([encoder.finish()]);
+    target.read(&gpu.device)
+}
+
+/// The same by the processor.
+fn by_processor(piece: Piece, at: [i32; 2], ground: &Picture) -> Vec<u8> {
+    let mut painter = Painter::default();
+    let glass = painted(&mut painter, piece, ground.at(at));
+    let mut out = ground.pixels.clone();
+    for (index, px) in glass.iter().enumerate() {
+        let x = at[0] + (index % piece.width) as i32;
+        let y = at[1] + (index / piece.width) as i32;
+        if x < 0 || y < 0 || x >= ground.width as i32 || y >= ground.height as i32 {
+            continue;
+        }
+        let to = (y as usize * ground.width + x as usize) * 4;
+        crate::paint::lay((&mut out[to..to + 4]).try_into().unwrap(), *px, 1.0);
+    }
+    out
+}
+
+/// How far two pictures are apart where the piece is: on average, at 99 of 100 places, and at most.
+fn apart(one: &[u8], other: &[u8], width: usize, piece: Piece, at: [i32; 2]) -> (f32, u8, u8) {
+    let inside = |index: usize| {
+        let (x, y) = ((index / 4 % width) as i32, (index / 4 / width) as i32);
+        (at[0]..at[0] + piece.width as i32).contains(&x)
+            && (at[1]..at[1] + piece.height as i32).contains(&y)
+    };
+    let both = one.iter().zip(other).enumerate();
+    let mut all: Vec<u8> = both
+        .filter(|(index, _)| index % 4 != 3 && inside(*index))
+        .map(|(_, (a, b))| a.abs_diff(*b))
+        .collect();
+    let sum: u32 = all.iter().map(|d| u32::from(*d)).sum();
+    all.sort_unstable();
+    let mean = sum as f32 / all.len() as f32;
+    (mean, all[all.len() * 99 / 100], all[all.len() - 1])
+}
+
+/// Stripes, text-like dots, and slow colours.
+fn ground(kind: usize) -> Picture {
+    Picture::new(520, 380, move |x, y| match kind {
+        0 => [
+            (x * 255 / 520) as u8,
+            (y * 255 / 380) as u8,
+            ((x + y) * 255 / 900) as u8,
+        ],
+        1 if (y / 6) % 3 == 0 && (x / 4) % 5 != 0 => [30, 30, 34],
+        1 => [250, 250, 250],
+        _ if x > 260 => [235, 120, 40],
+        _ => [20, 40, 90],
+    })
+}
+
+#[test]
+fn the_card_and_the_processor_draw_the_same() {
+    let Some(gpu) = card() else { return };
+    println!("drawn with {:?}", gpu.0.adapter.get_info());
+    let mut card = Card::default();
+    let mut wrong = Vec::new();
+    let tint = [0.0, 0.48, 1.0];
+    for dark in [false, true] {
+        for kind in [LookKind::Regular, LookKind::Clear, LookKind::Tinted(tint)] {
+            for (size, radius, at) in [
+                ([320, 240], 41.0, [60, 50]),
+                ([160, 72], 36.0, [180, 150]),
+                ([72, 72], 36.0, [224, 120]),
+                ([300, 200], 0.0, [-40, 250]),
+            ] {
+                for paper in 0..3 {
+                    let look = Look {
+                        kind,
+                        dark,
+                        dusk: dark,
+                        state: State::Rest,
+                        ..REST
+                    };
+                    let piece = Piece {
+                        smooth: size == [320, 240],
+                        ..piece(look, size, radius, 2.0)
+                    };
+                    let ground = ground(paper);
+                    let one = by_processor(piece, at, &ground);
+                    let other = drawn(&gpu, &mut card, piece, at, &ground);
+                    let (mean, most, worst) = apart(&one, &other, ground.width, piece, at);
+                    println!(
+                        "{kind:?} dark {dark} {size:?} ground {paper}: {mean:.2} {most} {worst}"
+                    );
+                    // Past the end of the ground each blur goes on with the last pixels in its way,
+                    // which shows with much contrast
+                    let (means, mosts, worsts) = if radius > 0.0 {
+                        (1.0, 3, 8)
+                    } else {
+                        (1.5, 20, 36)
+                    };
+                    if mean > means || most > mosts || worst > worsts {
+                        wrong.push((kind, dark, size, paper, mean, most, worst));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// A window with one piece of glass for each kind, over a ground of two colours. The last of them
+/// lies in something that is half faded, where Rune gives no ground.
+fn window(dark: bool) -> El {
+    let around = Environment {
+        dark,
+        ..Environment::default()
+    };
+    let piece = |glass: Glass, x: f32| {
+        glass
+            .without_shadow()
+            .on(el(), around)
+            .absolute(x, 20.0)
+            .size(60.0, 60.0)
+    };
+    let blue = color([0, 122, 255]);
+    let (left, right) = (color([200, 40, 60]), color([40, 160, 90]));
+    el().size(SIZE.0, SIZE.1)
+        .child(el().absolute(0.0, 0.0).size(SIZE.0, 50.0).fill(left))
+        .child(el().absolute(0.0, 50.0).size(SIZE.0, 50.0).fill(right))
+        .child(piece(Glass::regular(), 10.0))
+        .child(piece(Glass::clear(), 90.0))
+        .child(piece(Glass::tinted(blue), 170.0))
+        .child(
+            el().absolute(240.0, 0.0)
+                .size(80.0, 100.0)
+                .opacity(0.5)
+                .rotate(3.0)
+                .child(piece(Glass::regular(), 10.0)),
+        )
+}
+
+fn color(bytes: [u8; 3]) -> Color {
+    let [r, g, b] = bytes.map(|c| rune::color::srgb_decode(f32::from(c) / 255.0));
+    Color { r, g, b, a: 1.0 }
+}
+
+const SIZE: (f32, f32) = (320.0, 100.0);
+
+/// What the card shows in the middle of the upper half of each piece, and beside it.
+fn shown(card: Card, dark: bool) -> Option<[([u8; 4], [u8; 4]); 4]> {
+    let (gpu, _) = self::card()?;
+    let spec = AppSpec::new(
+        "glass",
+        SIZE,
+        if dark { || true } else { || false },
+        |dark: &bool, _: &mut Cx<bool>| window(*dark),
+    );
+    let config = HeadlessStepperConfig::default().scale(2.0).dark(dark);
+    let app = App::new(spec).effect_compositor(Painting::with(card));
+    let mut stepper = app
+        .headless_stepper_with_gpu(Arc::new(gpu), config)
+        .unwrap();
+    let (frame, _) = stepper.step_and_read_rgba().unwrap();
+    let at = |x: u32, y: u32| frame.pixel(x, y).unwrap();
+    Some([80, 240, 400, 560].map(|x| (at(x, 80), at(x, 20))))
+}
+
+fn far(one: [u8; 4], other: [u8; 4]) -> u8 {
+    let parts = one.iter().zip(other);
+    parts.map(|(a, b)| a.abs_diff(b)).max().unwrap_or(0)
+}
+
+#[test]
+fn the_card_takes_the_programs_and_says_why_it_takes_no_others() {
+    let Some((gpu, key)) = card() else { return };
+    for format in [
+        TextureFormat::Bgra8Unorm,
+        TextureFormat::Bgra8UnormSrgb,
+        TextureFormat::Rgba16Float,
+    ] {
+        let mut card = Card::default();
+        let took = card.begin(&gpu.device, key, format);
+        assert!(took, "{format:?}: {:?}", card.failed());
+    }
+    let mut card = Card::with(["fn", "fn"]);
+    assert!(!card.begin(&gpu.device, key, TextureFormat::Bgra8Unorm));
+    let why = card.failed().unwrap();
+    println!("{why}");
+    assert_ne!(why, "");
+}
+
+#[test]
+fn a_window_shows_glass_wherever_it_was_asked_for() {
+    for dark in [false, true] {
+        let Some(shown) = shown(Card::default(), dark) else {
+            return;
+        };
+        println!("{shown:?}");
+        for (index, (glass, ground)) in shown.into_iter().enumerate() {
+            let plain = if dark { 20 } else { 242 };
+            if index < 2 {
+                assert!(
+                    far(glass, [plain, plain, plain, 255]) > 2,
+                    "piece {index} is plain: {glass:?}"
+                );
+            }
+            assert!(
+                far(glass, ground) > 8,
+                "piece {index} is not painted: {glass:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn glass_is_plain_where_the_card_refuses_a_program() {
+    let broken = "@fragment fn glass() -> nothing {";
+    let [soften, glass] = super::SOURCES;
+    for sources in [[broken, glass], [soften, broken]] {
+        for dark in [false, true] {
+            let Some(shown) = shown(Card::with(sources), dark) else {
+                return;
+            };
+            println!("{shown:?}");
+            let plain = if dark {
+                [20, 20, 20, 255]
+            } else {
+                [242, 242, 242, 255]
+            };
+            let [regular, clear, tinted, faded] = shown.map(|(glass, _)| glass);
+            assert!(far(regular, plain) <= 1, "{regular:?}");
+            assert!(far(clear, plain) <= 1, "{clear:?}");
+            assert!(far(tinted, [0, 122, 255, 255]) <= 1, "{tinted:?}");
+            assert!(far(faded, shown[3].1) > 8, "{faded:?}");
+        }
+    }
+}
+
+#[test]
+fn the_card_is_told_as_much_as_it_reads() {
+    let piece = piece(REST, [64, 64], 32.0, 2.0);
+    let place = Place {
+        at: [0.0; 2],
+        known: [0.0; 4],
+        opacity: 1.0,
+        behind: 0.0,
+        linear_light: false,
+        clip: [0.0; 4],
+        fade: [0; 4],
+        origin: [0.0; 2],
+        target: [1.0; 2],
+    };
+    let small = Small {
+        step: 1.0,
+        grid: [0.0; 2],
+        size: [1.0; 2],
+        far_step: 0.0,
+        beyond: 0.0,
+        far_size: [1.0; 2],
+    };
+    assert!(of_piece(&piece, &place, &small).is_full());
+}

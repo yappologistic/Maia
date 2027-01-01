@@ -5,7 +5,7 @@
 //! rim further in, as the rim bends light. Where that is and how the light falls is kept in a
 //! table from one frame to the next.
 
-mod soft;
+pub(crate) mod soft;
 
 use crate::model::{Material, RIM_OVAL, Rim};
 use crate::outline::{Corner, Lens, cover, turned};
