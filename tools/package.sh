@@ -226,6 +226,7 @@ case "$A" in
   aarch64) RUNTIME=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444 ;;
 esac
 AIT=${APPIMAGETOOL:-$(command -v appimagetool || true)}
+[ -z "$AIT" ] || AIT=$(readlink -f "$AIT")
 if [ -n "$AIT" ] && [ -n "${APPIMAGE_RUNTIME:-}" ]; then
   # A copy, so that what was checked is what is used.
   cp "$APPIMAGE_RUNTIME" "$W/runtime"

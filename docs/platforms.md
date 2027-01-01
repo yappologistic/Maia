@@ -73,6 +73,8 @@ Explorer is still there, and nothing of it is replaced or stopped:
 - What has no path stays in Explorer: This PC, the Control Panel, the Recycle Bin, phones, libraries. So do the
   tree and the address bar of its windows, and *Open in new window*.
 - Some programs start `explorer /select` themselves to show a file. That is Explorer by name, and it stays so.
+- Win+E itself, on newer versions of Windows 11 (seen on 26H2, build 26300): they open Explorer without asking who
+  has the key. Only a program that runs all the time and listens to every key could change that, and Maia does not.
 - The File Explorer button of the taskbar may open Maia too: some versions of Windows have it do what Win+E does.
 
 For the files, a Maia that runs tells Windows which folders it shows, in the list where Explorer has its
