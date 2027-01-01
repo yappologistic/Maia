@@ -146,7 +146,12 @@ impl Properties {
             };
             let files = number(total.files, "file", "files");
             let folders = number(total.folders, "folder", "folders");
-            line(format!("{files}, {folders}"), style::TEXT, c.quiet)
+            let mut words = format!("{files}, {folders}");
+            if total.away > 0 {
+                let here = say::size(total.size - total.away.min(total.size));
+                words = format!("{words}, {here} of it on this disk");
+            }
+            line(words, style::TEXT, c.quiet)
         });
         let both = rune::col()
             .child(line(words_of, style::TEXT, c.ink))
