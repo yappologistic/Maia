@@ -71,6 +71,9 @@ pub const SWITCH_IN_DRAG: bool = true;
 /// Tab always leads from button to button. Where not, it does so only once the person has chosen that
 /// for the whole system.
 pub const TAB_TO_BUTTONS: bool = true;
+/// Files are carried by their signs, as everywhere in the system, also where a box to choose them by
+/// takes the place of the sign. Where not, a drag from a box goes over others.
+pub const CARRY_BY_BOX: bool = false;
 /// The note on the clipboard in which the system's file manager says whether files were cut.
 pub const CUT_NOTE: Option<&str> = Some("Preferred DropEffect");
 /// The system draws the pages of office documents by itself.
