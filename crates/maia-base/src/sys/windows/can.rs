@@ -62,6 +62,9 @@ pub const SYSTEM_PROPERTIES: bool = true;
 pub const RUN_AS_ADMINISTRATOR: bool = true;
 /// The newer version is put in place only when Maia has closed.
 pub const UPDATE_ON_LEAVING: bool = true;
+/// The system takes every version of Maia for another program, and can ask again for what the one
+/// before was allowed.
+pub const ASKS_AFTER_UPDATE: bool = false;
 /// The window can be changed with the keys in the midst of a drag, which only one of the system's
 /// own outlives.
 pub const SWITCH_IN_DRAG: bool = true;

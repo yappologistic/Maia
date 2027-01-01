@@ -159,7 +159,8 @@ mod tests {
             let address = format!("{host}/{REPOSITORY}/releases/download/{tag}/{name}");
             format!(r#"{{"name":"{name}","browser_download_url":"{address}","size":7}}"#)
         };
-        let files = [&program, &sums, &setup, "SHA256SUMS", "Maia.dmg"]
+        let image = "Maia-9.9.9-macos-universal.dmg";
+        let files = [&program, &sums, &setup, "SHA256SUMS", image]
             .map(file)
             .join(",");
         format!(r#"{{"tag_name":"{tag}","body":" New. ","assets":[{files}]{more}}}"#).into_bytes()

@@ -216,7 +216,7 @@ both change places in one step, so there is a whole Maia.app at any moment, also
 once the window of the new one is there; if it does not come, the old one is put back and says so. What an update leaves
 that was cut off is taken away at the next start. Nothing is changed while Maia runs from the disk image, in a folder you
 may not write to, or from Homebrew: the page of the release opens then. Maia is not signed with a paid certificate, so
-macOS takes every version for another program and asks again whether it may open your desktop, documents and downloads.
+macOS takes every version for another program and may ask again whether it may open your desktop, documents and downloads.
 
 As the administrator, Windows copies, moves, renames, makes or deletes with its own file operation, after its own question.
 Nothing is written over: what would take a name that is used gets another. The dialog *Properties of Windows* runs in a
