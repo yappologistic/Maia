@@ -430,7 +430,8 @@ impl Dialog for Replace {
         let sheet = Sheet::new(look, "replace", self.message.clone())
             .about("Replacing overwrites what is in it.")
             .width(420.0)
-            .alert();
+            .alert()
+            .stamp(crate::welcome::stamp(app));
         let no = Button::new(look, "replace/no", "Cancel")
             .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
             .el();

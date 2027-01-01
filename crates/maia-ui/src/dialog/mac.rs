@@ -95,11 +95,12 @@ pub(super) fn el<S: 'static>(
         .child(name.role("heading"))
         .children(about)
         .children(dialog.hint);
+    let stamp = dialog.stamp.filter(|_| is_alert);
     let sign = dialog.icon.map(|icon| {
         let side = if is_alert { SIGN } else { 18.0 };
-        rune::icon(icon, side).color(if is_alert { c.accent_text } else { c.quiet })
+        rune::icon(icon, side).color(if is_alert { c.accent } else { c.quiet })
     });
-    let sign = dialog.sign.or(sign);
+    let sign = stamp.or(dialog.sign).or(sign);
     // Whoever has only a pointer finds a way out: a button that closes it, or the one at the corner.
     let shut = (!dialog.foot.iter().any(is_way_out)).then(|| {
         let (key, at_corner) = (format!("{}/close", dialog.key), close.clone());
@@ -112,7 +113,7 @@ pub(super) fn el<S: 'static>(
             .mr(-8.0)
     });
     let head = if is_alert {
-        let above = sign.map(|sign| rune::row().w_full().pb(6.0).child(sign));
+        let above = sign.map(|sign| rune::row().w_full().pb(EDGE).ml(ROOM - ALERT).child(sign));
         rune::col()
             .children(above)
             .child(rune::row().w_full().child(said.w_full()).children(shut))

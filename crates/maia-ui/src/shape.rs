@@ -241,7 +241,7 @@ impl Look {
     /// `el` with a line around it where the strongest contrast is wanted, and as it is elsewhere.
     pub fn outlined(&self, el: El) -> El {
         if self.is_mac() {
-            return self.mac_outlined(el);
+            return self.mac_outlined(el, self.colors.sheet);
         }
         if self.colors.strong {
             el.border(1.0, self.colors.line)

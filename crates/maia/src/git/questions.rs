@@ -54,7 +54,8 @@ impl Dialog for Confirm {
             .icon(self.icon)
             .about(self.about.clone())
             .width(440.0)
-            .alert();
+            .alert()
+            .stamp(crate::welcome::stamp(app));
         let yes = Button::new(look, "confirm/yes", self.label)
             .kind(Kind::Danger)
             .on_press(|app: &mut App, _: &mut Tx| {
@@ -227,6 +228,7 @@ impl Dialog for Refusal {
             .about(about)
             .width(500.0)
             .alert()
+            .stamp(crate::welcome::stamp(app))
             .body(
                 programs
                     .iter()

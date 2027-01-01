@@ -32,6 +32,8 @@ pub(crate) const SCROLL: [f32; 2] = [7.0, 11.0];
 pub(crate) const BODY: TextStyle = TextStyle::new(13.0, 400.0).lh(16.0);
 pub(crate) const HEADLINE: TextStyle = TextStyle::new(13.0, 700.0).lh(16.0);
 pub(crate) const TITLE: TextStyle = TextStyle::new(15.0, 600.0).lh(20.0);
+/// What is typed where a whole panel is about finding, as Spotlight has it.
+pub(crate) const SEARCH: TextStyle = TextStyle::new(24.0, 400.0).lh(30.0);
 pub(crate) const PAGE: TextStyle = TextStyle::new(22.0, 700.0).lh(26.0);
 
 /// How much black, or white in the dark, is in the ground of a control: usually, and where more
@@ -47,18 +49,25 @@ const CARD: Share = ([0.031, 0.031], [0.031, 0.031]);
 const PARTS: Share = ([0.049, 0.046], [0.15, 0.15]);
 /// The name of a window.
 const TITLED: Share = ([0.702, 0.898], [1.0, 1.0]);
-/// Under the place that is shown, in a list that does not have the keyboard, and in the sidebar.
+/// Under what is chosen in a list that does not have the keyboard.
 const RESTING: Share = ([0.137, 0.177], [0.22, 0.25]);
+/// The ground of what is found first.
+const FOUND: Share = ([0.103, 0.072], [0.22, 0.25]);
+/// That of a place in the sidebar.
 const PLACE: Share = ([0.045, 0.078], [0.15, 0.15]);
+/// What lies over the accent in a box that is on.
+const BOXED: Share = ([0.024, 0.024], [0.086, 0.073]);
 /// The line around a field.
 const FRAME: Share = ([0.047, 0.044], [0.655, 0.645]);
-/// The line around a control where more contrast is wanted.
-const OUTLINE: f32 = 0.82;
+/// How much darker than the control the line around it is where more contrast is wanted, in the dark
+/// how much lighter: each part of the colour by this, and by half of it where the control is off.
+const OUTLINE: f32 = 0.651;
 
 /// Under something that destroys, at rest and pressed.
 const HARM: [f32; 2] = [0.25, 0.35];
-/// What becomes of the accent when it is pressed.
-const DARKER: f32 = 0.1;
+/// How much darker the accent is when it is pressed: usually, and where more contrast is wanted. In
+/// the dark macOS makes it lighter, on which white can be read less than it has to be.
+const DARKER: [f32; 2] = [0.1, 0.35];
 
 /// The edge of glass and of a window: how much white is in the line inside it, black in the one
 /// outside of it and black in its shadow, light and dark, and how far down and how soft that is. It
@@ -200,23 +209,40 @@ impl Look {
         } else {
             Color::WHITE
         };
+        let [usual, more] = DARKER;
+        let darker = if c.strong { more } else { usual };
         Ground {
             rest: c.tint,
-            pressed: maia_theme::seen(to.alpha(DARKER), c.tint),
+            pressed: maia_theme::seen(to.alpha(darker), c.tint),
             off: c.tint.alpha(0.43),
             ink: c.on_tint,
         }
     }
 
     /// That of something that destroys: red words on a little of their red.
+    ///
+    /// That of macOS lets the glass through and has words in bright red: 2.45 to 1 on light glass,
+    /// 1.3 to 1 over something dark. This one looks the same on light glass and stays so over all
+    /// else, and its words are as dark a red as it takes to read them.
     pub(crate) fn mac_harm(&self) -> Ground {
         let c = &self.colors;
         let [rest, pressed] = HARM;
+        let over = |share| {
+            let red = c.danger.alpha(share);
+            if self.has_glass() {
+                maia_theme::seen(red, maia_theme::usual_glass(c.dark))
+            } else {
+                red
+            }
+        };
+        let (rest, pressed) = (over(rest), over(pressed));
+        let on = [c.sheet, c.raised].map(|below| maia_theme::seen(pressed, below));
+        let ink = c.on_own_tint(c.danger, HARM[1]);
         Ground {
-            rest: c.danger.alpha(rest),
-            pressed: c.danger.alpha(pressed),
-            off: c.danger.alpha(rest * 0.5),
-            ink: c.on_own_tint(c.danger, pressed),
+            rest,
+            pressed,
+            off: rest.alpha(rest.a * 0.5),
+            ink: maia_theme::readable(ink, &on, 4.55, c.dark),
         }
     }
 
@@ -292,6 +318,22 @@ impl Look {
         el.box_shadow(line).shadow(edge.down, edge.blur, shadow)
     }
 
+    /// The ground of a box and of a round button that is on.
+    pub(crate) fn mac_box(&self) -> Color {
+        maia_theme::seen(self.over(BOXED), self.colors.lit)
+    }
+
+    /// The ground of the choice that is made among a few: that of a box where words can be read on
+    /// it, and that of the main button elsewhere.
+    pub(crate) fn mac_chosen(&self) -> Color {
+        let (c, ground) = (&self.colors, self.mac_box());
+        if maia_theme::contrast(c.on_tint, ground) >= 4.5 {
+            ground
+        } else {
+            c.tint
+        }
+    }
+
     pub(crate) fn mac_place(&self) -> Color {
         self.over(PLACE)
     }
@@ -305,16 +347,31 @@ impl Look {
         Color::WHITE.alpha(if self.colors.dark { 0.85 } else { 1.0 })
     }
 
+    /// The same for a slider, whose knob lies on its own way: nothing is seen through that.
+    pub(crate) fn mac_pulled(&self) -> Color {
+        let light = if self.colors.dark { 0.867 } else { 1.0 };
+        maia_theme::seen(Color::WHITE.alpha(light), Color::BLACK)
+    }
+
     /// `el`, a control, with the line around it that it has where more contrast is wanted.
-    pub(crate) fn mac_outlined(&self, el: El) -> El {
-        self.mac_outlined_as(el, false)
+    pub(crate) fn mac_outlined(&self, el: El, ground: Color) -> El {
+        self.mac_outlined_as(el, ground, false)
+    }
+
+    /// The colour of that line around a control on `ground`.
+    fn mac_outline(&self, ground: Color, off: bool) -> Color {
+        let c = &self.colors;
+        let [red, green, blue, _] = maia_theme::seen(ground, c.sheet).premul_srgb(1.0);
+        let by = if off { OUTLINE * 0.5 } else { OUTLINE };
+        let by = if c.dark { by } else { -by };
+        let part = |part: f32| ((part + by).clamp(0.0, 1.0) * 255.0).round() as u8;
+        Color::srgb_u8(part(red), part(green), part(blue))
     }
 
     /// The same, paler where the control is `off`.
-    pub(crate) fn mac_outlined_as(&self, el: El, off: bool) -> El {
+    pub(crate) fn mac_outlined_as(&self, el: El, ground: Color, off: bool) -> El {
         if self.colors.strong {
-            let share = if off { OUTLINE * 0.5 } else { OUTLINE };
-            el.border(1.0, self.colors.ink.alpha(share))
+            el.border(1.0, self.mac_outline(ground, off))
         } else {
             el
         }
@@ -323,20 +380,38 @@ impl Look {
     /// `el`, which stands on `ground`. A button of macOS does not say that the pointer is over it.
     pub(crate) fn pushes(&self, el: El, ground: Ground) -> El {
         let el = el.fill(ground.rest).press_fill(ground.pressed);
-        self.mac_outlined(self.takes_keys(el))
+        self.mac_outlined(self.takes_keys(el), ground.rest)
     }
 
     /// The same look for a list that does not have the keyboard: what is selected there is quiet in
     /// the manner of macOS. In the other styles it is this one.
     #[must_use]
     pub fn resting(&self) -> Self {
-        if !self.is_mac() {
-            return self.clone();
+        if self.is_mac() {
+            self.chosen_on(maia_theme::seen(self.over(RESTING), self.colors.sheet))
+        } else {
+            self.clone()
         }
+    }
+
+    /// The same for what stands in the row that Return opens in a panel for finding something:
+    /// Spotlight marks it quietly, as the keyboard is in the field. In the other styles it is the
+    /// row of any list.
+    #[must_use]
+    pub fn in_found_row(&self, is_at: bool) -> Self {
+        if self.is_mac() && is_at {
+            let ground = maia_theme::seen(self.over(FOUND), self.colors.raised);
+            self.chosen_on(ground).in_row(true)
+        } else {
+            self.clone()
+        }
+    }
+
+    /// The same where what is chosen has this ground.
+    fn chosen_on(&self, selected: Color) -> Self {
         let c = &self.colors;
-        let selected = maia_theme::seen(self.over(RESTING), c.sheet);
         let (dark, on) = (c.dark, [selected]);
-        let read = |ink| maia_theme::readable(ink, &on, 4.5, dark);
+        let read = |ink| maia_theme::readable(ink, &on, 4.55, dark);
         let colors = maia_theme::Colors {
             selected,
             on_selected: read(c.ink),
@@ -369,9 +444,9 @@ impl Look {
     }
 
     /// Whether anything is seen through glass: not where more contrast or less transparency is
-    /// wanted.
+    /// wanted, nor in a program that cannot draw it.
     pub fn has_glass(&self) -> bool {
-        self.glass > 0.0 && !self.colors.strong
+        maia_glass::DRAWN && self.glass > 0.0 && !self.colors.strong
     }
 
     /// What glass has to know of this window.
@@ -388,7 +463,8 @@ impl Look {
 
     /// The same look for what stands on glass over the content: whatever is behind it, a picture of
     /// the night in a light window too, its words can be read.
-    pub(crate) fn on_glass(&self) -> Self {
+    #[must_use]
+    pub fn on_glass(&self) -> Self {
         if !self.is_mac() || !self.has_glass() {
             return self.clone();
         }

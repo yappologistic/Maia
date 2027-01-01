@@ -139,6 +139,9 @@ impl App {
         self.over.beneath.came = Came::No;
         self.over.dialog = Some(dialog);
         self.tab_mut().choose_no_other();
+        if self.look.is_mac() {
+            self.look_at_mark();
+        }
     }
 
     /// Opens `dialog`, or once the one that is open is closed: for what was asked for a while ago

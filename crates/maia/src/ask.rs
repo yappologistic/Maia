@@ -106,6 +106,9 @@ pub fn warns<'a>(
     answers: impl IntoIterator<Item = El>,
 ) -> Sheet<'a> {
     let answers: Vec<El> = answers.into_iter().collect();
+    // An alert of macOS is glass, over a picture of the night too.
+    let glass = look.on_glass();
+    let look = &glass;
     let keys = match answers.as_slice() {
         [one] if can::TAB_TO_BUTTONS => one.label_ref().map(|label| keys_to(look, label)),
         _ => None,
@@ -161,6 +164,7 @@ impl Dialog for Ask {
             .about(self.about.clone())
             .width(self.width)
             .alert()
+            .stamp(crate::welcome::stamp(app))
             .body(listed);
         let sheet = if warns_of_loss {
             warns(look, sheet, no, answers)

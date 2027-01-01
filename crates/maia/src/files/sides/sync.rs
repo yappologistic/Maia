@@ -253,14 +253,11 @@ impl Sync {
             .checked(self.mirror)
             .child(check(look, self.mirror, false))
             .child(line(label, style::TEXT, ink).truncate().shrink());
-        Some(
-            look.answers(row, None)
-                .on_press(|app: &mut App, _: &mut Tx| {
-                    if let Some(it) = app.dialog_as::<Self>() {
-                        it.mirror = !it.mirror;
-                    }
-                }),
-        )
+        Some(look.ticked(row).on_press(|app: &mut App, _: &mut Tx| {
+            if let Some(it) = app.dialog_as::<Self>() {
+                it.mirror = !it.mirror;
+            }
+        }))
     }
 
     fn start(&self, app: &mut App) -> News {

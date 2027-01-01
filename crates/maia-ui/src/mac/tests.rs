@@ -49,6 +49,15 @@ fn what_stands_on_a_control_can_be_read_in_every_state() {
     for (who, look) in looks() {
         let c = &look.colors;
         for below in [c.sheet, c.raised] {
+            let (words, chosen) = (look.colors.on_tint, look.mac_chosen());
+            read(
+                &who,
+                "the choice that is made",
+                words,
+                chosen,
+                look.colors.sheet,
+                4.5,
+            );
             for (what, ground) in [
                 ("a button", look.mac_control()),
                 ("the main button", look.mac_main()),
@@ -85,6 +94,12 @@ fn a_badge_can_be_read_where_it_stands_also_in_a_row_that_is_chosen() {
     for (who, look) in looks() {
         for (is_at, has_keys) in [(false, false), (true, false), (true, true)] {
             let row = look.in_mac_row(is_at, has_keys);
+            let found = look.in_found_row(is_at).colors;
+            let inks = found.inks(is_at);
+            for ink in [inks.name, inks.found, inks.more] {
+                let ground = if is_at { found.selected } else { found.raised };
+                read(&who, "what is found", ink, ground, look.colors.raised, 4.5);
+            }
             let c = &row.colors;
             for own in [c.quiet, c.accent_text, c.danger, c.warn, c.good, c.faint] {
                 for share in [0.13, 0.16, 0.28] {
@@ -198,6 +213,30 @@ fn words_on_glass_can_be_read_whatever_is_behind_it() {
 }
 
 #[test]
+fn a_red_button_can_be_read_on_glass_whatever_is_behind_it() {
+    for (who, plain) in looks() {
+        let look = Look {
+            glass: 1.0,
+            ..plain
+        };
+        let harm = look.mac_harm();
+        for below in maia_theme::ends_of_glass(look.colors.dark) {
+            if !look.colors.strong {
+                read(
+                    &who,
+                    "a red button on glass",
+                    harm.ink,
+                    harm.rest,
+                    below,
+                    4.5,
+                );
+                read(&who, "the same pressed", harm.ink, harm.pressed, below, 4.5);
+            }
+        }
+    }
+}
+
+#[test]
 fn who_wants_less_transparency_or_more_contrast_sees_through_nothing() {
     for (who, look) in looks() {
         let strong = look.colors.strong;
@@ -212,7 +251,67 @@ fn who_wants_less_transparency_or_more_contrast_sees_through_nothing() {
             !flat.has_glass() && flat.around().reduce_transparency,
             "{who}"
         );
-        assert_eq!(clear.has_glass(), !strong, "{who}");
+        assert_eq!(clear.has_glass(), !strong && maia_glass::DRAWN, "{who}");
         assert_eq!(clear.around().increase_contrast, strong, "{who}");
+    }
+}
+
+#[test]
+fn the_knob_of_a_slider_is_as_bright_as_that_of_macos() {
+    for (who, look) in looks() {
+        let [red, ..] = look.mac_pulled().premul_srgb(1.0);
+        let usual = if look.colors.dark { 221.0 } else { 255.0 };
+        assert!((red * 255.0 - usual).abs() < 1.0, "{who} {}", red * 255.0);
+    }
+}
+
+#[test]
+fn the_main_button_is_pressed_as_in_macos_in_a_light_window() {
+    // Usually it is a little darker than that of macOS already at rest, for white to be read on it.
+    for (strong, real) in [(false, [0.0, 102.0, 214.0]), (true, [0.0, 42.0, 144.0])] {
+        let theme = maia_theme::by_id(OF_MAC.0).clone();
+        let theme = if strong { theme.stronger() } else { theme };
+        let look = Look {
+            style: Style::Mac,
+            ..Look::new(theme.colors())
+        };
+        let [red, green, blue, _] = look.mac_main().pressed.premul_srgb(1.0);
+        for (part, real) in [red, green, blue].into_iter().zip(real) {
+            assert!((part * 255.0 - real).abs() < 2.0, "{strong} {part} {real}");
+        }
+    }
+}
+
+#[test]
+fn the_lines_of_more_contrast_are_as_far_from_the_ground_as_in_macos() {
+    // The ground, the line around it and the one where it is off, measured on macOS 26.
+    let light = [
+        (0xd3d3d3, 0x2d2d2d),
+        (0x0040dd, 0x000037),
+        (0xa6a6a6, 0x000000),
+    ];
+    let dark = [
+        (0x434343, 0xe9e9e9),
+        (0x1774da, 0xbdffff),
+        (0x5f5f5f, 0xffffff),
+    ];
+    for (id, rows, off) in [
+        (OF_MAC.0, light, (0xe8e8e8, 0x959595)),
+        (OF_MAC.1, dark, (0x2f2f2f, 0x828282)),
+    ] {
+        let look = Look {
+            style: Style::Mac,
+            ..Look::new(maia_theme::by_id(id).stronger().colors())
+        };
+        let parts = |color: Color| color.premul_srgb(1.0).map(|part| part * 255.0);
+        let is = |made, real| {
+            for (made, real) in parts(made).into_iter().zip(parts(Color::srgb(real))) {
+                assert!((made - real).abs() < 2.0, "{id} {made} {real}");
+            }
+        };
+        for (ground, line) in rows {
+            is(look.mac_outline(Color::srgb(ground), false), line);
+        }
+        is(look.mac_outline(Color::srgb(off.0), true), off.1);
     }
 }

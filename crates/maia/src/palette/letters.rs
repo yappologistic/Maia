@@ -174,7 +174,7 @@ impl Finds for Marks {
             "Not there any more".to_owned()
         };
         let own = key.clone();
-        let on_row = &look.in_mac_row(shown.marked, true);
+        let on_row = &look.in_found_row(shown.marked);
         let forget = IconButton::new(
             on_row,
             format!("marks/forget/{key}"),
