@@ -288,8 +288,9 @@ impl<M: Mac> Place<'_, M> {
             self.tidy();
             return Ok(());
         };
-        // The old one may be the only one that starts.
-        if self.mac.number(&self.next()).as_deref() != Some(old) {
+        // The old one may be the only one that starts. In doubt both stay, and the next Maia that does
+        // start clears up.
+        if self.mac.number(&self.next()).is_some_and(|it| it != old) {
             let _ = self.clear();
         }
         self.tell(number, why);

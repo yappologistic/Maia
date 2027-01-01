@@ -40,6 +40,8 @@ struct Fake {
     /// The new version ends as soon as it is started.
     is_broken: Cell<bool>,
     is_open: Cell<bool>,
+    /// The version of an application cannot be read, as when the disk does not answer.
+    is_silent: Cell<bool>,
     /// What a Maia that was started said of the update.
     said: RefCell<Vec<Option<Went>>>,
 }
@@ -53,6 +55,7 @@ impl Fake {
             fails: Cell::new([0; 2]),
             is_broken: Cell::new(false),
             is_open: Cell::new(false),
+            is_silent: Cell::new(false),
             said: RefCell::default(),
         }
     }
@@ -101,7 +104,9 @@ impl Mac for Fake {
     }
 
     fn number(&self, app: &Path) -> Option<String> {
-        whole(app)
+        // Before the swap it can be read.
+        let is_swapped = whole(&installed(&self.root)[0]).as_deref() == Some(NEW);
+        whole(app).filter(|_| !(self.is_silent.get() && is_swapped))
     }
 
     fn sum(&self, file: &Path) -> Result<String, String> {
@@ -278,6 +283,25 @@ fn whatever_fails_there_is_a_whole_maia_that_can_be_updated() {
             }
         }
     }
+}
+
+#[test]
+fn the_one_that_works_is_kept_when_nobody_can_say_which_it_is() {
+    let mut kept = 0;
+    for step in 1..=20 {
+        let (_folder, mac) = start();
+        mac.is_broken.set(true);
+        mac.is_silent.set(true);
+        mac.fails.set([step, 0]);
+        let _ = update(&mac);
+        if whole(&installed(&mac.root)[0]).as_deref() == Some(NEW) {
+            // It does not start, and changing back was what failed.
+            let beside = mac.root.join("Applications/.maia-update/next");
+            assert_eq!(whole(&beside).as_deref(), Some(OLD), "at {step}");
+            kept += 1;
+        }
+    }
+    assert_eq!(kept, 1);
 }
 
 #[test]
