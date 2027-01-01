@@ -173,14 +173,26 @@ fn in_order(keys: &[String]) -> Vec<&str> {
     keys
 }
 
-/// How wide the column of each key that is held is in a menu of macOS, and the least that the one
-/// pressed with them has.
+/// How wide the column of each key that is held is in a menu of macOS, and that of the one pressed
+/// with them: where all are letters, and where one has a sign that is wider.
 const HELD: f32 = 14.0;
-const PRESSED: f32 = 11.0;
+const PRESSED: [f32; 2] = [11.0, 15.5];
+const WIDE: [&str; 3] = ["Backspace", "Delete", "Enter"];
+
+/// How wide the column of the key that is pressed is in a menu whose lines have `keys`.
+pub(crate) fn column_of<'a>(keys: impl IntoIterator<Item = &'a [String]>) -> f32 {
+    let mut pressed = keys.into_iter().filter_map(<[String]>::last);
+    let [letters, signs] = PRESSED;
+    if pressed.any(|key| WIDE.contains(&key.as_str())) {
+        signs
+    } else {
+        letters
+    }
+}
 
 /// `keys` at the end of a line of a menu of macOS: those that are held have a column each, and the
-/// one that is pressed with them begins at the same place in every line.
-pub(crate) fn keys_in_columns(look: &Look, keys: &[String]) -> El {
+/// one that is pressed with them one of `column`, so that it begins at the same place in every line.
+pub(crate) fn keys_in_columns(look: &Look, keys: &[String], column: f32) -> El {
     let ink = look.colors.quiet;
     let keys = in_order(keys);
     let (pressed, held) = keys
@@ -195,7 +207,7 @@ pub(crate) fn keys_in_columns(look: &Look, keys: &[String]) -> El {
             .child(line(sign, look.label(), ink))
     });
     let pressed = rune::row()
-        .min_w(PRESSED)
+        .min_w(column)
         .child(line(pressed.to_owned(), look.label(), ink));
     rune::row().a11y_hidden().children(held).child(pressed)
 }
@@ -368,6 +380,18 @@ mod tests {
         ] {
             assert_eq!(straight(plain.into()), plain);
         }
+    }
+
+    #[test]
+    fn a_sign_wider_than_a_letter_makes_room_in_every_line_of_a_menu() {
+        let keys = |keys: &[&str]| -> Vec<String> { keys.iter().map(|&key| key.into()).collect() };
+        let (letter, none) = (keys(&["Ctrl", "X"]), keys(&[]));
+        let trash = keys(&["Ctrl", "Backspace"]);
+        let column = |lines: &[&Vec<String>]| column_of(lines.iter().map(|keys| keys.as_slice()));
+        // Measured on macOS 26 in a menu with both kinds of keys, and in one with letters alone.
+        assert!((column(&[&letter, &none]) - 11.0).abs() < 0.5);
+        assert!((column(&[&letter, &trash, &none]) - 15.5).abs() < 0.5);
+        assert!((column(&[]) - 11.0).abs() < 0.5);
     }
 
     #[test]
