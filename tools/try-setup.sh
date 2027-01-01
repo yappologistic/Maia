@@ -18,8 +18,22 @@ shortcut=$(cygpath "$APPDATA")/Microsoft/Windows/"Start Menu"/Programs/Maia.lnk
 other=$work/other
 entry='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Maia'
 
-# All below a key, a value to a line with its key before it.
+# All below a key, a value to a line with its key before it. While Windows writes there, `reg` can give an
+# entry twice and leave the end out. So it is read until two readings in a row are the same, and
+# for twenty more at most: what is different after those is compared as it is.
 keys() {
+  local was now
+  was=$(read_keys "$@")
+  for _ in $(seq 20); do
+    now=$(read_keys "$@")
+    [ "$now" != "$was" ] || break
+    was=$now
+    sleep 1
+  done
+  [ -z "$now" ] || printf '%s\n' "$now"
+}
+
+read_keys() {
   { reg query "$@" 2> /dev/null || true; } | tr -d '\r' \
     | awk '/^HKEY_/ { key = $0; print key; next } NF { print key " |" $0 }'
 }

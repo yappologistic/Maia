@@ -14,12 +14,17 @@ use crate::walk::{Folder, Options, on_virtual, walk};
 
 /// Folders whose totals are kept; past it all are forgotten and worked out again as asked.
 const MOST: usize = 200_000;
+/// What a file has to miss on the disk for that to be said, in bytes.
+const AWAY: u64 = 1024 * 1024;
 
 /// What is in a folder.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Total {
     /// Lengths of the files added up, a file with several names once.
     pub size: u64,
+    /// How much of that is not on the disk: content that a service on the network keeps, and holes.
+    /// Only of files that miss a good part, as what the disk says of a small one means little.
+    pub away: u64,
     /// Files at any depth.
     pub files: u64,
     /// Folders at any depth.
@@ -29,6 +34,7 @@ pub struct Total {
 impl std::ops::AddAssign for Total {
     fn add_assign(&mut self, other: Self) {
         self.size += other.size;
+        self.away += other.away;
         self.files += other.files;
         self.folders += other.folders;
     }
@@ -109,6 +115,8 @@ fn own(folder: &Folder<'_>, seen: &Seen) -> Total {
         sum.files += 1;
         if about.links == 1 || lock(seen).insert(about.id) {
             sum.size += about.size;
+            let away = about.size.saturating_sub(about.used);
+            sum.away += if away >= AWAY { away } else { 0 };
         }
     }
     sum
@@ -503,6 +511,30 @@ mod tests {
         assert!(totals.known().generation() > before);
     }
 
+    /// A disk image of a hundred gigabytes, or a file that is only in the cloud: as long as it says,
+    /// and hardly there.
+    #[test]
+    fn what_is_not_on_the_disk_is_told_apart() {
+        let folder = maia_testkit::TempFolder::new();
+        let root = folder.path();
+        fs::create_dir(root.join("a")).unwrap();
+        fs::write(root.join("a/whole"), vec![1; 3_000_000]).unwrap();
+        let image = fs::File::create(root.join("a/image")).unwrap();
+        image.set_len(400_000_000).unwrap();
+        drop(image);
+        let used = used(&root.join("a/image"));
+        let (total, _) = count(root, 1, &Cancel::new());
+        assert_eq!(total.size, 403_000_000);
+        // Not every disk leaves room out.
+        assert_eq!(total.away, 400_000_000 - used.min(400_000_000));
+    }
+
+    fn used(path: &Path) -> u64 {
+        maia_base::folder::About::of(&fs::File::open(path).unwrap())
+            .unwrap()
+            .used
+    }
+
     #[test]
     fn everything_counts_once() {
         let folder = maia_testkit::TempFolder::new();
@@ -520,7 +552,8 @@ mod tests {
             Total {
                 size: 110 + link,
                 files: 3 + u64::from(is_linked),
-                folders: 2
+                folders: 2,
+                away: 0,
             }
         );
         assert_eq!(children.len(), 1);

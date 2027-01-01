@@ -388,7 +388,9 @@ pub fn listed() -> impl Iterator<Item = (usize, &'static Opt)> {
     ALL.iter().enumerate().filter(move |(_, opt)| is_here(opt))
 }
 
-const HIDDEN: &str = if can::DOTS_HIDE {
+const HIDDEN: &str = if can::LISTS_HIDE {
+    "Those whose names begin with a dot or are in the folder's list “.hidden”."
+} else if can::DOTS_HIDE {
     "Those whose names begin with a dot."
 } else {
     "Those that are marked as hidden."
@@ -422,7 +424,7 @@ pub static ALL: &[Opt] = &[
     opt(Part::Look, "Layout", "Striped rows", "Every other row is shaded.", "alternating", Deed::Switch(manner::has_stripes, manner::set_stripes)),
     opt(Part::Look, "Layout", "Panels without the keyboard", "How strong they are drawn beside the one you are in.", "inactive opacity dim", number!(inactive_opacity, [0.4, 1.0], 0.05, share)),
     opt(Part::Look, "Layout", "Animations", "Things move to where they go.", "motion", switch!(animations)),
-    below(|now| now.animations, opt(Part::Look, "Layout", "Smooth animations", "Menus, dialogs, panels and lists glide in place of changing at once.", "motion transition fade slide", switch!(smooth_animations))),
+    below(|now| now.animations, opt(Part::Look, "Layout", "Smooth animations", "Menus, dialogs, panels and lists glide in place of changing at once.", "motion transition fade slide", Deed::Switch(manner::glides, manner::set_glides))),
     opt(Part::Look, "Layout", "Tooltips", "Pointing at a button says what it does and its keys.", "help hints", switch!(tooltips)),
     opt(Part::Look, "Layout", "Short lists", "The palette and Options without the line that explains each.", "compact descriptions", switch!(compact_lists)),
     only(can::ICON_THEMES, opt(Part::Look, "Icons and paths", "Icons of the desktop", "The icon theme of the desktop in place of Maia's signs.", "system theme", switch!(system_icons))),

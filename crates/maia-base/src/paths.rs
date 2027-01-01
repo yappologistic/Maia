@@ -9,6 +9,7 @@ use std::path::{
 
 use crate::names;
 use crate::sys::{known, places};
+use crate::uri;
 
 /// The person's home folder; the top when the system names none.
 pub fn home() -> PathBuf {
@@ -183,6 +184,41 @@ pub fn is_path(typed: &str) -> bool {
         || places::begins_drive(typed)
 }
 
+/// The plain path that is in `text`, where that is a path as something else writes one: in quotes, as
+/// a `file://` address, or with the signs of a shell before its blanks. Nothing for a path that is
+/// plain already, and for what is no path.
+pub fn plain(text: &str) -> Option<String> {
+    let text = text.trim();
+    if let Some(path) = uri::to_path(text) {
+        return path.into_os_string().into_string().ok();
+    }
+    let quoted = ['"', '\''].into_iter().find_map(|quote| {
+        let inner = text.strip_prefix(quote)?.strip_suffix(quote)?;
+        is_path(inner).then(|| inner.to_owned())
+    });
+    if let Some(inner) = quoted {
+        // A quote in a word of a shell ends it, stands for itself and begins it again.
+        return Some(if places::QUOTES_IN_NAMES {
+            inner.replace("'\\''", "'")
+        } else {
+            inner
+        });
+    }
+    // Elsewhere the backslash stands between folders.
+    if !places::QUOTES_IN_NAMES || !is_path(text) || !text.contains("\\ ") {
+        return None;
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut letters = text.chars();
+    while let Some(letter) = letters.next() {
+        out.push(match letter {
+            '\\' => letters.next().unwrap_or(letter),
+            _ => letter,
+        });
+    }
+    Some(out)
+}
+
 /// The path that `bytes` are with `/` between its names, as programs write one that go by it on
 /// every system.
 pub fn from_slashes(bytes: &[u8]) -> PathBuf {
@@ -287,6 +323,50 @@ pub fn top(path: &Path) -> &Path {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whatever a folder is called: in the dress that we and others give a path it is found again, and
+    /// a plain one stays as it is.
+    #[test]
+    fn a_path_comes_out_of_what_it_is_dressed_in() {
+        maia_testkit::cases(5_000, |dice| {
+            let letters = ['a', 'é', ' ', '\'', '%', '(', '$', '.', '漢', '&'];
+            let name = |dice: &mut maia_testkit::Dice| -> String {
+                let some = (0..dice.below(8)).map(|_| letters[dice.below(letters.len())]);
+                format!("x{}x", some.collect::<String>())
+            };
+            let top = env::temp_dir();
+            let top = top.ancestors().last().unwrap().to_owned();
+            let path = top.join(name(dice)).join(name(dice));
+            let text = path.to_str().unwrap();
+            assert_eq!(plain(&format!("\"{text}\"")).as_deref(), Some(text));
+            assert_eq!(plain(&places::quote(text)).as_deref().unwrap_or(text), text);
+            assert_eq!(plain(&uri::from_path(&path)).as_deref(), Some(text));
+            assert_eq!(plain(text), None, "{text}");
+        });
+        for text in [
+            "",
+            "'",
+            "\"",
+            "\"\"",
+            "'a'",
+            "a b",
+            "~",
+            "file://",
+            "file://far/x",
+            "\"~",
+        ] {
+            assert_eq!(plain(text), None, "{text}");
+        }
+        if places::QUOTES_IN_NAMES {
+            assert_eq!(
+                plain(r"/a/My\ File\ \(1\).txt").unwrap(),
+                "/a/My File (1).txt"
+            );
+            assert_eq!(plain(r"~/My\ File").unwrap(), "~/My File");
+            assert_eq!(plain(r"/a/with\one"), None, "it may be called so");
+            assert_eq!(plain("/a/b\\ \\").unwrap(), "/a/b \\");
+        }
+    }
 
     #[test]
     fn the_top_of_a_drive_is_no_name_with_a_quote() {

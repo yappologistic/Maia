@@ -165,6 +165,23 @@ pub fn follow_desktop(settings: &mut Settings, on: bool) {
     }
 }
 
+/// Whether what opens, closes and changes place glides, in the style that is worn. In those of
+/// Windows and macOS it does until somebody turns it off, as in every program there.
+pub fn glides(settings: &Settings) -> bool {
+    match worn(settings) {
+        Style::Own => settings.smooth_animations,
+        Style::Windows | Style::Mac => settings.style_animations,
+    }
+}
+
+/// Sets [`glides`] for the style that is worn.
+pub fn set_glides(settings: &mut Settings, on: bool) {
+    match worn(settings) {
+        Style::Own => settings.smooth_animations = on,
+        Style::Windows | Style::Mac => settings.style_animations = on,
+    }
+}
+
 /// Whether every other row has a ground of its own, in the style that is worn.
 pub fn has_stripes(settings: &Settings) -> bool {
     match worn(settings) {
