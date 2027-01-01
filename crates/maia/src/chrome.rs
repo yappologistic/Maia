@@ -27,6 +27,8 @@ use crate::app::App;
 use crate::frame::Rect;
 use crate::panel::Panel;
 
+use maia_ui::glass::{ScrollEdge, Side};
+
 pub use mac::{SMALL as MAC_SMALL, rule as mac_rule};
 
 /// How high the foot of a panel is.
@@ -48,11 +50,28 @@ pub fn mac_lights(app: &App) -> Option<El> {
     mac::stand_in(app)
 }
 
-/// The toolbar of `panel` in the style of macOS, and its tabs where it has several.
+/// How high [`mac_head`] is.
+pub fn mac_head_high(panel: &Panel) -> f32 {
+    use crate::frame::mac::{BAR, TABS};
+    if panel.tabs().len() > 1 {
+        BAR + TABS
+    } else {
+        BAR
+    }
+}
+
+/// The toolbar of `panel` in the style of macOS, and its tabs where it has several. What goes on
+/// beneath it fades there.
 pub fn mac_head(app: &App, panel: &Panel, rect: Rect, lead: f32) -> El {
+    let look = &app.look;
     let tabs = (panel.tabs().len() > 1).then(|| mac::strip(app, panel, rect.w));
-    rune::col()
-        .w(rect.w)
+    let head = rune::col();
+    let head = if panel.under(look) > 0.0 {
+        ScrollEdge::new(Side::Top, look.colors.sheet).on(head, mac::around(look))
+    } else {
+        head
+    };
+    head.w(rect.w)
         .child(mac::bar(app, panel, rect, lead))
         .children(tabs)
 }

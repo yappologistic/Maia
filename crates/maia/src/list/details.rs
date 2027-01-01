@@ -29,7 +29,7 @@ const INSIDE: f32 = 10.0;
 const MAC_EDGE: f32 = 10.0;
 const MAC_END: f32 = 8.0;
 const MAC_ARROW: f32 = 16.0;
-const MAC_CORNER: f32 = 7.0;
+pub(super) const MAC_CORNER: f32 = 7.0;
 /// How high the line between two titles is.
 const MAC_LINE: f32 = 19.0;
 /// Between the box of the arrow that says the order and the line after it.
@@ -105,10 +105,14 @@ fn above(look: &Look) -> f32 {
     if look.is_mac() { 5.0 } else { 2.0 }
 }
 
-pub(super) fn lay(view: &View, look: &Look) -> Laid {
+pub fn lay(view: &View, look: &Look) -> Laid {
+    lay_rows(view, look.row(), above(look))
+}
+
+/// The same for rows that are `high` with `above` points before the first.
+pub fn lay_rows(view: &View, high: f32, above: f32) -> Laid {
     /// A row is hit wherever it is, also where its columns go on beyond the panel.
     const WHOLE_ROW: f32 = 100_000.0;
-    let high = look.row();
     let sizes = Sizes {
         wide: WHOLE_ROW,
         high,
@@ -119,7 +123,7 @@ pub(super) fn lay(view: &View, look: &Look) -> Laid {
         flow: Flow::new(view, sizes),
         sizes,
         along: false,
-        inset: [above(look), 0.0],
+        inset: [above, 0.0],
     }
 }
 
@@ -176,7 +180,7 @@ pub(super) fn details(app: &App, panel: &Panel, room: [f32; 2], nothing: Option<
         super::band::starts(list, id).on_background_press(move |app: &mut App, tx: &mut Tx| {
             app.blank_pressed(id, tx);
         });
-    page(keeps_place(look, list, id, tab, ways))
+    page(keeps_place(look, list, panel, ways))
 }
 
 /// Every row of the list, `wide` points wide; only those that are seen are made.

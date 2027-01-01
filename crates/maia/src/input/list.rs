@@ -28,7 +28,8 @@ impl App {
         }
         let id = self.panels.active();
         let panel = self.panels.now_mut();
-        let (room, tab) = (panel.room, panel.tab_mut());
+        let ([wide, high], under) = (panel.room, panel.under(&self.look));
+        let (room, tab) = ([wide, high - under], panel.tab_mut());
         match (&event.key, tab.mode()) {
             (side @ (Key::Left | Key::Right), Mode::Tree) => {
                 return self.tree_key(*side == Key::Right, mods.shift);

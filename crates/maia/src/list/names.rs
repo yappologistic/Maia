@@ -88,13 +88,7 @@ pub(super) fn names(app: &App, panel: &Panel, room: [f32; 2]) -> El {
             tx.live_only();
             true
         });
-    keeps_place(
-        &app.look,
-        super::band::starts(list, id),
-        id,
-        tab,
-        Ways::Along,
-    )
+    keeps_place(&app.look, super::band::starts(list, id), panel, Ways::Along)
 }
 
 /// The key of a line: its first item's, which stays while the lines above change.

@@ -1,3 +1,14 @@
 //! The style of macOS. A system that has it is played, so all of this runs everywhere.
 
 mod settings;
+mod under;
+
+use super::Stage;
+
+/// A window of `size` in the style of macOS, over these files.
+fn styled(size: (f32, f32), files: &[&str]) -> Stage {
+    let mut stage = Stage::sized(size, files);
+    crate::scenes::manner::put_on_mac(stage.app());
+    stage.rest();
+    stage
+}

@@ -187,7 +187,7 @@ impl App {
         let Some(panel) = self.panels.get_mut(band.panel) else {
             return;
         };
-        let room = panel.room;
+        let (room, under) = (panel.room, panel.under(&self.look));
         let tab = panel.tab_mut();
         if tab.listing.root() != band.before.listing.root() {
             // It was drawn over other files.
@@ -196,7 +196,7 @@ impl App {
         }
         let laid = lay(tab, &self.look, room);
         let [left, top, right, bottom] = band.reach(scroll_of(tab, &self.look));
-        let [above, before] = laid.inset;
+        let [above, before] = [laid.inset[0] + under, laid.inset[1]];
         let (across, down) = if laid.along {
             (
                 [top - above, bottom - above],
@@ -253,11 +253,12 @@ impl App {
         let laid = lay(tab, &self.look, room);
         let ([x, y], [wide, high]) = (band.at, room);
         let (at, room) = if laid.along { (x, wide) } else { (y, high) };
-        let pull = Band::pull(at, room);
+        let under = panel.under(&self.look);
+        let pull = Band::pull(at - under, room - under);
         if pull == 0.0 {
             return false;
         }
-        let most = (laid.flow.height() as f32 + laid.inset[0] * 2.0 - room).max(0.0);
+        let most = (laid.flow.height() as f32 + laid.inset[0] * 2.0 + under - room).max(0.0);
         let to = (tab.scroll + pull * seconds).clamp(0.0, most);
         if to.total_cmp(&tab.scroll).is_eq() {
             return false;

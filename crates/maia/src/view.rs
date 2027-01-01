@@ -166,7 +166,20 @@ fn panel(app: &App, panel: &Panel, rect: Rect, many: bool, lead: Option<f32>) ->
             1.0
         });
     let whole = match lead {
-        Some(lead) => whole.child(chrome::mac_head(app, panel, rect, lead).instant_changes()),
+        // Its toolbar lies over the list, which may go on beneath it.
+        Some(lead) => {
+            let under = if panel.under(look) > 0.0 { top } else { 0.0 };
+            let head = chrome::mac_head(app, panel, rect, lead).key("head");
+            return whole
+                .child(
+                    body(app, panel, rect, top)
+                        .key("body")
+                        .pin(Some(0.0), Some(top - under), None, None)
+                        .instant_changes(),
+                )
+                .child(head.pin(Some(0.0), Some(0.0), None, None).instant_changes())
+                .children(note);
+        }
         None => whole
             .child(chrome::tools(app, panel, rect).instant_changes())
             .children(chrome::commands(app, panel, rect).map(El::instant_changes))

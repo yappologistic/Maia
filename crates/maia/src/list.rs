@@ -6,9 +6,9 @@ mod bars;
 pub mod boxes;
 mod cards;
 mod cells;
-mod details;
+pub mod details;
 mod flow;
-mod glance;
+pub mod glance;
 pub mod named;
 mod names;
 mod nothing;
@@ -132,7 +132,8 @@ pub fn lay(tab: &Tab, look: &Look, room: [f32; 2]) -> Laid {
     match tab.mode() {
         Mode::Names => names::lay(view, look, room),
         Mode::Tiles(size) => tiles::lay(tab, look, size, room),
-        Mode::Details | Mode::Tree | Mode::Columns | Mode::Stack => details::lay(view, look),
+        Mode::Columns => columns::lay(view, look),
+        Mode::Details | Mode::Tree | Mode::Stack => details::lay(view, look),
     }
 }
 
@@ -216,6 +217,7 @@ pub fn item_with_key(key: &str) -> Option<u32> {
 /// The list of `panel` in `room`.
 pub fn list(app: &App, panel: &Panel, room: [f32; 2]) -> El {
     let (look, tab) = (&app.look, panel.tab());
+    let under = panel.under(look);
     if tab.mode() == Mode::Columns {
         return zooms(columns::columns(app, panel, room), panel.id);
     }
@@ -224,7 +226,7 @@ pub fn list(app: &App, panel: &Panel, room: [f32; 2]) -> El {
         (why, Mode::Details | Mode::Tree | Mode::Columns) if tab.trouble.is_none() => {
             details::details(app, panel, room, why)
         }
-        (Some(why), _) => rune::col().size(room[0], room[1]).child(why),
+        (Some(why), _) => rune::col().size(room[0], room[1]).pt(under).child(why),
         (None, Mode::Names) => names::names(app, panel, room),
         (None, Mode::Tiles(size)) => tiles::tiles(app, panel, size, room),
         (None, Mode::Stack) => crate::views::stack::stack(app, panel, room),
@@ -261,7 +263,12 @@ pub fn list(app: &App, panel: &Panel, room: [f32; 2]) -> El {
         })
         .child(content)
         .children(app.hand(id, room))
-        .children(ribbon::ribbon(app, panel, room, zoom::titles(tab, look)))
+        .children(ribbon::ribbon(
+            app,
+            panel,
+            room,
+            zoom::titles(tab, look) + under,
+        ))
         .children(bands)
 }
 
@@ -339,7 +346,7 @@ pub fn dressed(app: &App, panel: &Panel, id: u32, item: &Item<'_>, el: El) -> El
     // In the style of macOS a tile shows it at its picture and its name; see `tiles`.
     let is_mac_tile = look.is_mac() && matches!(tab.mode(), Mode::Tiles(_));
     let el = el
-        .radius(look.corner(style::CONTROL))
+        .radius(row_corner(look))
         .role("option")
         .label(match crate::git::in_words(look, tab, id) {
             Some(mark) => format!("{}, {mark}", item.text()),
@@ -371,6 +378,15 @@ pub fn dressed(app: &App, panel: &Panel, id: u32, item: &Item<'_>, el: El) -> El
     pale_whole(app, tab, id, el)
 }
 
+/// The corner of the ground of an item.
+pub fn row_corner(look: &Look) -> f32 {
+    look.corner(if look.is_mac() {
+        details::MAC_CORNER
+    } else {
+        style::CONTROL
+    })
+}
+
 /// Whether the item `id` is paler than the others: it is hidden, was cut, or is not quite there.
 fn is_pale(app: &App, tab: &Tab, id: u32) -> bool {
     tab.is_faint(id) || app.is_cut(tab, id)
@@ -400,10 +416,10 @@ pub fn pale_sign(app: &App, tab: &Tab, id: u32, sign: El) -> El {
 
 /// `el`, an item that is chosen, on its ground, in a list that has the keyboard when it is `active`.
 /// In the manner of Windows it answers to the pointer as the others do.
-fn on_chosen(look: &Look, el: El, active: bool) -> El {
+pub fn on_chosen(look: &Look, el: El, active: bool) -> El {
     let c = &look.colors;
     if look.is_mac() {
-        el.fill(mac_chosen(c, active))
+        el.continuous_corners().fill(mac_chosen(c, active))
     } else if look.is_windows() {
         el.fill(chosen_ground(c, active)).hover_fill(touched(c))
     } else {
@@ -544,8 +560,10 @@ pub fn tells_what_is_seen(rows: El, panel: Id, tab: u64, laid: &Arc<Laid>) -> El
     })
 }
 
-/// `el`, the viewport of the list of `tab`, keeps its place in the tab and has bars that show it.
-pub fn keeps_place(look: &Look, el: El, panel: Id, tab: &Tab, ways: Ways) -> El {
+/// `el`, the viewport of the list in front in `panel`, keeps its place in the tab and has bars that
+/// show it.
+pub fn keeps_place(look: &Look, el: El, panel: &Panel, ways: Ways) -> El {
+    let (tab, under, panel) = (panel.tab(), panel.under(look), panel.id);
     let (id, along, on) = (tab.id, ways == Ways::Along, panel);
     // At its top it stays there, whatever comes in above what was first.
     let el = el
@@ -571,7 +589,7 @@ pub fn keeps_place(look: &Look, el: El, panel: Id, tab: &Tab, ways: Ways) -> El 
             app.ribbon_moved(on, &at);
             tx.live_only();
         });
-    with_bars(look, el, ways)
+    with_bars(look, el, ways, under)
 }
 
 #[cfg(test)]

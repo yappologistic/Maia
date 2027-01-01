@@ -8,7 +8,7 @@ use maia_ui::Style;
 use super::Scene;
 use crate::app::App;
 use crate::manner;
-use crate::tab::{Moment, Reach, Step};
+use crate::tab::{Glance, Moment, Reach, Step};
 
 /// The usual accent of Windows, and one that is hard to write on.
 const BLUE: [f32; 3] = [0.0, 0.47, 0.83];
@@ -75,6 +75,14 @@ pub(super) const ALL: &[Scene] = &[
     ("mac-list-dark", |app| mac(app, Scheme::Dark, "details")),
     ("mac-tiles", |app| mac(app, Scheme::Light, "tiles")),
     ("mac-tiles-dark", |app| mac(app, Scheme::Dark, "tiles")),
+    ("mac-tiles-far", |app| {
+        mac(app, Scheme::Light, "tiles");
+        app.tab_mut().glance = Some(Glance::To(70.0));
+    }),
+    ("mac-tiles-far-dark", |app| {
+        mac(app, Scheme::Dark, "tiles");
+        app.tab_mut().glance = Some(Glance::To(70.0));
+    }),
     ("mac-split", |app| mac(app, Scheme::Light, "split")),
     ("mac-split-dark", |app| mac(app, Scheme::Dark, "split")),
     ("mac-tabs", |app| {
@@ -144,6 +152,11 @@ pub fn as_asked(app: &mut App) {
 /// Turns the style on as the switch does, on a desktop with this `accent`.
 pub fn put_on(app: &mut App, scheme: Scheme, accent: [f32; 3]) {
     put_on_like(app, desktop(scheme, accent), Style::Windows);
+}
+
+/// Has `app` look as on a Mac that is set to light, in the style of macOS.
+pub fn put_on_mac(app: &mut App) {
+    put_on_like(app, desktop(Scheme::Light, MAC_BLUE), Style::Mac);
 }
 
 fn desktop(scheme: Scheme, accent: [f32; 3]) -> Appearance {

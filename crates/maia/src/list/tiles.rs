@@ -105,6 +105,7 @@ pub(super) fn lay(tab: &Tab, look: &Look, size: f32, room: [f32; 2]) -> Laid {
 pub(super) fn tiles(app: &App, panel: &Panel, size: f32, room: [f32; 2]) -> El {
     let (tab, id) = (panel.tab(), panel.id);
     let laid = Arc::new(lay(tab, &app.look, size, room));
+    let under = panel.under(&app.look);
     let (tab_id, count) = (tab.id, laid.flow.lines());
     let (view, build) = (Arc::clone(&tab.view), Arc::clone(&laid));
     let (keys, highs) = (Arc::clone(&laid), Arc::clone(&laid));
@@ -142,17 +143,11 @@ pub(super) fn tiles(app: &App, panel: &Panel, size: f32, room: [f32; 2]) -> El {
         .size(room[0], room[1])
         .scroll(ScrollSpec::default())
         .px(EDGE)
-        .pt(EDGE)
+        .pt(EDGE + under)
         .pb(beyond)
         .child(rows)
         .on_background_press(move |app: &mut App, tx: &mut Tx| app.blank_pressed(id, tx));
-    keeps_place(
-        &app.look,
-        super::band::starts(list, id),
-        id,
-        tab,
-        Ways::Down,
-    )
+    keeps_place(&app.look, super::band::starts(list, id), panel, Ways::Down)
 }
 
 /// Where the sign of the item `id` of `tab` is in the list, which has `room`, and how large.

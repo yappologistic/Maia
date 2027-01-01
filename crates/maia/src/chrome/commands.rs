@@ -7,7 +7,7 @@ use rune::{El, Icon, Tx};
 
 use super::tools;
 use crate::app::App;
-use crate::frame::{Rect, mac};
+use crate::frame::Rect;
 use crate::keys;
 use crate::menus::Where;
 use crate::palette::sign;
@@ -62,12 +62,7 @@ pub fn tools_high(app: &App, panel: &Panel, rect: Rect) -> f32 {
 /// the line below them.
 pub fn head_high(app: &App, panel: &Panel, rect: Rect) -> f32 {
     if app.look.is_mac() {
-        let tabs = if panel.tabs().len() > 1 {
-            mac::TABS
-        } else {
-            0.0
-        };
-        return (mac::BAR + tabs).min(rect.h);
+        return super::mac_head_high(panel).min(rect.h);
     }
     let commands = if has_commands(app, panel, rect) {
         HIGH
