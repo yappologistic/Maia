@@ -70,6 +70,15 @@ impl Look {
             .children(below)
     }
 
+    /// The ground of an answer that is a card of its own.
+    pub fn answer_ground(&self) -> Color {
+        if self.is_mac() {
+            self.mac_card()
+        } else {
+            self.colors.field
+        }
+    }
+
     /// The ground of a card.
     pub(crate) fn card(&self) -> Color {
         let c = &self.colors;

@@ -2,7 +2,7 @@
 
 use maia_find::holders::{Holders, Process, Row, What};
 use maia_ui::{
-    Button, Dialog as Sheet, Inks, Look, TextField, hairline, icons, line, spinner, style,
+    Button, Dialog as Sheet, Inks, Kind, Look, TextField, hairline, icons, line, spinner, style,
 };
 use rune::{Color, Cx, El, Key, KeyEvent, TextEdit, Tx};
 
@@ -302,7 +302,15 @@ fn stop(look: &Look, it: &Users, process: &Process, at: usize, ink: Color) -> El
     } else {
         "Stop"
     };
-    Button::new(look, format!("holders/stop/{at}"), label)
+    // On the loud ground that macOS has under what is chosen a ground of its own would be lost.
+    let on_row = &look.in_mac_row(at == it.at, true);
+    let kind = if look.is_mac() && at == it.at {
+        Kind::Plain
+    } else {
+        Kind::default()
+    };
+    Button::new(on_row, format!("holders/stop/{at}"), label)
+        .kind(kind)
         .on_press(rows::on(move |it: &mut Users, _, tx| it.ask(at, tx)))
         .el()
         .label(format!("{label} {}", process.name))

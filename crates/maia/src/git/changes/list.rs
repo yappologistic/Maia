@@ -180,7 +180,7 @@ impl Changes {
             .at
             .as_ref()
             .is_some_and(|(l, path)| *l == list && *path == file.path);
-        let on_row = &look.in_row(is_at && has_keys);
+        let on_row = &look.at_row(is_at, has_keys);
         let name = file.shown();
         let discard = (list == List::Unstaged).then(|| discard(on_row, id, at, &name));
         let numbers = file.lines.map(|lines| counts(on_row, lines));

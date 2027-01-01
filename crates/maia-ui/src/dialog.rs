@@ -76,22 +76,34 @@ pub fn as_window(look: &Look, key: &str, window: El, corner: f32) -> El {
         .child(look.grows(window).max_w_full().shrink().min_h(0.0))
 }
 
+/// How large the place for the hand at the least is.
+const HIT: f32 = 24.0;
+
 /// The round button that closes a window of macOS, `side` points wide. Its cross is seen while the
 /// pointer is there.
 pub fn closing_light(look: &Look, key: &str, side: f32) -> El {
     let ink = maia_theme::closing_light(&look.colors);
     let cross = rune::icon(&icons::X, side * 0.72).color(Color::BLACK.alpha(0.6));
-    let button = rune::row()
-        .key(key.to_owned())
+    let light = rune::row()
         .size(side, side)
         .center()
         .radius(side / 2.0)
         .fill(ink)
-        .press_fill(maia_theme::seen(Color::BLACK.alpha(0.2), ink))
+        .child(cross.group_opacity(0.0, 1.0));
+    // More than is seen of it can be pressed.
+    let button = rune::row()
+        .key(key.to_owned())
+        .size(HIT, HIT)
+        .ml((side - HIT) / 2.0)
+        .mr((side - HIT) / 2.0)
+        .mt((side - HIT) / 2.0)
+        .mb((side - HIT) / 2.0)
+        .center()
+        .radius(HIT / 2.0)
         .role("button")
         .label("Close")
         .hover_group()
-        .child(cross.group_opacity(0.0, 1.0));
+        .child(light);
     look.takes_keys(button)
 }
 

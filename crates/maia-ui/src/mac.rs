@@ -2,7 +2,7 @@
 //! ask [`Look`] for it, and only in the style of macOS.
 
 use maia_glass::{Environment, Glass};
-use rune::{Color, El, Shadow, TextStyle};
+use rune::{Color, El, Shadow, Shape, TextStyle};
 
 use crate::look::Look;
 use crate::style;
@@ -15,6 +15,8 @@ pub(crate) const BIG: f32 = 28.0;
 pub(crate) const CONTROL: f32 = 6.0;
 pub(crate) const TINY: f32 = 4.0;
 pub(crate) const BOX: f32 = 5.0;
+/// A line of a menu.
+pub(crate) const LINE: f32 = 24.0;
 pub(crate) const ROW: f32 = 7.0;
 pub(crate) const MENU: f32 = 13.0;
 pub(crate) const SHEET: f32 = 26.0;
@@ -49,7 +51,7 @@ const TITLED: Share = ([0.702, 0.898], [1.0, 1.0]);
 const RESTING: Share = ([0.137, 0.177], [0.22, 0.25]);
 const PLACE: Share = ([0.045, 0.078], [0.15, 0.15]);
 /// The line around a field.
-const FRAME: Share = ([0.09, 0.09], [0.65, 0.64]);
+const FRAME: Share = ([0.047, 0.044], [0.655, 0.645]);
 /// The line around a control where more contrast is wanted.
 const OUTLINE: f32 = 0.82;
 
@@ -111,6 +113,43 @@ pub(crate) struct Ground {
     pub pressed: Color,
     pub off: Color,
     pub ink: Color,
+}
+
+/// The tick in a box, the line of one that is partly on, and the arrows of a list to choose from, as
+/// macOS draws them: lines through these points, in points from the corner of what they are in.
+const TICK: [[f32; 2]; 3] = [[4.0, 8.75], [6.7, 11.75], [11.7, 4.85]];
+const PARTLY: [[f32; 2]; 2] = [[5.75, 8.0], [10.25, 8.0]];
+const MARK: f32 = 2.0;
+const UP: [[f32; 2]; 3] = [[0.75, 3.5], [3.65, 0.75], [6.55, 3.5]];
+const DOWN: [[f32; 2]; 3] = [[0.75, 6.65], [3.65, 9.5], [6.55, 6.65]];
+const ARROW: f32 = 1.5;
+
+/// `el` with the `line` of a field, which is around it and takes no room.
+pub(crate) fn framed(el: El, line: Color) -> El {
+    el.box_shadow(Shadow {
+        spread: 1.0,
+        color: line,
+        ..Shadow::default()
+    })
+}
+
+/// The sign in a box of macOS that is on, or `partly`.
+pub(crate) fn tick(partly: bool, ink: Color) -> El {
+    let points = if partly {
+        PARTLY.to_vec()
+    } else {
+        TICK.to_vec()
+    };
+    let sign = Shape::new().stroke(points, MARK, ink);
+    rune::el().size(16.0, 16.0).shape(sign)
+}
+
+/// The two arrows that say that a list opens over what they are in.
+pub(crate) fn arrows(ink: Color) -> El {
+    let sign = Shape::new()
+        .stroke(UP.to_vec(), ARROW, ink)
+        .stroke(DOWN.to_vec(), ARROW, ink);
+    rune::el().size(7.3, 10.25).shape(sign)
 }
 
 impl Look {
@@ -198,7 +237,7 @@ impl Look {
     /// and its shadow. The lines take no room from what is inside.
     fn edged(&self, el: El, edge: Edge) -> El {
         let c = &self.colors;
-        let at = usize::from(c.dark);
+        let of = |[light, dark]: [f32; 2]| if c.dark { dark } else { light };
         let Edge {
             rim,
             line,
@@ -218,10 +257,10 @@ impl Look {
                 .box_shadow(around(0.5, c.ink.alpha(0.9), true))
                 .box_shadow(around(1.0, c.ink.alpha(0.5), true))
         } else {
-            el.box_shadow(around(0.5, Color::BLACK.alpha(line[at]), false))
-                .box_shadow(around(1.0, Color::WHITE.alpha(rim[at]), true))
+            el.box_shadow(around(0.5, Color::BLACK.alpha(of(line)), false))
+                .box_shadow(around(1.0, Color::WHITE.alpha(of(rim)), true))
         };
-        el.shadow(down, blur, Color::BLACK.alpha(shadow[at]))
+        el.shadow(down, blur, Color::BLACK.alpha(of(shadow)))
     }
 
     pub(crate) fn mac_place(&self) -> Color {
@@ -239,8 +278,14 @@ impl Look {
 
     /// `el`, a control, with the line around it that it has where more contrast is wanted.
     pub(crate) fn mac_outlined(&self, el: El) -> El {
+        self.mac_outlined_as(el, false)
+    }
+
+    /// The same, paler where the control is `off`.
+    pub(crate) fn mac_outlined_as(&self, el: El, off: bool) -> El {
         if self.colors.strong {
-            el.border(1.0, self.colors.ink.alpha(OUTLINE))
+            let share = if off { OUTLINE * 0.5 } else { OUTLINE };
+            el.border(1.0, self.colors.ink.alpha(share))
         } else {
             el
         }
@@ -312,3 +357,6 @@ impl Look {
         if self.is_mac() { REGULAR } else { style::HIGH }
     }
 }
+
+#[cfg(test)]
+mod tests;

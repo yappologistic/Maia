@@ -188,7 +188,7 @@ impl App {
 
 /// The buttons of the row of `command`, there while the hand or the keyboard is at it.
 fn buttons(app: &App, command: Command, Shown { marked, inks, .. }: Shown<'_>) -> El {
-    let look = &app.look;
+    let look = &app.look.in_mac_row(marked, true);
     let id = command.info().id;
     let starred = app.is_starred(command);
     let (sign, what) = if starred {
@@ -291,7 +291,7 @@ impl Finds for Commands {
         let of = across.then(|| line(info.category.title(), style::META, inks.more).a11y_hidden());
         let caps = app.keymap.bindings(command).iter().take(2).map(|binding| {
             let keys: Vec<String> = binding.iter().flat_map(|chord| chord.parts()).collect();
-            key_caps(look, &keys)
+            key_caps(&look.in_mac_row(marked, true), &keys)
         });
         let caps = rune::row().gap(8.0).children(caps);
         let parts = std::iter::once(rune::icon(sign(command), 16.0).color(if can {
