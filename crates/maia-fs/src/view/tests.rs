@@ -1,7 +1,7 @@
 use super::*;
 use crate::facts;
 use crate::listing::{About, Builder};
-use crate::look::SortKey;
+use crate::look::{Folders, SortKey};
 use crate::query::parse;
 use crate::stats::Total;
 
@@ -146,13 +146,17 @@ fn folders_come_first_and_numbers_count() {
         }
     );
     assert_eq!((shown.all.files, shown.hidden), (5, 2));
-    ask.folders_first = false;
+    ask.folders = Folders::Last;
     ask.show_hidden = true;
     ask.show_system = true;
     let all = [
         ".hidden", "a2.txt", "A2.TXT~", "a10.txt", "b.jpg", "docs", "src",
     ];
     assert_eq!(lines(&ask), all);
+    (ask.folders, ask.show_hidden, ask.show_system) = (Folders::Among, false, false);
+    assert_eq!(lines(&ask), ["a2.txt", "a10.txt", "b.jpg", "docs", "src"]);
+    ask.settings.desc = true;
+    assert_eq!(lines(&ask), ["src", "docs", "b.jpg", "a10.txt", "a2.txt"]);
 }
 
 /// By name: a chosen order, and one the other way round, go by what was asked for.

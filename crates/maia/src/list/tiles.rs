@@ -7,6 +7,7 @@ use maia_fs::view::View;
 use maia_ui::{Look, line, style};
 use rune::{Align, El, ScrollSpec, Tx};
 
+use super::below::below;
 use super::{
     Flow, Laid, Line, Mode, Sizes, Ways, boxes, cards, cells, handled, heading, heading_high,
     item_key, keeps_place, sign_of, tells_what_is_seen,
@@ -296,15 +297,20 @@ fn one(app: &App, panel: &Panel, id: u32, [size, room]: [f32; 2]) -> El {
     let font = style::META.lh(if look.is_mac() { MAC_LINE } else { LINE });
     let bar = app.meter_of_drive(tab, id);
     let found = super::name_found(app, tab, &item);
-    let (name, places) = if look.is_windows() && ends_in_a_word(&found.0) {
-        found
+    let lines = if bar.is_some() { 1 } else { 2 };
+    let name = if look.is_mac() {
+        below(&found, wide - BESIDE * 2.0, lines, font, name_inks)
     } else {
-        in_two(found)
+        let (name, places) = if look.is_windows() && ends_in_a_word(&found.0) {
+            found
+        } else {
+            in_two(found)
+        };
+        maia_ui::found(&name, &places, font, name_inks)
+            .wrap_anywhere()
+            .max_lines(lines)
+            .align(Align::Center)
     };
-    let name = maia_ui::found(&name, &places, font, name_inks)
-        .wrap_anywhere()
-        .max_lines(if bar.is_some() { 1 } else { 2 })
-        .align(Align::Center);
     let field = app.rename_field(tab, id, true);
     let is_renamed = field.is_some();
     let name = field.unwrap_or_else(|| if look.is_mac() { name } else { name.w_full() });

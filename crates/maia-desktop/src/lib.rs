@@ -26,3 +26,4 @@ mod sys;
 mod testing;
 pub mod update;
 pub mod wallpaper;
+pub mod window;

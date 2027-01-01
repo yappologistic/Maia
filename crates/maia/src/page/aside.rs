@@ -177,7 +177,7 @@ impl App {
 
     /// Whether the keyboard is in the list of the panel `id`, and not in a page.
     pub fn list_has_keys(&self, id: Id) -> bool {
-        self.panels.active() == id && !self.page_has_keys(id)
+        self.look.active && self.panels.active() == id && !self.page_has_keys(id)
     }
 
     /// Whether the keyboard is in the page of the panel `id`.

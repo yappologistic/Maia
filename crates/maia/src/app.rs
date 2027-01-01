@@ -524,7 +524,15 @@ impl App {
     }
 
     fn settings_known(&mut self) {
-        *lock(&self.engines.knowledge.settings) = Arc::new(self.settings.clone());
+        // It works on other threads, where nothing is known of a style.
+        let mut known = self.settings.clone();
+        let is_mac = manner::worn(&self.settings) == maia_ui::Style::Mac;
+        known.folder_sizes = manner::adds_up(&known);
+        known.mac_style = is_mac;
+        *lock(&self.engines.knowledge.settings) = Arc::new(known);
+        if self.sidebar.name_system(is_mac) {
+            self.drives_changed();
+        }
         self.pictures_known();
     }
 
@@ -783,7 +791,7 @@ fn rules(settings: &Settings, saved: &Saved, engines: &Engines) -> Rules {
     Rules {
         show_hidden: settings.show_hidden,
         show_system: settings.show_system,
-        folders_first: settings.folders_first,
+        folders: manner::folders(settings),
         other_disks: settings.cross_filesystems,
         pinned: Arc::new(saved.pinned.iter().cloned().collect()),
         recent: Arc::new(recent.unwrap_or_default()),

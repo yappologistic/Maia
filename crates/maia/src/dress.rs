@@ -80,6 +80,7 @@ impl App {
         let behind = self.ground.behind(&self.settings);
         let mut look = dress_in(&self.settings, theme, behind, self.told);
         look.smooth &= !self.calm.heeded;
+        look.active = !look.is_mac() || self.ground.is_in_front();
         look
     }
 

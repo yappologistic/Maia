@@ -3,7 +3,7 @@
 use maia_ui::{Slider, line};
 use rune::{El, Tx};
 
-use super::{SMALL, rule};
+use super::{SMALL, rule, said_ink};
 use crate::app::App;
 use crate::chrome::foot::{Said, said_of};
 use crate::chrome::path;
@@ -16,6 +16,8 @@ use crate::tab::Glance;
 const EACH: f32 = 28.0;
 /// Both.
 pub const HIGH: f32 = 2.0 * EACH;
+/// Before the first step of the path, whose sign is then 10 points from the edge as in Finder.
+const BEFORE: f32 = 7.25;
 /// A panel narrower than this has the words alone, and one narrower than the second has less of
 /// the jobs.
 const NARROW: f32 = 420.0;
@@ -52,7 +54,7 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
             .items_center()
     };
     let words = waiting.unwrap_or_else(|| {
-        line(words, SMALL, c.quiet)
+        line(words, SMALL, said_ink(look, c.quiet))
             .truncate()
             .shrink()
             .min_w(0.0)
@@ -82,9 +84,9 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
     let path = rune::row()
         .key(format!("path/{}", panel.id))
         .size(wide, EACH - 1.0)
-        .px(8.0)
+        .px(BEFORE)
         .items_center()
-        .child(path::crumbs(app, panel, wide - 16.0));
+        .child(path::crumbs(app, panel, wide - 2.0 * BEFORE));
     rune::col()
         .size(wide, HIGH)
         .fill(c.sheet)

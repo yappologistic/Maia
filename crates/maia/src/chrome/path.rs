@@ -100,6 +100,17 @@ const SIDE: f32 = 15.0;
 const SIGN: f32 = 21.0;
 /// The most room the name of a step takes.
 const NAME: f32 = 210.0;
+/// A step in the style of macOS, as Finder has it: its sign, what is between that and the name,
+/// and what is before and after both.
+const MAC_SIGN: f32 = 16.0;
+const MAC_GAP: f32 = 3.5;
+const MAC_AROUND: f32 = 3.0;
+/// The chevron between two steps there: the room that it takes, the side of what is hit, which goes
+/// over the ends of the steps beside it, the size of the sign and how much bolder than others it is.
+const MAC_BETWEEN: f32 = 9.5;
+const MAC_HIT: f32 = 20.0;
+const MAC_CHEVRON: f32 = 9.0;
+const MAC_BOLD: f32 = 2.08;
 
 /// How high the path is.
 fn high(look: &Look) -> f32 {
@@ -109,6 +120,12 @@ fn high(look: &Look) -> f32 {
 /// How wide a step is, or a little more: the name, what is around it and what stands before it.
 fn width(step: &Step) -> f32 {
     step.name.chars().map(advance).sum::<f32>().min(NAME) + 30.0
+}
+
+/// The same with its sign in the style of macOS, whose letters there are smaller.
+fn mac_width(name: &str) -> f32 {
+    let name = name.chars().map(advance).sum::<f32>() * 0.9;
+    name.min(NAME) + MAC_SIGN + MAC_GAP + 2.0 * MAC_AROUND + MAC_BETWEEN
 }
 
 /// How wide a letter of a path is, or a little more.
@@ -142,6 +159,16 @@ fn least(app: &App, panel: &Panel) -> f32 {
     steps.last().map_or(0.0, width) + above + REST
 }
 
+/// The same with the name that the disk of the system has in the style that is worn.
+fn named(app: &App, mut steps: Vec<Step>) -> Vec<Step> {
+    if let Some(first) = steps.first_mut()
+        && let Some(name) = app.name_of_disk(&first.path)
+    {
+        first.name = name;
+    }
+    steps
+}
+
 fn steps_of(app: &App, panel: &Panel) -> Vec<Step> {
     let tab = panel.tab();
     let drives: Vec<PathBuf> = app
@@ -169,7 +196,10 @@ fn steps_of(app: &App, panel: &Panel) -> Vec<Step> {
                 }
                 steps
             }
-            None => steps(&tab.path, home, &drives, app.settings.compact_paths),
+            None => named(
+                app,
+                steps(&tab.path, home, &drives, app.settings.compact_paths),
+            ),
         },
     }
 }
@@ -201,16 +231,24 @@ fn parted(app: &App, panel: &Panel, room: f32) -> El {
     let (look, id, tab) = (&app.look, panel.id, panel.tab());
     let c = &look.colors;
     let steps = steps_of(app, panel);
-    let mut widths: Vec<f32> = steps.iter().map(width).collect();
-    // In the style of macOS each has its sign, as in Finder.
-    let signs = if look.is_mac() { widths.len() } else { 1 };
-    for wide in widths.iter_mut().take(signs) {
-        *wide += SIGN;
-    }
+    // In the style of macOS each has its sign, as in Finder, and what is chosen is the last step.
+    let (widths, signs, side): (Vec<f32>, _, _) = if look.is_mac() {
+        let widths = steps.iter().map(|step| mac_width(&step.name));
+        (widths.collect(), steps.len(), MAC_SIGN)
+    } else {
+        let signed = steps.iter().take(1).map(|step| width(step) + SIGN);
+        let widths = signed.chain(steps.iter().skip(1).map(width));
+        (widths.collect(), 1, SIDE)
+    };
+    let chosen = look.is_mac().then(|| chosen(app, panel)).flatten();
+    let least = least(app, panel);
+    let end = chosen.as_ref().map_or(0.0, |(_, wide)| *wide);
+    let chosen = chosen.filter(|_| room >= least + end);
+    let end = if chosen.is_some() { end } else { 0.0 };
     // Where even the last one is cut, nothing stands before it.
-    let is_tight = room < least(app, panel);
-    let ribbon = ribbon(app, panel).filter(|_| room >= least(app, panel) + RIBBON);
-    let after = REST + if ribbon.is_some() { RIBBON } else { 0.0 };
+    let is_tight = room < least;
+    let ribbon = ribbon(app, panel).filter(|_| room >= least + end + RIBBON);
+    let after = REST + end + if ribbon.is_some() { RIBBON } else { 0.0 };
     let (has_first, from) = shown(&widths, room - after);
     let last = steps.len().saturating_sub(1);
     let mut row = rune::row()
@@ -246,14 +284,14 @@ fn parted(app: &App, panel: &Panel, room: f32) -> El {
             } else {
                 app.icon_of_path(&step.path)
             };
-            let own = app.place_sign(&step.path, icon, SIDE);
+            let own = app.place_sign(&step.path, icon, side);
             let ink = if at == last && !look.is_mac() {
                 c.accent_text
             } else {
                 c.quiet
             };
             own.filter(|_| !is_smart)
-                .unwrap_or_else(|| rune::icon(icon, SIDE).color(ink))
+                .unwrap_or_else(|| rune::icon(icon, side).color(ink))
         });
         let el = crumb(look, id, &step.name, sign, step);
         let el = files::lands(app, el, files::Target::Folder(step.path.clone()));
@@ -262,6 +300,9 @@ fn parted(app: &App, panel: &Panel, room: f32) -> El {
         } else {
             el
         });
+    }
+    if let (Some((chosen, _)), Some(last)) = (chosen, steps.last()) {
+        row = row.child(chevron(look, id, last, None)).child(chosen);
     }
     // The room after the path is where one presses to type another. Where there is none, the
     // menu of a folder and the keys have it.
@@ -284,6 +325,32 @@ fn parted(app: &App, panel: &Panel, room: f32) -> El {
     } else {
         row.children(ribbon).children(rest)
     }
+}
+
+/// The one thing that is chosen in `panel` as the last step of its path, which Finder shows there,
+/// and how wide it is. It says what it is and is no way to anywhere.
+fn chosen(app: &App, panel: &Panel) -> Option<(El, f32)> {
+    let tab = panel.tab();
+    let paths = tab.is_real() && !tab.hides_list() && tab.choice.marks.len() == 1;
+    let id = paths.then(|| tab.choice.marks.iter().next()).flatten()?;
+    let item = tab.item(id)?;
+    let name = item.text().into_owned();
+    let wide = mac_width(&name);
+    let sign = crate::inspect::sign_apart(app, tab, id, &item, MAC_SIGN);
+    let quiet = app.look.colors.quiet;
+    let row = rune::row()
+        .key(format!("crumb-chosen/{}", panel.id))
+        .h(24.0)
+        .px(MAC_AROUND)
+        .gap(MAC_GAP)
+        .items_center()
+        .child(sign)
+        .child(
+            line(name, super::MAC_SMALL, quiet)
+                .truncate_middle()
+                .max_w(NAME),
+        );
+    Some((row, wide))
 }
 
 /// The ribbon that adds the folder of `panel` to the bookmarks and takes it away again. Where the
@@ -354,16 +421,24 @@ fn chevron(look: &Look, panel: u64, step: &Step, next: Option<&Step>) -> El {
     let key = format!("below/{panel}/{}", step.path.display());
     let (hook, folder) = (key.clone(), step.path.clone());
     let next = next.map(|step| step.path.clone());
+    let (side, over, sign) = if look.is_mac() {
+        let sign = rune::icon(&icons::CHEVRON_RIGHT, MAC_CHEVRON).icon_stroke_scale(MAC_BOLD);
+        let over = (MAC_HIT - MAC_BETWEEN) / 2.0;
+        (MAC_HIT, over, sign.color(look.colors.quiet))
+    } else {
+        let sign = rune::icon(&icons::CHEVRON_RIGHT, 12.0);
+        (24.0, 5.0, sign.color(look.colors.faint))
+    };
     let button = rune::row()
         .key(key)
         // A finger's worth, over the empty ends of the steps beside it.
-        .size(24.0, 24.0)
-        .mx(-5.0)
+        .size(side, side)
+        .mx(-over)
         .center()
         .radius(look.corner(4.0))
         .role("button")
         .label(format!("What is in {}", step.name))
-        .child(rune::icon(&icons::CHEVRON_RIGHT, 12.0).color(look.colors.faint));
+        .child(sign);
     look.answers(button, None)
         .focusable(false)
         .on_press(move |app: &mut App, _: &mut Tx| {
@@ -376,7 +451,7 @@ fn crumb(look: &Look, panel: u64, name: &str, sign: Option<El>, step: &Step) -> 
     let ([high, around, gap], font, ink) = match look.style {
         Style::Own => ([26.0, 7.0, 6.0], look.label(), c.ink),
         Style::Windows => ([24.0, 8.0, 6.0], look.label(), c.ink),
-        Style::Mac => ([24.0, 5.0, 5.0], super::MAC_SMALL, c.quiet),
+        Style::Mac => ([24.0, MAC_AROUND, MAC_GAP], super::MAC_SMALL, c.quiet),
     };
     let to = step.path.clone();
     let (aside, own) = (to.clone(), to.clone());

@@ -17,6 +17,7 @@ use maia_base::can;
 use maia_base::time::{self, Patterns, Room};
 use maia_config::{Keymap, Settings};
 use maia_desktop::appearance::Appearance;
+use maia_fs::look::Folders;
 use maia_theme::{Colors, OF_MAC, OF_WINDOWS, Theme};
 use maia_ui::Style;
 
@@ -193,6 +194,47 @@ pub fn set_boxes(settings: &mut Settings, on: bool) {
     match worn(settings) {
         Style::Mac => settings.mac_selection_boxes = on,
         _ => settings.selection_boxes = on,
+    }
+}
+
+/// Whether folders stand before files, in the style that is worn.
+pub fn has_folders_first(settings: &Settings) -> bool {
+    match worn(settings) {
+        Style::Mac => settings.mac_folders_first,
+        _ => settings.folders_first,
+    }
+}
+
+/// Where folders stand, in the style that is worn: among the files as in Finder, or after them.
+pub fn folders(settings: &Settings) -> Folders {
+    match worn(settings) {
+        _ if has_folders_first(settings) => Folders::First,
+        Style::Mac => Folders::Among,
+        _ => Folders::Last,
+    }
+}
+
+/// Sets [`has_folders_first`] for the style that is worn.
+pub fn set_folders_first(settings: &mut Settings, on: bool) {
+    match worn(settings) {
+        Style::Mac => settings.mac_folders_first = on,
+        _ => settings.folders_first = on,
+    }
+}
+
+/// Whether what is in folders is added up, in the style that is worn.
+pub fn adds_up(settings: &Settings) -> bool {
+    match worn(settings) {
+        Style::Mac => settings.mac_folder_sizes,
+        _ => settings.folder_sizes,
+    }
+}
+
+/// Sets [`adds_up`] for the style that is worn.
+pub fn set_adds_up(settings: &mut Settings, on: bool) {
+    match worn(settings) {
+        Style::Mac => settings.mac_folder_sizes = on,
+        _ => settings.folder_sizes = on,
     }
 }
 
