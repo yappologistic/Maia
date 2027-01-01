@@ -55,19 +55,14 @@ pub fn stand_in(app: &App) -> Option<El> {
         return None;
     }
     let [x, side] = LIGHTS;
-    let light = |ink: u32| {
-        rune::el()
-            .size(side, side)
-            .radius(side)
-            .fill(Color::srgb(ink))
-    };
+    let light = |ink| rune::el().size(side, side).radius(side).fill(ink);
     let lights = rune::row()
         .key("lights")
         .pin(Some(x), Some((BAR - side) / 2.0), None, None)
         .gap(9.0)
         .inert()
         .a11y_hidden()
-        .children([0xff_5f57, 0xfe_bc2e, 0x28_c840].map(light));
+        .children(maia_theme::window_buttons().map(light));
     Some(lights)
 }
 
@@ -91,6 +86,23 @@ fn on_glass(look: &Look, el: El) -> El {
     Glass::regular().capsule().on(el, around(look))
 }
 
+/// The ink of what stands on the glass of a toolbar, and of what cannot be pressed there.
+pub(super) fn bar_inks(look: &Look) -> [Color; 2] {
+    let c = &look.colors;
+    match (c.strong, c.dark) {
+        (true, _) => [c.ink, c.quiet],
+        (false, true) => [Color::WHITE.alpha(0.9), Color::WHITE.alpha(0.31)],
+        (false, false) => [Color::BLACK.alpha(0.7), Color::BLACK.alpha(0.255)],
+    }
+}
+
+/// The ground of a button that is on.
+fn lit(look: &Look) -> Color {
+    look.colors
+        .ink
+        .alpha(if look.colors.dark { 0.18 } else { 0.115 })
+}
+
 /// A button of the toolbar. It has no ground of its own until the pointer is on it.
 struct Tool<'a> {
     look: &'a Look,
@@ -101,6 +113,8 @@ struct Tool<'a> {
     on: Option<bool>,
     off: bool,
     wide: f32,
+    /// How large its sign is.
+    sign: f32,
     /// It opens a menu, which a small arrow beside its sign says.
     menu: bool,
 }
@@ -116,6 +130,7 @@ impl<'a> Tool<'a> {
             on: None,
             off: false,
             wide: TOOL[0],
+            sign: 20.0,
             menu: false,
         }
     }
@@ -131,20 +146,20 @@ impl<'a> Tool<'a> {
 
     fn el(self) -> El {
         let look = self.look;
-        let c = &look.colors;
-        let ink = if self.off { c.faint } else { c.ink };
+        let [ink, off] = bar_inks(look);
+        let ink = if self.off { off } else { ink };
         let arrow = self
             .menu
-            .then(|| rune::icon(&icons::CHEVRON_DOWN, 10.0).color(ink));
+            .then(|| rune::icon(&icons::CHEVRON_DOWN, 15.0).color(ink));
         let button = rune::row()
             .key(self.key)
             .size(self.wide, TOOL[1])
             .center()
-            .gap(3.0)
+            .gap(0.5)
             .radius(look.corner(TOOL[1] / 2.0))
             .role("button")
             .disabled(self.off)
-            .child(rune::icon(self.icon, 17.0).color(ink))
+            .child(rune::icon(self.icon, self.sign).color(ink))
             .children(arrow);
         let button = match self.on {
             Some(on) => button.checked(on),
@@ -154,10 +169,7 @@ impl<'a> Tool<'a> {
         if self.off {
             return button;
         }
-        let ground = (self.on == Some(true)).then(|| c.ink.alpha(0.1));
-        look.answers(button, ground)
-            .hover_fill(c.ink.alpha(if ground.is_some() { 0.12 } else { 0.05 }))
-            .press_fill(c.ink.alpha(0.16))
+        look.answers(button, (self.on == Some(true)).then(|| lit(look)))
     }
 }
 
@@ -177,12 +189,26 @@ pub fn toggle(app: &App) -> El {
         .on_press(|app: &mut App, tx: &mut Tx| app.run(Command::ToggleSidebar, tx))
 }
 
-/// The line between two parts of a panel.
-fn rule(look: &Look) -> El {
-    rune::el()
-        .w_full()
-        .h(1.0)
-        .child(rune::el().w_full().h(look.hair()).fill(look.colors.line))
+/// The line between a list and what is at its edge, for the lower end of something above the list
+/// or the upper end of something below it. Finder draws it in two halves of a point: the one at
+/// the list is the weaker one where it is at the foot, and the farther one at the head.
+pub fn rule(look: &Look, is_above: bool) -> El {
+    let line = look.colors.line;
+    let half = |share: f32| {
+        rune::el()
+            .w_full()
+            .h(0.5)
+            .fill(line.alpha((line.a * share).min(1.0)))
+    };
+    let whole = rune::col().h(1.0).inert();
+    if is_above {
+        whole
+            .pin(Some(0.0), None, Some(0.0), Some(0.0))
+            .child(half(0.6))
+            .child(half(1.4))
+    } else {
+        whole.w_full().child(half(1.4)).child(half(0.6))
+    }
 }
 
 /// A small button with `icon` that is not on glass.

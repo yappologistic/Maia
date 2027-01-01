@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-use maia_base::{can, say, time};
+use maia_base::time::Room;
+use maia_base::{can, say};
 use maia_ui::{
     Button, Dialog as Sheet, IconButton, Kind, Look, drive_sign, hairline, icons, line, style,
     words,
@@ -246,10 +247,9 @@ impl Properties {
 
     fn dates(app: &App, facts: &Facts) -> Vec<El> {
         let look = &app.look;
-        let pattern = &app.settings.date_format;
         let of = |label: &str, at: Option<i64>| {
             let at = at?;
-            let written = time::date(at, pattern);
+            let written = app.dated(at, Room::Wide);
             Some(fact(
                 look,
                 label,

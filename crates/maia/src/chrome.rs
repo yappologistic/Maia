@@ -5,6 +5,7 @@ mod dock;
 mod foot;
 mod kinds;
 mod mac;
+mod menubar;
 mod path;
 mod side;
 mod tabs;
@@ -15,9 +16,10 @@ pub use commands::{commands, head_high};
 pub use dock::{Docking, docking};
 pub use foot::foot;
 pub use kinds::Kinds;
+pub use menubar::{MenuBar, menus};
 pub use side::{FILTER as SIDE_FILTER, side};
 pub use tabs::{Held, Revealed, strip_at};
-pub use title::{menus, title, titlebar};
+pub use title::{title, titlebar};
 pub use tools::{TINY, filter_key, tools};
 
 use maia_ui::{Look, style};
@@ -27,7 +29,7 @@ use crate::app::App;
 use crate::frame::Rect;
 use crate::panel::Panel;
 
-pub use mac::SMALL as MAC_SMALL;
+pub use mac::{SMALL as MAC_SMALL, rule as mac_rule};
 
 /// How high the foot of a panel is.
 pub fn foot_high(look: &Look) -> f32 {

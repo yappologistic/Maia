@@ -42,6 +42,11 @@ const STRONGER: [([u32; 2], [u32; 2]); 8] = [
     ([0xf74f9e, 0xf74f9e], [0xcf307a, 0xd4317d]),
 ];
 
+/// The three buttons of a window of macOS, for pictures of one that is drawn elsewhere.
+pub fn window_buttons() -> [Color; 3] {
+    [0xff5f57, 0xfebc2e, 0x28c840].map(Color::srgb)
+}
+
 /// How much black or white is in each of these, in the same order.
 type Shares = [f32; 4];
 

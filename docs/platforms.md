@@ -8,8 +8,9 @@ what it does to a computer, where it keeps its things, and what differs.
 A file manager has your files in its hands. These rules hold everywhere, and tests hold them.
 
 - **It runs as you.** No service, no driver, nothing that starts with the computer. Maia never asks for an
-  administrator, but for trying again what was refused, on Linux and Windows, when you choose that yourself. Even
-  then Maia does not get the rights: the system asks you, and does that one thing.
+  administrator, but for trying again what was refused, on Linux and Windows, and for *Run as Administrator* in the
+  menu of a program on Windows, when you choose that yourself. Even then Maia does not get the rights: the system
+  asks you, and does that one thing.
 - **It puts itself nowhere but its folder.** It registers no file types, adds nothing to Explorer or Finder,
   and leaves `PATH` and the default programs alone. The one exception is macOS, where *Open With* lists Maia for
   folders. It opens folders for other programs once you turn that on, and gives back what was there before. What
@@ -139,6 +140,9 @@ It is written for you alone, without an administrator:
 
 What was there before is kept in `finder.json` beside Maia's other data until it goes back. What another program
 has put there since stays, and an application that is no longer there is not named again: Finder is.
+
+One thing is left on macOS 13 to 15: Launch Services has no way to forget a choice, so after the switch was on it names
+Finder for folders where it named nobody before. Folders open in Finder either way.
 
 Maia has to be in the Applications folder, or another that it stays in, to turn it on. When you put Maia in the
 Trash without turning it off, macOS uses Finder again by itself. To take the settings away by hand, put Maia in the

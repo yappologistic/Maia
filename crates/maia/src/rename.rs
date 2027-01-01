@@ -57,6 +57,19 @@ fn trouble(tab: &Tab, path: &Path, name: &str) -> Option<String> {
 }
 
 impl App {
+    /// What was just made gets its name once it is in the list.
+    pub fn poll_name_next(&mut self, tx: &mut Tx) {
+        let here = |path: &PathBuf| self.tab().cursor_path().as_ref() == Some(path);
+        if self.underway.name_next.as_ref().is_some_and(here)
+            && let Some(path) = self.underway.name_next.take()
+        {
+            self.rename_here(path, tx);
+        } else if !self.tab().awaits() {
+            // Something else was chosen meanwhile, and that is no moment to ask for a name.
+            self.underway.name_next = None;
+        }
+    }
+
     /// Lets the name of `path` be changed in the list of the tab in front.
     pub fn rename_here(&mut self, path: PathBuf, tx: &mut Tx) {
         let name = path

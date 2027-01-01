@@ -2,10 +2,10 @@
 //! find something in it, on glass. What there is no room for is in the menu at its end.
 
 use maia_config::Command;
-use maia_ui::{icons, line};
+use maia_ui::{Look, icons, line};
 use rune::{El, Icon, TextStyle, Tx};
 
-use super::{ABOVE, GLASS, TOOL, Tool, on_glass, toggle};
+use super::{ABOVE, GLASS, TOOL, Tool, bar_inks, on_glass, toggle};
 use crate::app::App;
 use crate::chrome::commands::press;
 use crate::chrome::tools::{self, is_filtered, split_command};
@@ -17,25 +17,35 @@ use crate::panel::Panel;
 use crate::panels::Id;
 
 /// The name of the folder.
-const TITLE: TextStyle = TextStyle::new(15.0, 700.0).lh(20.0);
+const TITLE: TextStyle = TextStyle::new(15.0, 600.0).lh(20.0);
 /// The room that a name has at least before a group gives way, and what is before it.
 const NAME: f32 = 90.0;
-const BEFORE: f32 = 8.0;
+const BEFORE: f32 = 12.0;
 /// Between two groups.
-const APART: f32 = 12.0;
-/// Around the buttons of a group, and between two of them.
-const AROUND: f32 = 3.0;
-const BETWEEN: f32 = 2.0;
+const APART: f32 = 18.0;
 /// The button of the menu of views, which has an arrow too.
-const MENU: f32 = 46.0;
+const MENU: f32 = 43.5;
+/// The button that brings the field, which is as wide as it is high.
+const ROUND: f32 = 37.0;
 /// The field, and the least of it that can be typed in.
 const FIELD: f32 = 220.0;
 const LEAST: f32 = 120.0;
 
+/// How the buttons of a group stand: the room at its ends, and between two.
+type Stand = [f32; 2];
+/// Of buttons that are parts of one choice.
+const CHOICE: Stand = [3.0, 2.0];
+/// Of Back and Forward.
+const WAYS: Stand = [1.5, 2.0];
+/// Of one by itself.
+const ALONE: Stand = [1.5, 0.0];
+/// Of buttons that each do something else.
+const DEEDS: Stand = [1.0, 3.0];
+
 /// How wide a group of buttons with these widths is.
-fn group_of(widths: &[f32]) -> f32 {
-    let gaps = widths.len().saturating_sub(1) as f32 * BETWEEN;
-    widths.iter().sum::<f32>() + gaps + 2.0 * AROUND
+fn group_of(widths: &[f32], [around, between]: Stand) -> f32 {
+    let gaps = widths.len().saturating_sub(1) as f32 * between;
+    widths.iter().sum::<f32>() + gaps + 2.0 * around
 }
 
 /// What a toolbar has room for.
@@ -107,21 +117,25 @@ impl Fit {
     /// The least that all of it takes, with the name of the folder.
     fn taken(&self, asks: Asks) -> f32 {
         let [tool, _] = TOOL;
-        let ways = if self.ways { group_of(&[tool; 2]) } else { 0.0 };
+        let ways = if self.ways {
+            group_of(&[tool; 2], WAYS)
+        } else {
+            0.0
+        };
         let name = if self.field.is_some() && !self.ways {
             0.0
         } else {
             NAME
         };
-        let mut all = ways + BEFORE + name + group_of(&vec![tool; self.deeds()]) + APART;
+        let mut all = ways + BEFORE + name + group_of(&vec![tool; self.deeds()], DEEDS) + APART;
         if self.modes {
-            all += group_of(&[tool; 4]) + APART;
+            all += group_of(&[tool; 4], CHOICE) + APART;
         }
         if self.view {
-            all += group_of(&[MENU]) + APART;
+            all += group_of(&[MENU], CHOICE) + APART;
         }
         if asks.is_list {
-            all += self.field.unwrap_or(GLASS) + APART;
+            all += self.field.unwrap_or(ROUND) + APART;
         }
         all
     }
@@ -132,9 +146,9 @@ impl Fit {
 pub fn bar(app: &App, panel: &Panel, rect: Rect, lead: f32) -> El {
     let (look, tab, id) = (&app.look, panel.tab(), panel.id);
     let is_first = rect.x <= 0.0 && rect.y <= 0.0;
-    let own = is_first.then(|| group(app, [toggle(app)]));
+    let own = is_first.then(|| group(app, ALONE, [toggle(app)]));
     let start = if is_first { lead } else { ABOVE };
-    let used = start + ABOVE + if is_first { GLASS + 4.0 + ABOVE } else { 0.0 };
+    let used = start + ABOVE + if is_first { ROUND + ABOVE } else { 0.0 };
     let is_list = !tab.hides_list();
     let filters = is_filtered(tab) || app.underway.filtering == Some(id);
     let split = split_command(app, id);
@@ -147,7 +161,7 @@ pub fn bar(app: &App, panel: &Panel, rect: Rect, lead: f32) -> El {
     let ways = fit.ways.then(|| {
         let back = way(app, id, Command::Back, &icons::CHEVRON_LEFT);
         let forward = way(app, id, Command::Forward, &icons::CHEVRON_RIGHT);
-        group(app, [back, forward])
+        group(app, WAYS, [back.child(parting(look)), forward])
     });
     let deeds = [
         fit.make.then(|| make(app, panel)),
@@ -162,25 +176,7 @@ pub fn bar(app: &App, panel: &Panel, rect: Rect, lead: f32) -> El {
         }),
         Some(more(app, id)),
     ];
-    let search = is_list.then(|| match fit.field {
-        Some(wide) => {
-            let field = tools::field(app, panel, wide - 20.0, filters);
-            let field = rune::row().h(GLASS).px(10.0).items_center().child(field);
-            on_glass(look, field)
-        }
-        None => {
-            let command = Command::FocusFilter;
-            let tool = Tool {
-                name: "Filter".into(),
-                ..Tool::of(app, id, command, &icons::SEARCH)
-            };
-            let tool = tool.el().on_press(move |app: &mut App, tx: &mut Tx| {
-                app.panels.focus(id);
-                app.run(command, tx);
-            });
-            group(app, [tool])
-        }
-    });
+    let search = is_list.then(|| search(app, panel, fit.field, filters));
     rune::row()
         .key(format!("tools/{id}"))
         .size(rect.w, BAR)
@@ -193,27 +189,60 @@ pub fn bar(app: &App, panel: &Panel, rect: Rect, lead: f32) -> El {
         .children(ways)
         .child(title(app, panel))
         .children(fit.modes.then(|| modes(app, panel).ml(APART)))
-        .children(fit.view.then(|| group(app, [view(app, panel)]).ml(APART)))
-        .child(group(app, deeds.into_iter().flatten()).ml(APART))
+        .children(
+            fit.view
+                .then(|| group(app, CHOICE, [view(app, panel)]).ml(APART)),
+        )
+        .child(group(app, DEEDS, deeds.into_iter().flatten()).ml(APART))
         .children(search.map(|search| search.ml(APART)))
 }
 
+/// The field that filters the list, `wide` points wide and in use while it `filters`, or the
+/// button that brings it.
+fn search(app: &App, panel: &Panel, wide: Option<f32>, filters: bool) -> El {
+    if let Some(wide) = wide {
+        let field = tools::field(app, panel, wide - 20.0, filters);
+        let field = rune::row().h(GLASS).px(10.0).items_center().child(field);
+        return on_glass(&app.look, field);
+    }
+    let (id, command) = (panel.id, Command::FocusFilter);
+    let tool = Tool {
+        name: "Filter".into(),
+        sign: 20.0,
+        ..Tool::of(app, id, command, &icons::SEARCH)
+    };
+    let tool = tool.el().on_press(move |app: &mut App, tx: &mut Tx| {
+        app.panels.focus(id);
+        app.run(command, tx);
+    });
+    group(app, ALONE, [tool])
+}
+
 /// Buttons on one piece of glass.
-fn group(app: &App, tools: impl IntoIterator<Item = El>) -> El {
+fn group(app: &App, [around, between]: Stand, tools: impl IntoIterator<Item = El>) -> El {
     let row = rune::row()
         .h(GLASS)
-        .px(AROUND)
-        .gap(BETWEEN)
+        .px(around)
+        .gap(between)
         .items_center()
         .children(tools);
     on_glass(&app.look, row)
+}
+
+/// The line between a button and the next, which neither of them covers.
+fn parting(look: &Look) -> El {
+    rune::el()
+        .pin(None, Some(4.0), Some(-1.5), Some(4.0))
+        .w(1.0)
+        .inert()
+        .fill(look.colors.hover)
 }
 
 /// The name of the folder. All of it moves the window, and its menu has what the path has.
 fn title(app: &App, panel: &Panel) -> El {
     let (tab, id) = (panel.tab(), panel.id);
     let path = tab.path.clone();
-    let name = line(app.title_of(tab), TITLE, app.title_ink())
+    let name = line(app.title_of(tab), TITLE, bar_inks(&app.look)[0])
         .truncate()
         .min_w(0.0);
     let row = rune::row()
@@ -238,7 +267,10 @@ fn title(app: &App, panel: &Panel) -> El {
 /// Back or Forward, which says where it leads. Held or pressed with the other button it shows all
 /// places on that way.
 fn way(app: &App, id: Id, command: Command, icon: &'static Icon) -> El {
-    let tool = Tool::of(app, id, command, icon);
+    let tool = Tool {
+        sign: 25.0,
+        ..Tool::of(app, id, command, icon)
+    };
     let Some(to) = app.leads(id, command) else {
         return Tool { off: true, ..tool }.el();
     };
@@ -281,17 +313,23 @@ fn modes(app: &App, panel: &Panel) -> El {
             mode == Mode::Stack,
         ),
     ];
-    let tools = all.map(|(command, icon, is_on)| {
+    let chosen = all.iter().position(|(_, _, is_on)| *is_on);
+    let tools = all.into_iter().enumerate();
+    let tools = tools.map(|(at, (command, icon, is_on))| {
         let tool = Tool {
             on: Some(is_on),
             ..Tool::of(app, id, command, icon)
         };
-        tool.el().on_press(move |app: &mut App, tx: &mut Tx| {
+        let tool = tool.el().on_press(move |app: &mut App, tx: &mut Tx| {
             app.panels.focus(id);
             app.run(command, tx);
-        })
+        });
+        // There is a line between two of which neither is the chosen one.
+        let is_last = at + 1 == 4;
+        let has_line = !is_last && chosen != Some(at) && chosen != Some(at + 1);
+        tool.children(has_line.then(|| parting(&app.look)))
     });
-    group(app, tools)
+    group(app, CHOICE, tools)
 }
 
 /// The button of the menu of all views, of the order and of the groups.
