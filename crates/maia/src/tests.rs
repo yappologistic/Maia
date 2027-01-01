@@ -348,7 +348,7 @@ impl Stage {
     }
 
     /// Goes to a folder of the home folder.
-    fn go(&mut self, name: &str) {
+    pub fn go(&mut self, name: &str) {
         let to = crate::tab::Moment::new(self.path(name));
         let id = self.app().panels.active();
         self.app().go(id, to);

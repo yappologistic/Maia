@@ -66,6 +66,11 @@ pub(crate) fn properties(_: &Tools, _: &[PathBuf]) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
+/// Never asked for: `can::RUN_AS_ADMINISTRATOR`.
+pub(crate) fn run_as_administrator(_: &Tools, _: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
 /// Opens `path` with what is for it. A folder goes to the Finder, whoever has folders by now: that
 /// may be Maia, and what it hands on, such as the Trash, would come back to it without end.
 pub(crate) fn open(tools: &Tools, path: &Path) -> io::Result<()> {

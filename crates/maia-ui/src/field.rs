@@ -206,7 +206,7 @@ impl<'a> TextField<'a> {
         let sign = self.icon.map(|icon| rune::icon(icon, size).color(c.quiet));
         let field = rune::row()
             .key(format!("{}/field", self.key))
-            .h(style::HIGH)
+            .h(look.high())
             .min_w(0.0)
             .gap(if self.large { 12.0 } else { 7.0 })
             .items_center()
@@ -222,7 +222,13 @@ impl<'a> TextField<'a> {
             } else {
                 look.field_ground()
             };
-            look.typing(field.pl(9.0).pr(5.0), &self.key, self.wrong, ground)
+            let field = look.typing(field.pl(9.0).pr(5.0), &self.key, self.wrong, ground);
+            if self.on_window && look.is_mac() {
+                // In the sidebar it is round at its ends, and its ground says that it is one.
+                field.radius(look.within(look.high() / 2.0, 0.0))
+            } else {
+                field
+            }
         }
     }
 
@@ -302,7 +308,7 @@ pub fn secret_field<S: 'static>(
         .on_submit(done);
     let field = rune::row()
         .key(format!("{key}/field"))
-        .h(style::HIGH)
+        .h(look.high())
         .min_w(0.0)
         .items_center()
         .child(typed(look, input, hint));
@@ -318,7 +324,7 @@ fn typed(look: &Look, input: El, hint: impl Into<String>) -> El {
         .caret_color(c.accent)
         .no_focus_ring()
         // All of the field can be pressed, not only the line in it.
-        .py((style::HIGH - LINE) / 2.0)
+        .py((look.high() - LINE) / 2.0)
         .min_w(0.0)
         .grow(1.0)
 }

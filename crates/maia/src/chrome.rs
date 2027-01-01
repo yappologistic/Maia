@@ -4,6 +4,8 @@ mod commands;
 mod dock;
 mod foot;
 mod kinds;
+mod mac;
+mod menubar;
 mod path;
 mod side;
 mod tabs;
@@ -14,7 +16,45 @@ pub use commands::{commands, head_high};
 pub use dock::{Docking, docking};
 pub use foot::foot;
 pub use kinds::Kinds;
+pub use menubar::{MenuBar, menus};
 pub use side::{FILTER as SIDE_FILTER, side};
 pub use tabs::{Held, Revealed, strip_at};
-pub use title::{menus, title, titlebar};
+pub use title::{title, titlebar};
 pub use tools::{TINY, filter_key, tools};
+
+use maia_ui::{Look, style};
+use rune::{Cx, El};
+
+use crate::app::App;
+use crate::frame::Rect;
+use crate::panel::Panel;
+
+pub use mac::{SMALL as MAC_SMALL, rule as mac_rule};
+
+/// How high the foot of a panel is.
+pub fn foot_high(look: &Look) -> f32 {
+    if look.is_mac() {
+        mac::FOOT
+    } else {
+        style::FOOT
+    }
+}
+
+/// Prepares the window for the toolbars of the style of macOS; see [`mac_head`] for what it returns.
+pub fn mac_lead(app: &App, cx: &mut Cx<App>) -> f32 {
+    mac::lead(app, cx)
+}
+
+/// The system's own buttons in a picture of the style of macOS that another system draws.
+pub fn mac_lights(app: &App) -> Option<El> {
+    mac::stand_in(app)
+}
+
+/// The toolbar of `panel` in the style of macOS, and its tabs where it has several.
+pub fn mac_head(app: &App, panel: &Panel, rect: Rect, lead: f32) -> El {
+    let tabs = (panel.tabs().len() > 1).then(|| mac::strip(app, panel, rect.w));
+    rune::col()
+        .w(rect.w)
+        .child(mac::bar(app, panel, rect, lead))
+        .children(tabs)
+}

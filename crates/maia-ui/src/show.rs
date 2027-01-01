@@ -141,8 +141,12 @@ pub fn key_caps(look: &Look, keys: &[String]) -> El {
 }
 
 /// `keys` at the end of a line that does what they do: as they are on a keyboard, or in the manner
-/// of Windows as quiet words.
+/// of Windows as quiet words, and in that of macOS as signs one after the other.
 pub(crate) fn keys_at_end(look: &Look, keys: &[String]) -> El {
+    if look.is_mac() {
+        let signs: String = keys.iter().map(|key| cap(key)).collect();
+        return line(signs, look.label(), look.colors.quiet).a11y_hidden();
+    }
     if !look.is_windows() {
         return key_caps(look, keys);
     }
@@ -225,6 +229,20 @@ pub fn meter(look: &Look, share: f32, color: Color) -> El {
 /// How far something is that goes on, from 0 to 1. In the manner of Windows the way that is still
 /// to go is a thin line.
 pub fn progress(look: &Look, share: f32, color: Color) -> El {
+    if look.is_mac() {
+        // The line around it stays where nothing is done yet, and what is done lies over it.
+        let way = rune::el()
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .radius(look.corner(4.0))
+            .fill(look.mac_card())
+            .border(1.0, look.mac_frame());
+        let done = rune::el()
+            .h_full()
+            .w_frac(share.clamp(0.0, 1.0))
+            .radius(look.corner(4.0))
+            .fill(color);
+        return rune::el().w_full().h(8.0).child(way).child(done);
+    }
     if !look.is_windows() {
         return meter(look, share, color);
     }

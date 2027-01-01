@@ -25,4 +25,22 @@ if otool -L "$program" | tail -n +2 | grep -vE '^\s*(/usr/lib/|/System/Library/)
   echo "it needs libraries that a Mac does not have" >&2
   exit 1
 fi
+# That the menus at the top of the screen are there shows only in a window, so this is for a machine
+# that nobody sits at.
+if [ -n "${CI:-}" ]; then
+  mkdir "$work/home"
+  HOME=$work/home "$program" "$work/home" &
+  maia=$!
+  menus=
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    sleep 2
+    menus=$(osascript -e 'tell application "System Events" to get name of menu bar items of menu bar 1 of process "maia"' || true)
+    case $menus in *File*Edit*View*Go*Tools*Window*Help*) break ;; esac
+  done
+  kill "$maia"
+  case $menus in
+    *File*Edit*View*Go*Tools*Window*Help*) ;;
+    *) echo "the menus at the top of the screen are: $menus" >&2; exit 1 ;;
+  esac
+fi
 echo "Maia.app runs from the disk image"

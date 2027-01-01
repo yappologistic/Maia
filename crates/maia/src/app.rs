@@ -15,6 +15,7 @@ use maia_fs::smart::SmartFolder;
 use maia_ui::{Look, Style, icons};
 use rune::{Icon, Tx, WakeKey};
 
+use crate::chrome::MenuBar;
 use crate::dress::{Calm, Signs, dress};
 use crate::engines::{Engines, Surroundings};
 use crate::find::Kept;
@@ -97,6 +98,8 @@ pub struct App {
     pub pages: Pages,
     /// What later launches and other programs ask.
     pub requests: Requests,
+    /// What the menus at the top of the screen say.
+    pub menu_bar: MenuBar,
     /// Drives and other places, and what is under way with them.
     pub places: Places,
     /// What the columns, and pictures by day, keep besides the tabs.
@@ -183,6 +186,7 @@ impl App {
             ),
             pages: Pages::new(session.page_share, session.page_fills),
             requests: Requests::default(),
+            menu_bar: MenuBar::default(),
             places: Places::default(),
             views: Views::default(),
             picking: None,
@@ -695,20 +699,8 @@ impl App {
         self.poll_name_next(tx);
         // After all that takes answers in.
         changed |= self.poll_quit(tx);
+        self.poll_menu_bar(clock, tx);
         changed
-    }
-
-    /// What was just made gets its name once it is in the list.
-    fn poll_name_next(&mut self, tx: &mut Tx) {
-        let here = |path: &PathBuf| self.tab().cursor_path().as_ref() == Some(path);
-        if self.underway.name_next.as_ref().is_some_and(here)
-            && let Some(path) = self.underway.name_next.take()
-        {
-            self.rename_here(path, tx);
-        } else if !self.tab().awaits() {
-            // Something else was chosen meanwhile, and that is no moment to ask for a name.
-            self.underway.name_next = None;
-        }
     }
 
     /// Says what could not be opened.

@@ -226,6 +226,7 @@ case "$A" in
   aarch64) RUNTIME=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444 ;;
 esac
 AIT=${APPIMAGETOOL:-$(command -v appimagetool || true)}
+[ -z "$AIT" ] || AIT=$(readlink -f "$AIT")
 if [ -n "$AIT" ] && [ -n "${APPIMAGE_RUNTIME:-}" ]; then
   # A copy, so that what was checked is what is used.
   cp "$APPIMAGE_RUNTIME" "$W/runtime"
@@ -237,8 +238,14 @@ if [ -n "$AIT" ] && [ -n "${APPIMAGE_RUNTIME:-}" ]; then
   ln -s "$ID.png" "$R/.DirIcon"
   ln -s usr/bin/maia "$R/AppRun"
   # Without FUSE (a CI runner) appimagetool, itself an AppImage, unpacks and runs.
-  ARCH=$A APPIMAGE_EXTRACT_AND_RUN=1 "$AIT" --no-appstream --runtime-file "$W/runtime" "$R" "$OUT/Maia-$V-$A.AppImage" >/dev/null
-  chmod 755 "$OUT/Maia-$V-$A.AppImage"
+  # What programs that keep AppImages look for: the version, and where the newest one is. With
+  # the .zsync beside it they fetch only what has changed.
+  image=Maia-$V-$A.AppImage
+  (cd "$OUT" && ARCH=$A VERSION=$V APPIMAGE_EXTRACT_AND_RUN=1 "$AIT" --no-appstream \
+    --updateinformation "gh-releases-zsync|yappologistic|Maia|latest|Maia-*-$A.AppImage.zsync" \
+    --runtime-file "$W/runtime" "$R" "$image" >/dev/null)
+  [ -s "$OUT/$image.zsync" ] || { echo "appimagetool made no $image.zsync" >&2; exit 1; }
+  chmod 755 "$OUT/$image"
   echo "AppImage: Maia-$V-$A.AppImage"
 else
   echo "AppImage: skipped (no appimagetool, or no APPIMAGE_RUNTIME)"

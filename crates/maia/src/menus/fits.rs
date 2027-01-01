@@ -11,6 +11,9 @@ use super::chosen::{Chosen, Where, extension};
 use crate::app::App;
 use crate::tab::Tab;
 
+/// Programs and scripts that Windows starts with the rights of an administrator.
+const RAISED: [&str; 5] = ["exe", "com", "bat", "cmd", "msc"];
+
 impl App {
     /// Whether `command` fits the place and what is chosen there. What a command needs besides,
     /// a program or a repository, its own area knows.
@@ -142,6 +145,14 @@ fn fits_chosen(app: &App, command: Command, place: Where) -> Option<bool> {
         | Command::Compress7z
         | Command::CompressLocked => kept && app.has_targets(),
         Command::CopyTo => (real || tab.archive.is_some()) && app.has_targets(),
+        // A name that ends like a program is all the menu goes by: what is at the path is looked at
+        // when it is started.
+        Command::RunAsAdministrator => {
+            kept && chosen().one().is_some_and(|one| {
+                let ending = extension(one);
+                !one.is_folder() && RAISED.contains(&ending.as_str())
+            })
+        }
         Command::OpenWith => real && chosen().any(|one| !one.is_folder()),
         Command::ExtractHere => {
             tab.archive.is_some() || real && chosen().any(|one| one.kind() == Kind::Archive)

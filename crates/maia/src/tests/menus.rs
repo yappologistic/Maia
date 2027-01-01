@@ -577,3 +577,21 @@ fn a_press_beside_a_menu_closes_it() {
     assert!(second.is_some() && first != second);
     assert_eq!(stage.chosen(), ["b.txt"]);
 }
+
+#[test]
+fn only_one_program_is_offered_more_rights() {
+    let files = ["SETUP.EXE", "a.txt", "folder.exe/", "run.bat"];
+    let mut stage = Stage::new(&files);
+    for (chosen, is_one) in [
+        (&["SETUP.EXE"][..], true),
+        (&["run.bat"], true),
+        (&["a.txt"], false),
+        (&["folder.exe"], false),
+        (&["SETUP.EXE", "run.bat"], false),
+        (&[], false),
+    ] {
+        stage.select(chosen);
+        let offered = stage.app().can(Command::RunAsAdministrator);
+        assert_eq!(offered, is_one && can::RUN_AS_ADMINISTRATOR, "{chosen:?}");
+    }
+}

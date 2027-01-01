@@ -12,13 +12,20 @@ use crate::panel::Panel;
 use crate::panels::{Edge, Id};
 use crate::place;
 use crate::start::{gathered, shown};
-use crate::tab::Moment;
+use crate::tab::{Moment, Tab};
 
 /// What is opened at once. More is a slip of the hand.
 const MOST: usize = 30;
+/// How many chosen items are looked through to say whether they are bookmarks.
+const MANY: usize = 1000;
 /// How long a window that opens waits to hear whether its places are files. Every disk that is
 /// there says so long before.
 const ANSWERS: Duration = Duration::from_millis(150);
+
+/// Whether the folder that `tab` shows can be a bookmark itself.
+fn can_be_bookmarked(tab: &Tab) -> bool {
+    !tab.is_gathered && tab.archive.is_none() && tab.smart.is_none() && !place::is_drawn(&tab.path)
+}
 
 impl App {
     pub(super) fn run_go(&mut self, command: Command, tx: &mut Tx) -> bool {
@@ -183,7 +190,7 @@ impl App {
     }
 
     /// The folders that are chosen, or the one that is shown when nothing else is.
-    pub(super) fn to_bookmark(&self) -> Vec<PathBuf> {
+    pub(crate) fn to_bookmark(&self) -> Vec<PathBuf> {
         let tab = self.tab();
         let ids = tab.meant();
         let folders = ids
@@ -193,14 +200,26 @@ impl App {
         if !folders.is_empty() && tab.is_real() {
             return folders;
         }
-        let own = !tab.is_gathered
-            && tab.archive.is_none()
-            && tab.smart.is_none()
-            && !place::is_drawn(&tab.path);
+        let own = can_be_bookmarked(tab);
         own.then(|| tab.path.clone()).into_iter().collect()
     }
 
-    pub(super) fn is_bookmarked(&self, folders: &[PathBuf]) -> bool {
+    /// Whether [`App::to_bookmark`] has anything, without a list of it: the menus ask this again and
+    /// again, however many items are chosen.
+    pub(super) fn can_bookmark(&self) -> bool {
+        let tab = self.tab();
+        let is_folder = |id: &u32| tab.item(*id).is_some_and(|item| item.is_folder());
+        can_be_bookmarked(tab) || tab.is_real() && tab.meant().iter().any(is_folder)
+    }
+
+    /// Whether all of [`App::to_bookmark`] are bookmarks already. Never so of more than anybody
+    /// has looked through.
+    pub(super) fn shows_bookmarked(&self) -> bool {
+        let (_, count) = self.tab().first_meant(0);
+        count <= MANY && self.is_bookmarked(&self.to_bookmark())
+    }
+
+    pub(crate) fn is_bookmarked(&self, folders: &[PathBuf]) -> bool {
         let marks = &self.saved.bookmarks;
         !folders.is_empty() && folders.iter().all(|folder| marks.contains(folder))
     }

@@ -86,8 +86,13 @@ impl App {
     /// the first that a filter found.
     pub fn marks_cursor(&self, tab: &Tab, id: u32) -> bool {
         let is_let_go = || tab.choice.cursor == Some(id) && !tab.choice.marks.has(id);
+        // That of macOS has no such mark. It is there for an item that is not chosen, which only
+        // the keys can come to.
+        if self.look.is_mac() && tab.choice.marks.has(id) {
+            return false;
+        }
         let is_seen = self.input.by_keys
-            || !self.look.is_windows()
+            || self.look.style == maia_ui::Style::Own
             || is_let_go()
             || !tab.filter.text.is_empty();
         is_seen && tab.choice.shows_cursor(&tab.view, id)

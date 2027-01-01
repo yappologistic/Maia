@@ -266,7 +266,7 @@ pub fn view(app: &App, files: Rect, (wide, high): (f32, f32)) -> El {
             Some(left),
             None,
             Some(right),
-            Some(below + style::FOOT + 22.0),
+            Some(below + crate::chrome::foot_high(&app.look) + 22.0),
         )
         .px(style::GAP)
         .items_center()
