@@ -48,3 +48,45 @@ fn a_panel_with_no_room_for_it_keeps_the_folder_whole() {
         );
     }
 }
+
+#[test]
+fn the_path_goes_to_the_opened_folder_that_all_chosen_items_are_in() {
+    let files = ["in/deep/a.txt", "in/b.txt", "in/c.txt", "one.txt"];
+    let mut stage = styled((900.0, 560.0), &files);
+    let bare = steps(&mut stage);
+    stage.run(Command::ViewTree);
+    let folder = stage.item("in");
+    stage.click(&folder);
+    stage.press("alt right");
+    let with = |more: &[&str]| {
+        let more = more.iter().map(|name| (*name).to_owned());
+        bare.iter().cloned().chain(more).collect::<Vec<_>>()
+    };
+    stage.select(&["b.txt", "c.txt"]);
+    assert_eq!(steps(&mut stage), with(&["in"]));
+    stage.select(&["a.txt"]);
+    assert_eq!(steps(&mut stage), with(&["in", "deep", "a.txt"]));
+    stage.select(&["a.txt", "b.txt"]);
+    assert_eq!(steps(&mut stage), bare, "they are in two folders");
+    stage.select(&["one.txt"]);
+    assert_eq!(steps(&mut stage), with(&["one.txt"]));
+}
+
+#[test]
+fn in_a_narrow_window_folders_on_the_way_are_their_signs_alone() {
+    let folder = "a folder/another folder/and one more/the last one";
+    let at = |size| {
+        let mut stage = styled(size, &[&format!("{folder}/a.txt")]);
+        stage.go(folder);
+        let names = steps(&mut stage);
+        let links = stage.labels("link");
+        let count = links.iter().filter(|it| it.starts_with("Go to ")).count();
+        (names, count)
+    };
+    let (all, whole) = at((1400.0, 560.0));
+    assert!(all.ends_with(&["and one more".into(), "the last one".into()]));
+    let (few, count) = at((560.0, 420.0));
+    assert!(few.len() < all.len() && few.last() == all.last(), "{few:?}");
+    assert!(!few.contains(&"…".to_owned()), "{few:?}");
+    assert_eq!(count, whole, "each is there to be pressed");
+}
