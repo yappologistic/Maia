@@ -184,17 +184,23 @@ fn a_row_that_a_list_is_at_changes_only_in_this_style() {
     }
 }
 
+/// Every look with glass as macOS has it, and as it is where less transparency is wanted.
+fn with_glass() -> impl Iterator<Item = (String, Look)> {
+    looks().into_iter().flat_map(|(who, look)| {
+        [1.0, 0.0].map(|glass| {
+            let look = look.clone();
+            (format!("{who}, glass {glass}"), Look { glass, ..look })
+        })
+    })
+}
+
 #[test]
 fn words_on_glass_can_be_read_whatever_is_behind_it() {
-    for (who, plain) in looks() {
-        let look = Look {
-            glass: 1.0,
-            ..plain
-        }
-        .on_glass();
+    for (who, plain) in with_glass() {
+        let look = plain.on_glass();
         let c = &look.colors;
         let grounds = if look.has_glass() {
-            maia_theme::ends_of_glass(c.dark)
+            plain.ends_of_glass()
         } else {
             [c.raised; 2]
         };
@@ -204,9 +210,18 @@ fn words_on_glass_can_be_read_whatever_is_behind_it() {
                 ("quiet words", c.quiet),
                 ("a link", c.accent_text),
                 ("what is wrong", c.danger),
+                ("a warning", c.warn),
+                ("what is well", c.good),
             ] {
                 let got = contrast(seen(ink, ground), ground);
                 assert!(got >= 4.5, "{who}: {what} on glass {got:.2}");
+            }
+            for (what, on) in [
+                ("a button", look.mac_control()),
+                ("the main button", look.mac_main()),
+                ("a red button", look.mac_harm()),
+            ] {
+                read(&who, what, on.ink, on.rest, ground, 4.5);
             }
         }
     }
@@ -214,45 +229,29 @@ fn words_on_glass_can_be_read_whatever_is_behind_it() {
 
 #[test]
 fn a_red_button_can_be_read_on_glass_whatever_is_behind_it() {
-    for (who, plain) in looks() {
-        let look = Look {
-            glass: 1.0,
-            ..plain
-        };
+    for (who, look) in with_glass() {
         let harm = look.mac_harm();
-        for below in maia_theme::ends_of_glass(look.colors.dark) {
-            if !look.colors.strong {
-                read(
-                    &who,
-                    "a red button on glass",
-                    harm.ink,
-                    harm.rest,
-                    below,
-                    4.5,
-                );
-                read(&who, "the same pressed", harm.ink, harm.pressed, below, 4.5);
-            }
+        // Where no glass is drawn it lies on a solid ground, for which there is another test.
+        for below in look
+            .ends_of_glass()
+            .into_iter()
+            .filter(|_| look.has_glass())
+        {
+            let what = "a red button on glass";
+            read(&who, what, harm.ink, harm.rest, below, 4.5);
+            read(&who, "the same pressed", harm.ink, harm.pressed, below, 4.5);
         }
     }
 }
 
 #[test]
-fn who_wants_less_transparency_or_more_contrast_sees_through_nothing() {
-    for (who, look) in looks() {
-        let strong = look.colors.strong;
-        let (clear, flat) = (
-            Look {
-                glass: 1.0,
-                ..look.clone()
-            },
-            Look { glass: 0.0, ..look },
-        );
-        assert!(
-            !flat.has_glass() && flat.around().reduce_transparency,
-            "{who}"
-        );
-        assert_eq!(clear.has_glass(), !strong && maia_glass::DRAWN, "{who}");
-        assert_eq!(clear.around().increase_contrast, strong, "{who}");
+fn glass_knows_who_wants_less_transparency_or_more_contrast() {
+    for (who, look) in with_glass() {
+        let around = look.around();
+        assert_eq!(around.reduce_transparency, look.glass <= 0.0, "{who}");
+        assert_eq!(around.increase_contrast, look.colors.strong, "{who}");
+        // It has the glass of macOS for that, in menus and dialogs as in the toolbar.
+        assert_eq!(look.has_glass(), maia_glass::DRAWN, "{who}");
     }
 }
 
