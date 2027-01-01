@@ -28,6 +28,8 @@ pub struct Ground {
     through: bool,
     /// Whether the window has the keyboard.
     front: bool,
+    /// Whether the system rounds the window as one with a toolbar.
+    round: bool,
 }
 
 impl Default for Ground {
@@ -38,6 +40,7 @@ impl Default for Ground {
             there: Cell::new(false),
             through: false,
             front: true,
+            round: false,
         }
     }
 }
@@ -108,8 +111,19 @@ impl App {
         }
     }
 
+    /// Has the window the corners that belong to the style it is in. There is no window in a picture
+    /// or a test.
+    fn round_window(&mut self) {
+        let round = self.look.is_mac();
+        let is_known = round == self.ground.round || self.requests.window.get().is_none();
+        if !is_known && maia_desktop::window::round(round) {
+            self.ground.round = round;
+        }
+    }
+
     /// Asks for what is set, and takes in what the system has made of it.
     pub(crate) fn poll_ground(&mut self, tx: &mut Tx) -> bool {
+        self.round_window();
         let wanted = material(self.settings.window_ground);
         if wanted != self.ground.asked {
             self.ground.asked = wanted;
