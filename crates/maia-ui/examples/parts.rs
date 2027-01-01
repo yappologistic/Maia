@@ -343,6 +343,14 @@ fn compared(page: &Page) -> Vec<El> {
         473.0,
         slider.el(|_: &mut Page, _: f32, _: bool, _: &mut Tx| {}),
     );
+    for (row, share) in [0.4, 0.0, 1.0, 0.03].into_iter().enumerate() {
+        let bar = progress(look, share, look.colors.tint);
+        put(
+            0.0,
+            510.0 + 20.0 * row as f32,
+            rune::col().w(160.0).child(bar),
+        );
+    }
     parts
 }
 
