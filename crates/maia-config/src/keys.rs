@@ -272,35 +272,62 @@ impl Keymap {
         Self(keys.collect())
     }
 
-    /// The same with Return as Finder has it: it gives a file a name, and Command with the arrow down
-    /// opens it. Somebody who chose keys for one of the two has those, and the other as it was.
+    /// The same with the keys that Finder has for other things: Return gives a file a name, Command
+    /// with the arrow down opens it, and Command with 1 to 4 shows the folder as icons, as a list, in
+    /// columns or as a stack. Somebody who chose keys for one of the commands that would change has
+    /// those, and the other one as it was.
     pub fn as_in_finder(chosen: &BTreeMap<String, Vec<String>>) -> Self {
-        /// Opening has to have a key on every system, also where the style is only tried out.
-        const OPENS: &str = "Ctrl+Down";
         let mut keymap = Self::new(chosen);
-        let pair = [Command::Activate, Command::Rename];
-        let (Some(enter), Some(opens)) = (parse("Enter"), parse(OPENS)) else {
-            return keymap;
-        };
-        let is_free = |binding: &Binding, for_it| {
-            let owner = keymap.owner(binding, for_it);
-            owner.is_none_or(|owner| owner == Command::Activate)
-        };
-        let is_usual = pair.iter().all(|it| !chosen.contains_key(it.info().id));
-        if !is_usual || !is_free(&enter, Command::Rename) || !is_free(&opens, Command::Activate) {
-            return keymap;
-        }
-        for (command, bindings) in &mut keymap.0 {
-            match command {
-                Command::Activate => {
-                    bindings.retain(|binding| *binding != enter && *binding != opens);
-                    bindings.insert(0, opens.clone());
-                }
-                Command::Rename => bindings.insert(0, enter.clone()),
-                _ => {}
+        keymap.take_return(chosen);
+        for (written, from, to) in [
+            ("Ctrl+1", Command::Tab1, Command::ViewMedium),
+            ("Ctrl+2", Command::Tab2, Command::ViewTree),
+            ("Ctrl+3", Command::Tab3, Command::ViewColumns),
+            ("Ctrl+4", Command::Tab4, Command::ViewStack),
+        ] {
+            let is_usual = [from, to]
+                .iter()
+                .all(|it| !chosen.contains_key(it.info().id));
+            if let Some(keys) = parse(written).filter(|_| is_usual)
+                && keymap.owner(&keys, from).is_none()
+            {
+                keymap.give(&keys, from, to);
             }
         }
         keymap
+    }
+
+    /// Makes `keys`, which may be those of `from`, the first ones of `to`.
+    fn give(&mut self, keys: &Binding, from: Command, to: Command) {
+        for (command, bindings) in &mut self.0 {
+            if *command == from || *command == to {
+                bindings.retain(|binding| binding != keys);
+            }
+            if *command == to {
+                bindings.insert(0, keys.clone());
+            }
+        }
+    }
+
+    /// Gives Return to the command that gives a name.
+    fn take_return(&mut self, chosen: &BTreeMap<String, Vec<String>>) {
+        /// Opening has to have a key on every system, also where the style is only tried out.
+        const OPENS: &str = "Ctrl+Down";
+        let (from, to) = (Command::Activate, Command::Rename);
+        let (Some(enter), Some(opens)) = (parse("Enter"), parse(OPENS)) else {
+            return;
+        };
+        let is_free = |binding: &Binding, for_it| {
+            let owner = self.owner(binding, for_it);
+            owner.is_none_or(|owner| owner == from)
+        };
+        let is_usual = [from, to]
+            .iter()
+            .all(|it| !chosen.contains_key(it.info().id));
+        if is_usual && is_free(&enter, to) && is_free(&opens, from) {
+            self.give(&enter, from, to);
+            self.give(&opens, from, from);
+        }
     }
 
     /// The keys of `command`.
@@ -362,10 +389,12 @@ mod tests {
         let finder = Keymap::as_in_finder(&BTreeMap::new());
         assert_eq!(does(&finder, &enter), Match::Command(Command::Rename));
         assert_eq!(does(&finder, &down), Match::Command(Command::Activate));
-        // Nothing else has other keys, and no command lost its last one.
+        // Nothing else has other keys.
         let usual = Keymap::new(&BTreeMap::new());
+        let pairs = VIEWS.iter().flat_map(|(_, tab, view)| [*tab, *view]);
+        let changed: Vec<Command> = pairs.chain([Command::Activate, Command::Rename]).collect();
         for &command in Command::ALL {
-            if !matches!(command, Command::Activate | Command::Rename) {
+            if !changed.contains(&command) {
                 assert_eq!(finder.bindings(command), usual.bindings(command));
             }
         }
@@ -373,7 +402,53 @@ mod tests {
             let own = BTreeMap::from([(command.to_owned(), vec![keys.to_owned()])]);
             let (own, usual) = (Keymap::as_in_finder(&own), Keymap::new(&own));
             for &command in Command::ALL {
-                assert_eq!(own.bindings(command), usual.bindings(command));
+                if !VIEWS
+                    .iter()
+                    .any(|(_, tab, view)| [tab, view].contains(&&command))
+                {
+                    assert_eq!(own.bindings(command), usual.bindings(command));
+                }
+            }
+        }
+    }
+
+    /// What Finder shows a folder as with a number, and which tab it is for otherwise.
+    const VIEWS: [(&str, Command, Command); 4] = [
+        ("Ctrl+1", Command::Tab1, Command::ViewMedium),
+        ("Ctrl+2", Command::Tab2, Command::ViewTree),
+        ("Ctrl+3", Command::Tab3, Command::ViewColumns),
+        ("Ctrl+4", Command::Tab4, Command::ViewStack),
+    ];
+
+    #[test]
+    fn numbers_choose_the_view_as_in_finder_and_a_choice_wins() {
+        let (nothing, usual) = (BTreeMap::new(), Keymap::new(&BTreeMap::new()));
+        let finder = Keymap::as_in_finder(&nothing);
+        for (at, (keys, tab, view)) in VIEWS.into_iter().enumerate() {
+            let keys = parse(keys).unwrap();
+            assert_eq!(usual.find(&keys), Match::Command(tab));
+            assert_eq!(finder.find(&keys), Match::Command(view));
+            assert_eq!(finder.first(view), Some(&keys), "the key that is shown");
+            assert!(!finder.bindings(tab).contains(&keys));
+            // Its other keys go on.
+            assert_eq!(&finder.bindings(view)[1..], usual.bindings(view));
+            // A choice for either of the two, or of these keys for anything else.
+            let written = write(&keys);
+            for (command, own) in [
+                (tab, "F9"),
+                (view, "F9"),
+                (Command::Trash, written.as_str()),
+            ] {
+                let own = BTreeMap::from([(command.info().id.to_owned(), vec![own.to_owned()])]);
+                let (own, usual) = (Keymap::as_in_finder(&own), Keymap::new(&own));
+                assert_eq!(own.bindings(tab), usual.bindings(tab));
+                assert_eq!(own.bindings(view), usual.bindings(view));
+                let (_, _, other) = VIEWS[(at + 1) % VIEWS.len()];
+                assert_ne!(
+                    own.bindings(other),
+                    usual.bindings(other),
+                    "the others have them"
+                );
             }
         }
     }

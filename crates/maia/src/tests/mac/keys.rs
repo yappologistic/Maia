@@ -10,6 +10,7 @@ use maia_desktop::portal::{Mode, Pick};
 
 use super::{Stage, styled};
 use crate::app::App;
+use crate::list::Mode as Shown;
 use crate::place;
 use crate::scenes::made_up;
 use crate::scenes::manner::put_on_mac;
@@ -224,4 +225,29 @@ fn every_place_that_names_the_key_that_opens_names_the_true_one() {
         stage.window.click("tour/next");
         stage.rest();
     }
+}
+
+#[test]
+fn command_and_a_number_choose_the_view() {
+    let mut stage = styled((900.0, 560.0), &FILES);
+    let mode = |stage: &mut Stage, keys: &str| {
+        stage.press(keys);
+        stage.rest();
+        stage.app().tab().mode()
+    };
+    assert!(matches!(mode(&mut stage, "ctrl 1"), Shown::Tiles(_)));
+    for (keys, shown) in [
+        ("ctrl 3", Shown::Columns),
+        ("ctrl 4", Shown::Stack),
+        ("ctrl 2", Shown::Tree),
+    ] {
+        // A second time changes nothing.
+        let seen = [mode(&mut stage, keys), mode(&mut stage, keys)];
+        assert_eq!(seen, [shown; 2]);
+    }
+    // Without the style they are for the tabs.
+    stage.app().settings.mac_style = false;
+    stage.app().settings_changed();
+    stage.rest();
+    assert_eq!(mode(&mut stage, "ctrl 3"), Shown::Tree);
 }

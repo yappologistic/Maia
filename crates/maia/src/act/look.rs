@@ -96,16 +96,19 @@ impl App {
         }
         let id = self.panels.active();
         match command {
+            // A second time goes back to the list. In Finder nothing happens then.
             Command::ViewColumns => {
+                let stays = self.look.is_mac();
                 let settings = &mut self.tab_mut().settings;
                 settings.stack_view = false;
-                settings.column_view ^= true;
+                settings.column_view = stays || !settings.column_view;
                 self.tab_mut().refresh();
             }
             Command::ViewStack => {
+                let stays = self.look.is_mac();
                 let settings = &mut self.tab_mut().settings;
                 settings.column_view = false;
-                settings.stack_view ^= true;
+                settings.stack_view = stays || !settings.stack_view;
                 self.tab_mut().refresh();
             }
             Command::ZoomIn | Command::ZoomOut => {
