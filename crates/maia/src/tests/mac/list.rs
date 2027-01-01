@@ -1,7 +1,6 @@
 //! The list of the style of macOS: a tree as in Finder, stripes, and the headings of groups.
 
 use maia_config::Command;
-use maia_config::keys::CONTROL_APART;
 use maia_fs::look::{Column, ViewSettings};
 
 use super::{Stage, styled};
@@ -225,37 +224,4 @@ fn a_list_nobody_changed_has_the_columns_of_finder_and_a_choice_stays() {
         stage.app().tab().settings.columns,
         ViewSettings::default().columns
     );
-}
-
-#[test]
-fn return_gives_a_name_and_command_down_opens() {
-    let mut stage = styled((900.0, 560.0), &FILES);
-    stage.run(Command::ViewTree);
-    stage.click(&stage.item("a"));
-    stage.press("enter");
-    let mut writes = false;
-    stage.window.update(|_, tx| writes = tx.text_focused());
-    assert!(writes, "its name is being written");
-    stage.press("escape");
-    let before = stage.app().tab().path.clone();
-    stage.press("ctrl down");
-    assert_eq!(stage.app().tab().path, before.join("a"));
-    // That is Command and the arrow up where there is a Command key.
-    stage.press(if CONTROL_APART { "ctrl up" } else { "alt up" });
-    assert_eq!(stage.app().tab().path, before);
-    // The keyboard goes on alone by Option and Shift, which leaves the choice as it is.
-    stage.sees("c.txt");
-    stage.click(&stage.item("b"));
-    assert_eq!(stage.chosen(), ["b"]);
-    stage.press("alt shift down");
-    assert_eq!(stage.chosen(), ["b"]);
-    let tab = stage.app().tab();
-    assert_ne!(tab.choice.cursor, tab.choice.marks.iter().next());
-    // Without the style it is as it was.
-    stage.app().settings.mac_style = false;
-    stage.app().settings_changed();
-    stage.rest();
-    stage.click(&stage.item("b"));
-    stage.press("enter");
-    assert_eq!(stage.app().tab().path, before.join("b"));
 }

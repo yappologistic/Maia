@@ -53,8 +53,9 @@ cargo run -p maia-ui --example parts --features tooling -- --scene mac-light --s
 Its other scenes are in `crates/maia-ui/examples/parts.rs`.
 
 `MAIA_MANNER` draws any scene in the style of Windows, on every system: `light` or `dark`, then `strong` for
-the high contrast of the desktop or six digits for its accent, as in `MAIA_MANNER="dark ffb900"`. With `mac`
-in it, as in `MAIA_MANNER="mac dark"`, it is the style of macOS. Maia's own letters and icons stand in for
+the high contrast of the desktop, `flat` for no transparency, `70%` for the size of everything or six digits
+for its accent, as in `MAIA_MANNER="dark 150% ffb900"`. With `mac` in it, as in `MAIA_MANNER="mac dark"`, it
+is the style of macOS. Maia's own letters and icons stand in for
 those of Windows and macOS, so only a picture from a real one shows how wide the words are there.
 
 ## Measuring

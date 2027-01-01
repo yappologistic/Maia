@@ -229,13 +229,16 @@ impl App {
     /// was not to be seen. A button of the mouse does not, nor a command chosen by its name.
     fn run_of(&mut self, chord: Chord, command: Command, tx: &mut Tx) {
         let by_key = matches!(chord.input, Input::Key(_));
-        // Return gives a name in the style of macOS. Where nothing can get one it opens, as the
-        // drives, and it is the answer to somebody who asked for a file.
-        let gives_none = || self.picking.is_some() || !self.can(Command::Rename);
-        let is_return = command == Command::Rename
-            && chord == Chord::bare(Input::Key(maia_config::keys::Key::Named("Enter")));
-        let command = if self.look.is_mac() && is_return && gives_none() {
-            Command::Activate
+        let is_return = chord == Chord::bare(Input::Key(maia_config::keys::Key::Named("Enter")));
+        let command = if self.look.is_mac() && is_return && command == Command::Rename {
+            match self.return_of_mac() {
+                Some(command) => command,
+                None => {
+                    return self
+                        .notices
+                        .say("Choose one item to give it a name with Return");
+                }
+            }
         } else {
             command
         };
@@ -243,6 +246,17 @@ impl App {
             return;
         }
         self.run(command, tx);
+    }
+
+    /// What Return means in the style of macOS, where it gives a name to the one item that is chosen
+    /// in a list. It opens what another program asked for, and what cannot get a name, as a drive.
+    /// With several chosen it does nothing, as in Finder: one more Return would do something to all
+    /// of them.
+    fn return_of_mac(&self) -> Option<Command> {
+        if self.picking.is_some() || !self.has_targets() || !self.can(Command::Rename) {
+            return Some(Command::Activate);
+        }
+        (self.tab().first_meant(2).1 == 1).then_some(Command::Rename)
     }
 
     /// A key in a field: what the list or the window still takes of it.
