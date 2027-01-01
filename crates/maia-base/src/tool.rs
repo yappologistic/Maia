@@ -485,10 +485,11 @@ impl Tool {
     }
 
     /// Starts a program that outlives us, such as the one a file opens in. Someone still has to
-    /// wait for it, so a thread does.
+    /// wait for it, so a thread does. Of what it could read only [`Self::input_file`] is given to it.
     pub fn launch(mut self) -> io::Result<()> {
+        let input = self.input_file.take();
         self.command
-            .stdin(Stdio::null())
+            .stdin(input.map_or_else(Stdio::null, Stdio::from))
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         process::on_its_own(&mut self.command);

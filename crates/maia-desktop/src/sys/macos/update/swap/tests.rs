@@ -1,5 +1,6 @@
 use std::cell::{Cell, RefCell};
 
+use maia_base::tool::Tool;
 use maia_testkit::TempFolder;
 
 use super::*;
@@ -182,9 +183,10 @@ fn update(mac: &Fake) -> Result<(), String> {
         Err(Stopped::Why(why)) => return Err(why),
     };
     let (number, sum) = (next.number.clone(), next.sum.clone());
+    let turn = words(next.hand_over())?;
     // Maia closes.
     drop(next);
-    place.finish(&number, &sum, OLD)
+    place.finish(&turn, &number, &sum, OLD)
 }
 
 /// Whether nothing is there but Maia.
@@ -305,6 +307,72 @@ fn the_one_that_works_is_kept_when_nobody_can_say_which_it_is() {
 }
 
 #[test]
+fn a_maia_that_starts_between_the_old_one_and_the_finisher_takes_nothing_away() {
+    let (_folder, mac) = start();
+    let paths = installed(&mac.root);
+    let place = mac.place(&paths);
+    let next = place.get_ready(NEW, |_| Ok(())).unwrap();
+    let (sum, turn) = (next.sum.clone(), next.hand_over().unwrap());
+    drop(next);
+    assert_eq!(place.outcome(OLD), None);
+    assert!(place.is_turn(&turn), "it is still ours");
+    place.finish(&turn, NEW, &sum, OLD).unwrap();
+    assert_eq!(*mac.said.borrow(), [Some(Went::Well(NEW.into()))]);
+}
+
+#[test]
+fn only_what_was_handed_over_is_taken_for_the_turn() {
+    let (folder, mac) = start();
+    let paths = installed(&mac.root);
+    let place = mac.place(&paths);
+    let next = place.get_ready(NEW, |_| Ok(())).unwrap();
+    assert!(place.is_turn(&next.hand_over().unwrap()));
+    let other = File::open(place.waiting).unwrap();
+    assert!(!place.is_turn(&other), "somebody else has it");
+    assert!(!place.is_turn(&File::open(folder.path()).unwrap()));
+}
+
+/// As the Maia that closes does it, with a shell in the place of the finisher.
+#[test]
+fn the_turn_goes_to_a_program_and_ends_with_it() {
+    let (folder, mac) = start();
+    let paths = installed(&mac.root);
+    let place = mac.place(&paths);
+    let next = place.get_ready(NEW, |_| Ok(())).unwrap();
+    let go = folder.path().join("go");
+    let wait = "until [ -e \"$0\" ]; do sleep 0.02; done";
+    let tool = Tool::program(Path::new("/bin/sh")).unwrap();
+    let tool = tool.input_file(next.hand_over().unwrap());
+    tool.args(["-c", wait]).arg(&go).launch().unwrap();
+    drop(next);
+    let is_free = || File::open(place.waiting).unwrap().try_lock().is_ok();
+    assert!(!is_free(), "the program has it");
+    put(&go, "");
+    let begun = Instant::now();
+    while !is_free() {
+        assert!(begun.elapsed() < Duration::from_secs(20), "it never ends");
+        std::thread::sleep(LOOK);
+    }
+}
+
+#[test]
+fn an_old_one_that_does_not_close_is_told_of() {
+    let (_folder, mac) = start();
+    let paths = installed(&mac.root);
+    let place = mac.place(&paths);
+    let next = place.get_ready(NEW, |_| Ok(())).unwrap();
+    mac.is_open.set(true);
+    let turn = next.hand_over().unwrap();
+    let went = place.finish(&turn, NEW, &next.sum, OLD);
+    assert_eq!(went, Ok(()), "a Maia is opened");
+    let said = mac.said.borrow();
+    let [Some(Went::Badly(why))] = said.as_slice() else {
+        panic!("{said:?}");
+    };
+    assert!(why.contains("still open"), "{why}");
+}
+
+#[test]
 fn one_that_does_not_start_gives_way_to_the_old_one_which_says_so() {
     let (_folder, mac) = start();
     mac.is_broken.set(true);
@@ -325,10 +393,10 @@ fn what_was_changed_since_it_was_checked_is_not_put_in_place() {
         let paths = installed(&mac.root);
         let place = mac.place(&paths);
         let next = place.get_ready(NEW, |_| Ok(())).unwrap();
-        let sum = next.sum.clone();
+        let (sum, turn) = (next.sum.clone(), next.hand_over().unwrap());
         drop(next);
         change(&mac, &place);
-        place.finish(NEW, &sum, OLD).unwrap();
+        place.finish(&turn, NEW, &sum, OLD).unwrap();
         assert!(is_tidy(&mac.root));
         let said = mac.said.borrow().clone();
         match said.as_slice() {
@@ -339,11 +407,14 @@ fn what_was_changed_since_it_was_checked_is_not_put_in_place() {
     let (why, there) = says(&|_, place| make_app(&place.next(), "6.6.6"));
     assert!(why.contains("was changed"), "{why}");
     assert_eq!(there.as_deref(), Some(OLD));
+    let (why, there) = says(&|_, place| fs::remove_dir_all(place.next()).unwrap());
+    assert!(why.contains("can't be read"), "{why}");
+    assert_eq!(there.as_deref(), Some(OLD));
     let (why, there) = says(&|_, place| make_app(place.app, "1.0.0"));
     assert!(why.contains("Something else"), "{why}");
     assert_eq!(there.as_deref(), Some("1.0.0"), "it is left alone");
     let (why, there) = says(&|mac, _| mac.is_open.set(true));
-    assert!(why.contains("Another window"), "{why}");
+    assert!(why.contains("still open"), "{why}");
     assert_eq!(there.as_deref(), Some(OLD));
 }
 

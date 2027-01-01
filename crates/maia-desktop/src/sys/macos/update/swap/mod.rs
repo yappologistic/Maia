@@ -92,7 +92,15 @@ pub(crate) struct Next {
     /// The SHA-256 of its program, which the signature of all the rest is in.
     pub(crate) sum: String,
     /// The turn: no other window of Maia touches the files of an update while this is there.
-    _turn: File,
+    turn: File,
+}
+
+impl Next {
+    /// The same turn for the program that finishes the update. It is over when nobody has it any more,
+    /// so there is no moment between the two in which another Maia could take it.
+    pub(crate) fn hand_over(&self) -> io::Result<File> {
+        self.turn.try_clone()
+    }
 }
 
 /// Why no application was made ready.
@@ -212,7 +220,7 @@ impl<M: Mac> Place<'_, M> {
             Ok(sum) => Ok(Next {
                 number: number.to_owned(),
                 sum,
-                _turn: turn,
+                turn,
             }),
             Err(why) => {
                 self.tidy();
@@ -271,20 +279,28 @@ impl<M: Mac> Place<'_, M> {
         Ok(())
     }
 
-    /// Puts the application that was made ready in place once no window of Maia is left, and starts it.
-    /// When that fails, the one from before is there again and is started. `old` is its version.
-    pub(crate) fn finish(&self, number: &str, sum: &str, old: &str) -> Result<(), String> {
-        let begun = Instant::now();
-        let turn = loop {
-            // Whoever began this has it until it ends.
-            match self.turn() {
-                Ok(turn) => break turn,
-                Err(why) if begun.elapsed() > self.mac.patience() => return Err(why),
-                Err(_) => std::thread::sleep(LOOK),
-            }
+    /// Whether `given` is the turn that [`Next::hand_over`] gave away.
+    pub(crate) fn is_turn(&self, given: &File) -> bool {
+        let which = |about: fs::Metadata| (about.dev(), about.ino());
+        let (Ok(given_one), Ok(ours)) = (given.metadata(), fs::symlink_metadata(self.waiting))
+        else {
+            return false;
         };
-        let went = self.replace(number, sum, old, begun);
-        let Err(why) = went else {
+        // Who has it can take it once more, and nobody else can.
+        ours.is_dir() && which(given_one) == which(ours) && given.try_lock().is_ok()
+    }
+
+    /// Puts the application that was made ready in place once no window of Maia is left, and starts it.
+    /// When that fails, the one from before is there again and is started. `turn` is what the Maia that
+    /// made it ready handed over, and `old` its version.
+    pub(crate) fn finish(
+        &self,
+        turn: &File,
+        number: &str,
+        sum: &str,
+        old: &str,
+    ) -> Result<(), String> {
+        let Err(why) = self.replace(number, sum, old) else {
             self.tidy();
             return Ok(());
         };
@@ -294,7 +310,8 @@ impl<M: Mac> Place<'_, M> {
             let _ = self.clear();
         }
         self.tell(number, why);
-        drop(turn);
+        // For all who have it: the Maia before may hang and never end.
+        let _ = turn.unlock();
         self.mac.open(self.app)
     }
 
@@ -306,23 +323,25 @@ impl<M: Mac> Place<'_, M> {
         let _ = private_folder(self.waiting).and_then(|()| save_json(&self.at(FAILED), &note));
     }
 
-    fn replace(&self, number: &str, sum: &str, old: &str, begun: Instant) -> Result<(), String> {
+    fn replace(&self, number: &str, sum: &str, old: &str) -> Result<(), String> {
         let note = Note {
             version: number.to_owned(),
             why: String::new(),
         };
         words(self.mac.step("note"))?;
         words(save_json(&self.at(BEGUN), &note))?;
+        let begun = Instant::now();
         while self.mac.runs(self.app) {
             if begun.elapsed() > self.mac.patience() {
-                return Err("Another window of Maia is open".into());
+                return Err("Maia was still open after a minute".into());
             }
             std::thread::sleep(LOOK);
         }
         if self.mac.number(self.app).as_deref() != Some(old) {
             return Err("Something else has the place of Maia".into());
         }
-        if self.mac.sum(&self.next().join(PROGRAM)).as_deref() != Ok(sum) {
+        let is = self.mac.sum(&self.next().join(PROGRAM));
+        if is.map_err(|why| format!("The new version can't be read any more: {why}"))? != sum {
             return Err("The new version was changed on this computer".into());
         }
         self.swap("swap")?;
