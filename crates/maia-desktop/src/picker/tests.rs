@@ -279,7 +279,11 @@ fn saving_over_a_file_of_a_folder_below_means_that_one() {
 fn the_question_tells_files_of_one_name_apart() {
     let here = folder("picker-apart").join("in");
     let folders = ["", "in", "a/in", "b/in", "a", "in/in"];
-    let files = folders.map(|folder| here.join(folder).join("letter.txt"));
+    // As the list has them: with the one sign between folders that this system uses.
+    let files = folders.map(|folder| {
+        let folder = folder.split('/').collect::<PathBuf>();
+        here.join(folder).join("letter.txt")
+    });
     for file in &files {
         put(file, "x");
     }

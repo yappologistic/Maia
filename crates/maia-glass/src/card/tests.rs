@@ -20,12 +20,16 @@ use crate::model::{Look, LookKind};
 use crate::paint::Placed;
 use crate::scroll_edge::Side;
 use crate::scroll_edge::tests::bar;
-use crate::sys::has_card;
+use crate::sys::{ON_CARD, has_card};
 use crate::tests::{Picture, REST, handed_over, painted, piece};
 use crate::{Environment, Glass, Painting};
 
 /// A card to draw with, or nothing where a machine has none.
 fn card() -> Option<(Gpu, DeviceKey)> {
+    if !ON_CARD {
+        println!("not tested, as this system never draws glass with its card");
+        return None;
+    }
     match Gpu::try_new(Gpu::instance(), None) {
         Ok(gpu) => Some((gpu, DeviceKey::next())),
         Err(error) => {
