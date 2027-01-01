@@ -25,6 +25,7 @@ pub mod smart;
 pub mod stats;
 mod sys;
 pub mod tags;
+mod unseen;
 pub mod view;
 pub mod walk;
 pub mod watch;

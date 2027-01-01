@@ -33,6 +33,59 @@ fn places_are_listed_by_what_they_are_and_fold() {
     assert_eq!(stage.app().saved.collapsed_groups, ["goto:Bookmarks"]);
 }
 
+/// A name that looks like a path in the dress of a shell is that name where it came from here.
+#[test]
+fn a_strange_name_that_maia_wrote_is_no_dress() {
+    if !can::DOTS_HIDE {
+        // A backslash is never in a name there.
+        return;
+    }
+    let mut stage = Stage::new(&["a\\ b/deep/", "a b/wrong/"]);
+    let strange = stage.path("a\\ b");
+    stage.go("a\\ b");
+    let id = stage.app().panels.active();
+    stage.app().go_on_from_here(id);
+    stage.rest();
+    assert!(stage.shows("deep") && !stage.shows("wrong"));
+    stage.press("end");
+    stage.write("dee");
+    stage.rest();
+    stage.press("enter");
+    stage.rest();
+    assert_eq!(stage.app().tab().path, strange.join("deep"));
+}
+
+/// What another program copied as a path is one here, in whatever dress it comes.
+#[test]
+fn a_path_from_elsewhere_is_gone_to() {
+    let mut stage = Stage::new(&["My Files/100% o'clock/", "other/"]);
+    let folder = stage.path("My Files/100% o'clock");
+    let plain = folder.to_str().unwrap().to_owned();
+    let mut ways = vec![
+        format!("\"{plain}\""),
+        maia_base::uri::from_path(&folder),
+        plain.clone(),
+    ];
+    if can::DOTS_HIDE {
+        // As a shell has it.
+        ways.push(plain.replace('\'', "\\'").replace(' ', "\\ "));
+        ways.push(format!("'{}'", plain.replace('\'', "'\\''")));
+    }
+    for way in ways {
+        let home = stage.path("");
+        let id = stage.app().panels.active();
+        stage.app().go(id, crate::tab::Moment::new(home));
+        stage.rest();
+        stage.press("ctrl p");
+        stage.write(&way);
+        stage.rest();
+        stage.press("enter");
+        stage.rest();
+        assert_eq!(stage.app().tab().path, folder, "{way}");
+        assert!(stage.app().over.dialog.is_none(), "{way}");
+    }
+}
+
 #[test]
 fn a_place_is_found_by_its_name_wherever_it_is_known_from() {
     let mut stage = Stage::new(&["Projects/maia/", "Pictures/holiday/"]);

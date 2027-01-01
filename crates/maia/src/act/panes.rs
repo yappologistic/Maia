@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use maia_config::Command;
-use maia_config::settings::NewTabShows;
+use maia_config::settings::{NewTabShows, Startup};
 use rune::Tx;
 
 use crate::app::App;
@@ -18,7 +18,7 @@ impl App {
         let front = self.panels.now().front();
         match command {
             Command::NewTab => {
-                let to = self.where_new_tabs_open();
+                let to = self.new_tab_place(self.tab().path.clone());
                 self.new_tab(id, Moment::new(to), true);
             }
             Command::DuplicateTab => {
@@ -67,9 +67,10 @@ impl App {
         true
     }
 
-    fn where_new_tabs_open(&self) -> PathBuf {
+    /// Where a new tab opens beside one that shows `now`.
+    fn new_tab_place(&self, now: PathBuf) -> PathBuf {
         match &self.settings.new_tab {
-            NewTabShows::Current => self.tab().path.clone(),
+            NewTabShows::Current => now,
             NewTabShows::Home => self.engines.around.folders.home.clone(),
             NewTabShows::Computer => place::COMPUTER.into(),
             NewTabShows::Custom(path) => path.clone(),
@@ -111,6 +112,21 @@ impl App {
             Command::WidenPage => self.pages.fills,
             _ => return None,
         })
+    }
+
+    /// Where a window begins that has nothing to go on with.
+    pub fn startup_place(&self) -> PathBuf {
+        match &self.settings.startup {
+            Startup::Computer => place::COMPUTER.into(),
+            Startup::Custom(path) => path.clone(),
+            _ => self.engines.around.folders.home.clone(),
+        }
+    }
+
+    /// What a window shows once its last tab was closed: what a new tab does, and where that is the
+    /// folder of the tab before, what a first window does.
+    pub fn first_place(&self) -> PathBuf {
+        self.new_tab_place(self.startup_place())
     }
 
     /// Closes a panel. Its tabs can be opened again.
