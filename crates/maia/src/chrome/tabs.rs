@@ -254,7 +254,7 @@ impl Shown<'_> {
     fn sign(&self) -> El {
         let (app, look, tab) = (self.app, &self.app.look, self.tab);
         let c = &look.colors;
-        if tab.is_busy() && !tab.is_real() {
+        if tab.is_coming_in() {
             return spinner(look, 14.0, c.quiet);
         }
         let work = tab.is_real().then(|| files::work_into(app, &tab.path));

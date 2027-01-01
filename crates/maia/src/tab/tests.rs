@@ -542,6 +542,28 @@ fn trouble_is_told_apart() {
     assert!(tab.is_real() && tab.trouble.is_none());
 }
 
+/// It is written anew more than once, and the second time while what came of the first is read.
+#[test]
+fn an_archive_that_changes_while_it_is_read_is_read_once_more() {
+    let bench = Bench::new(&["pack.zip"]);
+    let mut tab = bench.tab();
+    bench.go(&mut tab, "pack.zip/folder");
+    tab.read(&bench.rules, &bench.shop);
+    assert!(tab.is_busy() && !tab.is_real());
+    assert!(tab.watched().any(|path| *path == bench.path("pack.zip")));
+    tab.changed(bench.dir.path(), &bench.rules, &bench.shop);
+    assert!(tab.late, "that is not forgotten");
+    bench.settle(&mut tab);
+    assert_eq!(listed(&tab), ["inside"]);
+    // A folder that takes its place is one on the disk.
+    fs::remove_file(bench.path("pack.zip")).unwrap();
+    fs::create_dir_all(bench.path("pack.zip/folder/real")).unwrap();
+    tab.changed(bench.dir.path(), &bench.rules, &bench.shop);
+    bench.settle(&mut tab);
+    assert!(tab.is_real(), "{:?}", tab.archive);
+    assert_eq!(listed(&tab), ["real"]);
+}
+
 #[test]
 fn a_folders_own_view_does_not_follow_to_other_folders() {
     let bench = Bench::new(&["a/x", "b/y"]);

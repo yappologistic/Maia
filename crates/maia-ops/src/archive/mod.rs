@@ -17,6 +17,7 @@ mod names;
 mod own;
 mod pour;
 mod programs;
+mod replacing;
 mod single;
 mod tar;
 #[cfg(test)]
@@ -54,6 +55,7 @@ pub(crate) use make::{compress, free};
 pub(crate) use unpack::{extract, what};
 
 use programs::{Names, complaint, is_for_seven, literal, reading, seven};
+use replacing::Replacing;
 use unpack::Packed;
 
 /// Listings kept: as many as there are likely to be tabs in archives.
@@ -90,6 +92,7 @@ struct Memory {
 pub struct Archives {
     tools: Tools,
     memory: Arc<Mutex<Memory>>,
+    replacing: Arc<Replacing>,
     /// Zips and tars are read and written here, as bsdtar would not take every name.
     is_own: bool,
 }
@@ -100,6 +103,7 @@ impl Archives {
         Self {
             tools,
             memory: Arc::default(),
+            replacing: Arc::default(),
             is_own: IS_OWN,
         }
     }

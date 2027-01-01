@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use maia_fs::gather::{All, Gather};
-use maia_fs::listing::Listing;
+use maia_fs::listing::{Batch, Listing};
 use maia_fs::look::{SaveScope, ViewSettings};
 use maia_fs::smart::Finder;
 use maia_fs::walk::Options;
@@ -178,8 +178,15 @@ impl Tab {
         }
     }
 
+    /// The folder is read, and is none in an archive.
+    pub(super) fn put_folder(&mut self, batch: Batch) {
+        self.archive = None;
+        self.put(batch);
+    }
+
     /// The walk is over.
     pub(super) fn walked(&mut self) {
+        self.archive = None;
         self.unseen = None;
         if let Some(fresh) = self.again.fresh.take() {
             self.show(fresh);
@@ -210,6 +217,14 @@ impl Tab {
         if self.late && self.rest().is_zero() && matches!(self.reading, Reading::Done) {
             self.read(rules, shop);
         }
+    }
+
+    /// Whether something that is not on the disk is being read, and not only once more: that is over
+    /// in a moment.
+    pub fn is_coming_in(&self) -> bool {
+        let is_again = self.archive.is_some()
+            && matches!(self.reading, Reading::Gather(_) | Reading::Archive(_));
+        self.is_busy() && !self.is_real() && !is_again
     }
 
     /// How long the folder is still not read again for what others change.

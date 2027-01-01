@@ -466,6 +466,7 @@ impl Hand<'_> {
                 hand.is_ours(path)?;
             }
             let item = hand.find(path)?;
+            let _replaced = hand.work.archives.replacing(&[path]);
             hand.work.trash.exchange(&item, path)?;
             turned.insert(place, path.to_path_buf());
             Ok(())
