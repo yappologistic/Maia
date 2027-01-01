@@ -16,6 +16,8 @@ use crate::tab::Glance;
 const EACH: f32 = 28.0;
 /// Both.
 pub const HIGH: f32 = 2.0 * EACH;
+/// What is below them, as what stands in them is half a point above the middle in Finder.
+const ABOVE_MIDDLE: f32 = 1.0;
 /// Before the first step of the path, whose sign is then 10 points from the edge as in Finder.
 const BEFORE: f32 = 7.25;
 /// A panel narrower than this has the words alone, and one narrower than the second has less of
@@ -63,6 +65,7 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
     let state = rune::row()
         .key(format!("foot/{}", panel.id))
         .size(wide, EACH - 1.0)
+        .pb(ABOVE_MIDDLE)
         .px(12.0)
         .gap(8.0)
         .items_center()
@@ -84,6 +87,7 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
     let path = rune::row()
         .key(format!("path/{}", panel.id))
         .size(wide, EACH - 1.0)
+        .pb(ABOVE_MIDDLE)
         .px(BEFORE)
         .items_center()
         .child(path::crumbs(app, panel, wide - 2.0 * BEFORE));

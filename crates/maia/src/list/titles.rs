@@ -123,6 +123,8 @@ fn title(app: &App, tab: &Tab, panel: Id, column: Column, [wide, high]: [f32; 2]
         font
     };
     let words = line(name, font, if is_strong { c.ink } else { c.quiet });
+    // In Finder they are a point above the middle.
+    let words = if is_mac { words.mb(2.0) } else { words };
     let cell = rune::row()
         .key(format!("title/{column:?}"))
         .size(wide, high)
