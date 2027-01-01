@@ -217,6 +217,12 @@ pub static VERSIONS: [Version; 9] = [
                     ),
                     only(
                         On::Mac,
+                        &icons::KEYBOARD,
+                        "In the macOS style, Command with 1 to 4 shows a folder as icons, a list, columns or a stack, and the kinds of files have Finder's words",
+                    )
+                    .go(Go::Option("macOS style")),
+                    only(
+                        On::Mac,
                         &icons::DOWNLOAD,
                         "From now on Maia updates itself when you ask it to, and the version before goes back if the new one does not start",
                     )
