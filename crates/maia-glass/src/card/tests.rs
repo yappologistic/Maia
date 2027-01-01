@@ -309,7 +309,9 @@ fn the_card_takes_the_programs_and_says_why_it_takes_no_others() {
         TextureFormat::Rgba16Float,
     ] {
         let mut card = Card::default();
+        let begun = std::time::Instant::now();
         let took = card.begin(&gpu.device, key, format);
+        println!("the programs for {format:?} took {:?}", begun.elapsed());
         assert!(took, "{format:?}: {:?}", card.failed());
     }
     let mut card = Card::with(["fn", "fn"]);
