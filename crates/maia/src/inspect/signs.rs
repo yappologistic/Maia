@@ -330,7 +330,9 @@ impl App {
             None => SystemIcon::Folder,
         };
         let own = SystemIcon::Own(path.to_owned(), None);
+        let known = self.engines.pictures.known_at(path);
         let icon = self.system_sign(&own, size);
+        let icon = icon.or_else(|| self.system_sign(&SystemIcon::Place(known?), size));
         let icon = icon.or_else(|| self.system_sign(&usual, size));
         Some(icon.unwrap_or_else(|| match drive {
             Some(drive) => maia_ui::drive_sign(&self.look, size, drive.icon()).a11y_hidden(),

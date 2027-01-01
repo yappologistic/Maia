@@ -191,7 +191,7 @@ pub static VERSIONS: [Version; 9] = [
                     .go(Go::Option("Size of everything")),
                     line(
                         &icons::SHIELD,
-                        "In Clean Build Folders and Free Up Space, Enter is Cancel as well when something would be deleted for good",
+                        "In Clean Build Folders and Free Up Space, Enter is Cancel as well when something would be deleted for good. So it is when a program would be stopped",
                     ),
                     line(
                         &icons::FOLDER,
