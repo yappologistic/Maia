@@ -125,10 +125,21 @@ fn what_is_chosen_is_added_up_again_only_when_it_is_something_else() {
     stage.app().settings_changed();
     stage.select(&["c.txt", "d.rs"]);
     stage.rest();
+    // A system can say late that files were made. The folder is read again then, and they are added up
+    // again.
+    stage.comes_to("nothing is read meanwhile", |stage| {
+        let of = |stage: &mut Stage| {
+            let tab = stage.app().tab();
+            ((tab.version, tab.reads()), tab.added(AS_THE_FOOT))
+        };
+        let (before, sum) = of(stage);
+        stage.rest();
+        let (after, next) = of(stage);
+        assert_eq!(Rc::ptr_eq(&sum, &next), before == after);
+        before == after
+    });
     let first = stage.app().tab().added(AS_THE_FOOT);
     let words = foot(&stage);
-    stage.rest();
-    assert!(Rc::ptr_eq(&first, &stage.app().tab().added(AS_THE_FOOT)));
     // One of them grows, and the choice stays the same.
     std::fs::write(stage.path("d.rs"), "x".repeat(1000)).unwrap();
     stage.run(Command::Refresh);
