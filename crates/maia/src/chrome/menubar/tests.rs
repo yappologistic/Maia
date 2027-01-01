@@ -170,3 +170,24 @@ fn keys_are_written_as_the_system_names_them() {
         );
     }
 }
+
+/// The menus go by short ways to what a press does, for they ask all the time.
+#[test]
+fn a_bookmark_is_said_as_it_is_made() {
+    maia_testkit::cases(40, |dice| {
+        let mut stage = Stage::new(&["a.txt", "b.txt", "one/", "two/"]);
+        for _ in 0..4 {
+            let names = ["a.txt", "b.txt", "one", "two"];
+            let chosen: Vec<&str> = names.into_iter().filter(|_| dice.below(2) == 0).collect();
+            stage.select(&chosen);
+            if dice.below(2) == 0 {
+                stage.run(Command::ToggleBookmark);
+            }
+            let app = stage.app();
+            let folders = app.to_bookmark();
+            assert_eq!(app.can(Command::ToggleBookmark), !folders.is_empty());
+            let on = app.is_bookmarked(&folders);
+            assert_eq!(app.is_on(Command::ToggleBookmark), Some(on), "{chosen:?}");
+        }
+    });
+}
