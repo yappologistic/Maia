@@ -87,6 +87,7 @@ pub struct Glass {
     state: State,
     group: Option<Group>,
     shadow: bool,
+    bar: bool,
 }
 
 impl Glass {
@@ -97,12 +98,22 @@ impl Glass {
             state: State::Rest,
             group: None,
             shadow: true,
+            bar: false,
         }
     }
 
     /// The glass that bars, menus, sidebars and buttons are made of.
     pub const fn regular() -> Self {
         Self::of(Kind::Regular)
+    }
+
+    /// The glass under the buttons of a toolbar. It is regular glass, but in a window behind it
+    /// gets as bright as a sidebar, where other small glass does not.
+    pub const fn bar() -> Self {
+        Self {
+            bar: true,
+            ..Self::regular()
+        }
     }
 
     /// Glass that lets more through, for controls over pictures and films.
@@ -157,6 +168,7 @@ impl Glass {
         }
     }
 
+    #[inline]
     fn look(&self, around: Environment) -> Look {
         Look {
             kind: match self.kind {
@@ -168,13 +180,17 @@ impl Glass {
             dark: around.dark,
             dusk: around.dark,
             active: around.active,
+            bar: self.bar,
+            flat: around.reduce_transparency,
+            strong: around.increase_contrast,
             strength: around.strength,
         }
     }
 
     /// The colour it has where the ground is as light or as dark as the window.
+    #[inline]
     fn usual(&self, around: Environment) -> Color {
-        if !drawn(around) {
+        if !DRAWN {
             return self.plain(around);
         }
         let ground = [if around.dark { 0.12 } else { 1.0 }; 3];
@@ -187,6 +203,7 @@ impl Glass {
     }
 
     /// The colours that can be read on it.
+    #[inline]
     pub fn ink(&self, around: Environment) -> Ink {
         let light = match self.kind {
             Kind::Tinted(_) => self.usual(around).luminance() < READS_BLACK,
@@ -202,9 +219,10 @@ impl Glass {
     }
 
     /// `el` with this glass as its ground. Everything else about `el` stays as it is.
+    #[inline]
     pub fn on(&self, el: El, around: Environment) -> El {
         let el = self.shaped(el);
-        if !drawn(around) {
+        if !DRAWN {
             return self.solid(el, around);
         }
         let look = self.look(around);
@@ -230,6 +248,7 @@ impl Glass {
     }
 
     /// The shadow glass throws: wide, and a little below it.
+    #[inline]
     fn falls(&self, dark: bool) -> Shadow {
         let share = match (self.shape, dark) {
             (Shape::Capsule, _) => 0.046,
@@ -243,6 +262,7 @@ impl Glass {
     }
 
     /// The colour of glass that nothing is seen through.
+    #[inline]
     fn plain(&self, around: Environment) -> Color {
         match self.kind {
             Kind::Tinted(color) => color,
@@ -251,6 +271,7 @@ impl Glass {
     }
 
     /// The line around glass of one colour.
+    #[inline]
     fn line(&self, around: Environment) -> Color {
         if around.increase_contrast {
             self.ink(around).primary
@@ -261,6 +282,7 @@ impl Glass {
         }
     }
 
+    #[inline]
     fn shaped(&self, el: El) -> El {
         match self.shape {
             Shape::Capsule => el.radius(HALF),
@@ -269,6 +291,7 @@ impl Glass {
     }
 
     /// The glass as one colour, for where nothing may be seen through it.
+    #[inline]
     fn solid(&self, el: El, around: Environment) -> El {
         let ground = self.plain(around);
         let over = |share: f32| {
@@ -294,17 +317,14 @@ const HALF: f32 = 9999.0;
 /// Black is easier to read than white on what is brighter than this.
 const READS_BLACK: f32 = 0.179;
 
-/// Whether anything is seen through glass.
-fn drawn(around: Environment) -> bool {
-    DRAWN && !around.reduce_transparency && !around.increase_contrast
-}
-
 /// A part of a colour as the screen counts it.
+#[inline]
 pub(crate) fn encoded(part: f32) -> f32 {
     rune::color::srgb_encode(part.clamp(0.0, 1.0))
 }
 
 /// A grey, from black at 0 to white at 255 as the screen counts.
+#[inline]
 fn grey(byte: u8) -> Color {
     let part = rune::color::srgb_decode(f32::from(byte) / 255.0);
     Color {

@@ -3,6 +3,8 @@
 use crate::cpu::{Ground, Painter, Piece, Px};
 use crate::glass::State;
 use crate::model::{Look, LookKind};
+use crate::paint::Placed;
+use crate::scroll_edge::Side;
 use crate::slot::Slot;
 
 /// A picture in the order of the screen: blue, green, red, and nothing seen through it.
@@ -36,6 +38,7 @@ impl Picture {
             stride: self.width * 4,
             width: self.width,
             height: self.height,
+            skip: [0; 2],
             at,
         }
     }
@@ -46,7 +49,10 @@ pub(crate) const REST: Look = Look {
     state: State::Rest,
     dark: false,
     dusk: false,
+    bar: false,
     active: true,
+    flat: false,
+    strong: false,
     strength: 1.0,
 };
 
@@ -65,6 +71,7 @@ pub(crate) fn piece(look: Look, [width, height]: [usize; 2], radius: f32, scale:
         height,
         radii: [radius; 4],
         smooth: false,
+        grown: 0.0,
         scale,
         material: look.material(short),
     }
@@ -95,6 +102,38 @@ fn middle(look: Look, size: [usize; 2], color: [u8; 3]) -> [u8; 3] {
     );
     let [b, g, r, _] = all[size[1] / 2 * size[0] + size[0] / 2];
     [r, g, b]
+}
+
+/// Read from the toolbar of a file window of macOS 26.7 that is behind another.
+#[test]
+fn a_toolbar_in_a_window_behind_is_as_bright_as_that_of_macos() {
+    for (dark, ground, grey) in [(false, 255, 247_u8), (true, 27, 39)] {
+        let bar = Look {
+            active: false,
+            bar: true,
+            ..look(dark)
+        };
+        let [r, g, b] = middle(bar, [200, 72], [ground; 3]);
+        assert_eq!((r, b), (g, g));
+        assert!(g.abs_diff(grey) <= 1, "dark {dark}: {g} and not {grey}");
+    }
+}
+
+/// Read from the sidebar and the toolbar of a file window of macOS 26.7 behind another, where less
+/// transparency is wanted.
+#[test]
+fn less_transparency_in_a_window_behind_is_as_bright_as_on_macos() {
+    for (size, bar) in [([200, 72], true), ([424, 1480], false)] {
+        for (active, grey) in [(true, 242), (false, 250)] {
+            let look = Look {
+                active,
+                bar,
+                flat: true,
+                ..look(false)
+            };
+            assert_eq!(middle(look, size, [255; 3]), [grey; 3], "{size:?}");
+        }
+    }
 }
 
 /// A row of numbers that looks like chance and is the same every time.
@@ -265,6 +304,38 @@ fn any_piece_over_any_ground_is_painted_without_a_fault() {
     }
 }
 
+/// A piece that reaches past a side of the window, or lies beyond it, sees the outermost pixels
+/// there, so over one colour it looks as it does inside. Of a window without any pixels, as it may
+/// be while it is resized, nothing is painted.
+#[test]
+fn a_piece_past_each_side_of_the_window_looks_as_inside() {
+    let (wide, high) = (37, 23);
+    let window = Picture::new(wide, high, |_, _| [200, 90, 30]);
+    for size in [[200, 72], [360, 340]] {
+        let piece = piece(look(true), size, 30.0, 2.0);
+        let all = Picture::new(size[0] + 400, size[1] + 400, |_, _| [200, 90, 30]);
+        let inside = painted(&mut Painter::default(), piece, all.at([200, 200]));
+        // One row or column of it is left in the window, then it is just outside, then far away
+        let past = |more: i32| {
+            let [w, h] = size.map(|side| 1 - side as i32 - more);
+            let (right, foot) = (wide as i32 - 1 + more, high as i32 - 1 + more);
+            [[w, 0], [0, h], [right, 0], [0, foot], [w, h], [right, foot]]
+        };
+        for at in [0, 1, 2, 7, 500].into_iter().flat_map(past) {
+            let outside = painted(&mut Painter::default(), piece, window.at(at));
+            assert_eq!(first_change(&inside, &outside), None, "{size:?} at {at:?}");
+        }
+        for (width, height) in [(0, high), (wide, 0), (0, 0)] {
+            let empty = Ground {
+                width,
+                height,
+                ..window.at([0, 0])
+            };
+            assert!(Painter::default().begin(piece, empty, 0.12).is_none());
+        }
+    }
+}
+
 /// What is no number, is too large or is nothing becomes a colour all the same.
 #[test]
 fn tones_are_numbers_for_every_height() {
@@ -301,6 +372,7 @@ fn glass_moved_by_whole_pixels_with_its_ground_is_the_same() {
         });
         let from = (down * wider.width + right) * 4;
         let cut = Ground {
+            skip: [0; 2],
             pixels: &wider.pixels[from..],
             stride: wider.width * 4,
             width: ground.width,
@@ -377,6 +449,84 @@ fn an_emptied_painter_holds_nothing() {
     assert_eq!(painter.bytes(), 0);
 }
 
+/// Glass of this size in points, ten points from the corner of a window, as Rune hands it over.
+pub(crate) fn handed_over(look: Look, [width, height]: [f32; 2]) -> Placed {
+    let instance = rune::render::Instance {
+        rect: [20.0, 20.0, width * 2.0, height * 2.0],
+        params: [0.0, 0.0, 0.0, 2.0],
+        radii: [height.min(40.0); 4],
+        uv: Slot::Piece(look).packed(),
+        ..rune::render::Instance::end_layer()
+    };
+    Placed::of(&instance, [0.0; 2]).unwrap()
+}
+
+/// Glass over one colour: the green of the rows from two pixels above it to `deep` pixels below its
+/// edge, in its middle.
+fn down_the_edge(look: Look, size @ [width, height]: [f32; 2], ground: u8, deep: usize) -> Vec<u8> {
+    let placed = handed_over(look, size);
+    let [wide, high] = [width as usize * 2 + 40, height as usize * 2 + 40];
+    let under = Picture::new(wide, high, |_, _| [ground; 3]);
+    let Placed { piece, at, .. } = placed;
+    let glass = painted(&mut Painter::default(), piece, under.at(at));
+    let mut all = under.pixels;
+    for (index, px) in glass.iter().enumerate() {
+        let (x, y) = (index % piece.width, index / piece.width);
+        let to = ((y + at[1] as usize) * wide + x + at[0] as usize) * 4;
+        crate::paint::lay((&mut all[to..to + 4]).try_into().unwrap(), *px, 1.0);
+    }
+    let row = |y: usize| all[(y * wide + wide / 2) * 4 + 1];
+    (18..20 + deep).map(row).collect()
+}
+
+/// A group of a toolbar where the settings of macOS ask for less transparency or more contrast:
+/// two pixels above it, and the first four of it.
+#[test]
+fn less_transparency_and_more_contrast_look_as_on_macos() {
+    for (dark, flat, strong, ground, of_macos) in [
+        (false, true, false, 247, [247, 247, 253, 249, 242, 242]),
+        (true, true, false, 30, [30, 30, 46, 35, 20, 20]),
+        (false, false, true, 247, [247, 130, 13, 133, 248, 248]),
+        (true, false, true, 27, [27, 130, 231, 126, 21, 21]),
+    ] {
+        let look = Look {
+            flat,
+            strong,
+            bar: true,
+            ..look(dark)
+        };
+        let ours = down_the_edge(look, [120.0, 36.0], ground, 4);
+        println!("dark {dark} flat {flat} strong {strong}: {ours:?}, macOS {of_macos:?}");
+        let far = ours.iter().zip(of_macos).map(|(a, b)| a.abs_diff(b));
+        assert!(far.max().is_some_and(|far| far <= 3), "{ours:?}");
+    }
+}
+
+/// A menu over black, grey and white with these settings.
+#[test]
+fn a_menu_with_these_settings_is_as_bright_as_that_of_macos() {
+    for (dark, flat, of_macos) in [
+        (false, true, [242, 242, 242]),
+        (true, true, [20, 20, 20]),
+        (false, false, [231, 239, 247]),
+        (true, false, [14, 35, 55]),
+    ] {
+        for (ground, theirs) in [0, 128, 255].into_iter().zip(of_macos) {
+            let look = Look {
+                flat,
+                strong: !flat,
+                ..look(dark)
+            };
+            let [ours, ..] = middle(look, [252, 376], [ground; 3]);
+            println!("dark {dark} flat {flat} over {ground}: {ours}, macOS {theirs}");
+            assert!(
+                ours.abs_diff(theirs) <= 2,
+                "over {ground}: {ours} and not {theirs}"
+            );
+        }
+    }
+}
+
 /// A place travels as four numbers and arrives as it was sent.
 #[test]
 fn a_slot_arrives_as_it_was_sent() {
@@ -387,20 +537,25 @@ fn a_slot_arrives_as_it_was_sent() {
         LookKind::Tinted([1.0, 0.0, 0.2]),
     ] {
         for state in [State::Rest, State::Hovered, State::Pressed] {
-            for bits in 0..4 {
+            for bits in 0..32 {
                 let slot = Slot::Piece(Look {
                     kind,
                     state,
                     active: bits & 1 == 0,
+                    bar: bits & 4 == 0,
+                    flat: bits & 8 == 0,
+                    strong: bits & 16 == 0,
                     ..look(bits & 2 == 0)
                 });
                 assert_eq!(Slot::of(slot.packed()), slot);
             }
         }
     }
-    let edge = Slot::Edge {
-        ground: [0.2, 0.4, 1.0],
-        share: 1.0,
-    };
-    assert_eq!(Slot::of(edge.packed()), edge);
+    for side in [Side::Top, Side::Bottom] {
+        for hard in [false, true] {
+            let ground = [0.2, 0.4, 1.0];
+            let edge = Slot::Edge { ground, side, hard };
+            assert_eq!(Slot::of(edge.packed()), edge);
+        }
+    }
 }

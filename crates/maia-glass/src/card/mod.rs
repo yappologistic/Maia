@@ -35,6 +35,7 @@ use crate::cpu::Piece;
 use crate::cpu::soft::{margin, remains, step_for};
 use crate::model::Material;
 use crate::paint::Placed;
+use crate::scroll_edge::Veil;
 use numbers::{Numbers, PIECE, Place, STEP, Small, of_piece};
 
 /// The small pictures hold more than a screen can show, and smooth slopes.
@@ -484,7 +485,7 @@ impl Card {
             }
         };
         let (middle, more, far) = (wide(blur.middle), wide(blur.wide), wide(blur.far));
-        let step = step_for(middle * 0.8);
+        let step = step_for(middle * piece.material.coarse());
         let place = Place::of(site, placed);
         let [left, top, right, foot] = place.known;
         let at = place.at;
@@ -685,7 +686,11 @@ impl Card {
             }
         };
         let piece = Piece {
-            material: Material::plain(counted(fallen.fill), counted(fallen.border)),
+            material: Material {
+                // Past the end of a bar there is nothing of it
+                veil: placed.piece.material.veil.map(Veil::whole),
+                ..Material::plain(counted(fallen.fill), counted(fallen.border))
+            },
             ..placed.piece
         };
         let all: Vec<u8> = of_piece(&piece, &place, &Small::NONE).bytes().collect();
