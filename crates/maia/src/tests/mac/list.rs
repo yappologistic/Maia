@@ -41,7 +41,11 @@ fn the_button_and_the_keys_lead_to_the_same_list() {
     // With groups there is nothing to unfold, as in Finder, and without them there is again.
     stage.run(Command::GroupType);
     assert_eq!(mode(&mut stage), Mode::Details);
-    assert!(!stage.app().tab().view.groups.is_empty());
+    assert_eq!(
+        stage.app().tab().view.groups.len(),
+        4,
+        "a folder and three kinds"
+    );
     stage.run(Command::ViewMedium);
     let list = button(&mut stage);
     stage.click(&list);
@@ -107,7 +111,7 @@ fn rows_below_high_headings_are_where_the_keyboard_and_the_hand_look_for_them() 
     let names = stage.names();
     stage.click(&stage.item(&names[0]));
     for name in &names {
-        assert_eq!(stage.chosen(), [name.clone()]);
+        assert_eq!(stage.chosen(), std::slice::from_ref(name));
         let [x, y, w, h] = stage.rect(&stage.item(name));
         assert!(
             y >= top - 0.5 && y + h <= top + high + 0.5,
@@ -115,7 +119,7 @@ fn rows_below_high_headings_are_where_the_keyboard_and_the_hand_look_for_them() 
         );
         // A band over its lower half takes it alone.
         stage.carry((x + w * 0.6, y + h - 2.0), (x + w * 0.6 + 8.0, y + h / 2.0));
-        assert_eq!(stage.chosen(), [name.clone()]);
+        assert_eq!(stage.chosen(), std::slice::from_ref(name));
         stage.press("down");
     }
 }

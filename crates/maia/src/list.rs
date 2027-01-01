@@ -15,6 +15,7 @@ mod names;
 mod nothing;
 mod ribbon;
 pub mod tiles;
+mod titles;
 mod zoom;
 
 use std::hash::{DefaultHasher, Hash, Hasher};

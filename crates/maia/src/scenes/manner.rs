@@ -89,7 +89,7 @@ pub(super) const ALL: &[Scene] = &[
     ("mac-tree-dark", |app| tree(app, Scheme::Dark)),
     ("mac-keys", |app| keys(app, Scheme::Light, "list-unfolded")),
     ("mac-keys-dark", |app| {
-        keys(app, Scheme::Dark, "list-unfolded")
+        keys(app, Scheme::Dark, "list-unfolded");
     }),
     ("mac-keys-tiles", |app| keys(app, Scheme::Light, "tiles")),
     ("mac-groups", |app| groups(app, Scheme::Light)),
@@ -197,12 +197,6 @@ pub fn as_asked(app: &mut App) {
 /// Turns the style on as the switch does, on a desktop with this `accent`.
 pub fn put_on(app: &mut App, scheme: Scheme, accent: [f32; 3]) {
     put_on_like(app, desktop(scheme, accent), Style::Windows);
-}
-
-/// Has `app` look as on a Mac that is set to light, in the style of macOS.
-#[cfg(test)]
-pub fn put_on_mac(app: &mut App) {
-    put_on_like(app, desktop(Scheme::Light, MAC_BLUE), Style::Mac);
 }
 
 fn desktop(scheme: Scheme, accent: [f32; 3]) -> Appearance {
