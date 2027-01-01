@@ -30,7 +30,7 @@ const ABOVE: f32 = 8.0;
 /// The system's buttons: where the first begins, how high they are, and where the room that they
 /// take ends.
 const LIGHTS: [f32; 2] = [19.0, 14.0];
-const AFTER_LIGHTS: f32 = 96.0;
+pub const AFTER_LIGHTS: f32 = 96.0;
 
 /// Tells the window how high the toolbar is and where the system's buttons are in it, and returns
 /// where the toolbar begins that has no sidebar beside it.

@@ -165,6 +165,14 @@ pub(super) fn say(app: &App, tab: &Tab, id: u32, item: &Item<'_>, column: Column
     say_in(app, tab, id, item, (column, Room::Wide))
 }
 
+/// The whole name of the kind of `item`, as Finder has it, where it fits into `wide` points.
+pub(super) fn whole_kind(app: &App, item: &Item<'_>, wide: f32) -> Option<String> {
+    /// About the width of a letter.
+    const LETTER: f32 = 7.0;
+    let name = app.engines.knowledge.type_name(item);
+    (name.chars().count() as f32 * LETTER <= wide).then_some(name)
+}
+
 /// The room that a column `wide` points wide has for a date.
 pub(super) fn room_for_date(wide: f32) -> Room {
     if wide >= 176.0 {
@@ -194,7 +202,6 @@ pub(super) fn say_in(
     let total = || item.is_folder().then(|| facts.total(&path)).flatten();
     let inside = || facts.inside_of(item, &path());
     let text = match column {
-        Column::Type if app.look.is_mac() => Some(facts.type_name(item)),
         Column::Type => Some(facts.short_type_name(item)),
         Column::Size if item.is_folder() => total().map(|total| say::size(total.size)),
         Column::Size => Some(say::size(item.size())),

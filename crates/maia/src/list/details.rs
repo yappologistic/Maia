@@ -333,6 +333,10 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
             _ => {
                 let room = cells::room_for_date(width);
                 let mut text = cells::say_in(app, tab, id, &item, (column, room));
+                if look.is_mac() && column == Column::Type && !tab.shows_drives() {
+                    let whole = cells::whole_kind(app, &item, width - before - after);
+                    text = whole.unwrap_or(text);
+                }
                 if look.is_mac() && column == Column::Size && text.is_empty() {
                     // As Finder says that it does not say it.
                     text.push_str("--");

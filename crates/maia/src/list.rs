@@ -452,8 +452,11 @@ fn mac_chosen(c: &maia_theme::Colors, active: bool) -> Color {
 /// The colours of what is written of an item that `is_chosen` in a list that has the keyboard when
 /// it is `active`.
 pub fn inks_of(look: &Look, is_chosen: bool, active: bool) -> Inks {
-    // What is chosen elsewhere is on a grey there, which the usual inks are read on.
-    look.colors.inks(is_chosen && (active || !look.is_mac()))
+    if is_chosen && !active && look.is_mac() {
+        // What is chosen elsewhere is on a grey there.
+        return look.resting().colors.inks(true);
+    }
+    look.colors.inks(is_chosen)
 }
 
 /// The ground of a chosen item in the manner of Windows. In a list without the keyboard it is

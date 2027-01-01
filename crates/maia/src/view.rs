@@ -6,6 +6,7 @@ use rune::{Cursor, Cx, Drag, El, Phase, Tx};
 use crate::app::App;
 use crate::beside::body;
 use crate::chrome;
+use crate::dialog::Dialog;
 use crate::files;
 use crate::find::filter_note;
 use crate::frame::{Divider, Frame, Rect};
@@ -95,10 +96,16 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
             size,
         ))
         .children(app.page_beneath().map(|page| page.view(app, cx)))
+        .children(lead.and_then(|_| app.page_beneath().and(chrome::mac_lights(app))))
         // Nothing under a dialog hears of a press while it is open.
         .children(app.over.dialog.as_ref().map(|dialog| {
             let dialog = dialog.view(app, cx);
             dialog.on_any_press(crate::input::pointed)
+        }))
+        .children(lead.and_then(|_| {
+            let is_page = |open: &&Box<dyn Dialog>| open.is_page(&app.look);
+            let open = app.over.dialog.as_ref().filter(is_page);
+            open.and(chrome::mac_lights(app))
         }))
         .children(popup(app, cx, size))
         .children(files::right_tile(app))

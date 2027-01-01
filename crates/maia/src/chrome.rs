@@ -58,6 +58,27 @@ pub fn mac_lights(app: &App) -> Option<El> {
     mac::stand_in(app)
 }
 
+/// What the bar at the top of a page that fills the window keeps free for the system's buttons, at
+/// its beginning and its end, and how high it is: in the style of macOS as high as a toolbar, in the
+/// middle of which the buttons are.
+pub fn page_bar(app: &App, cx: &Cx<App>) -> [f32; 3] {
+    let insets = cx.chrome_insets();
+    let high = page_bar_high(&app.look);
+    if mac::stand_in(app).is_some() && app.look.is_mac() {
+        return [mac::AFTER_LIGHTS, insets.trailing, high];
+    }
+    [insets.leading, insets.trailing, high]
+}
+
+/// How high that bar is.
+pub fn page_bar_high(look: &Look) -> f32 {
+    if look.is_mac() {
+        crate::frame::mac::BAR
+    } else {
+        style::BAR
+    }
+}
+
 /// How high [`mac_head`] is.
 pub fn mac_head_high(panel: &Panel) -> f32 {
     use crate::frame::mac::{BAR, TABS};
