@@ -6,6 +6,7 @@
 
 mod changes;
 mod drives;
+pub mod kinds;
 mod look;
 pub mod opening;
 mod programs;

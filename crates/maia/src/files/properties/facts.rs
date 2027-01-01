@@ -48,6 +48,7 @@ pub struct Facts {
 pub fn read(app: &App, paths: &[PathBuf]) -> Receiver<Facts> {
     let paths = paths.to_vec();
     let catalogue = std::sync::Arc::clone(&app.engines.catalogue);
+    let knowledge = std::sync::Arc::clone(&app.engines.knowledge);
     app.engines.long_errand(move || {
         let mut facts = Facts {
             items: paths.iter().filter_map(|path| item(path)).collect(),
@@ -68,7 +69,7 @@ pub fn read(app: &App, paths: &[PathBuf]) -> Receiver<Facts> {
         };
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let mime = types.of_name(&name, shape);
-        facts.kind = format!("{} · {mime}", types.label(&name, shape));
+        facts.kind = format!("{} · {mime}", knowledge.kind_of(&name, shape, true));
         let usual = catalogue.programs_for(&name).into_iter().next();
         facts.opens = usual.map(|it| it.name);
         facts.link = fs::read_link(path).ok().map(shown);

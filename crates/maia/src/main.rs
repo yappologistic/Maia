@@ -33,6 +33,7 @@ mod inspect;
 mod jobs;
 mod keep;
 mod keys;
+mod kinds;
 mod knowledge;
 mod later;
 mod list;

@@ -31,7 +31,20 @@ pub(crate) use linux::*;
 pub(crate) use native::*;
 
 #[cfg(target_os = "macos")]
-pub(crate) use maia_base::own::desktop::window;
+pub(crate) use maia_base::own::desktop::{kinds, window};
+/// Only macOS is asked what it calls the kinds of files.
+#[cfg(not(target_os = "macos"))]
+pub(crate) mod kinds {
+    /// Nothing to say.
+    pub(crate) const fn of_ending(_: &str) -> Option<String> {
+        None
+    }
+
+    /// Nothing to say.
+    pub(crate) const fn of_any() -> Option<String> {
+        None
+    }
+}
 /// No other system rounds a window by what is in it.
 #[cfg(not(target_os = "macos"))]
 pub(crate) mod window {

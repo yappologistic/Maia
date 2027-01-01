@@ -8,6 +8,7 @@ use maia_base::time::Room;
 use maia_config::Command;
 use maia_desktop::appearance::Scheme;
 use maia_desktop::drives::Drive;
+use maia_fs::facts::Facts;
 
 use super::{Stage, styled};
 use crate::list::cells::room_for_date;
@@ -158,4 +159,39 @@ fn dates_are_shortened_at_the_widths_of_finder() {
     let at = |stage: &mut Stage, wide| room_for_date(&stage.app().look, wide);
     let all = [135.0, 136.0, 170.0, 171.0].map(|wide| at(&mut stage, wide));
     assert_eq!(all, [Room::Day, Room::Narrow, Room::Narrow, Room::Wide]);
+}
+
+/// What macOS itself says is in `maia-base`; here it is told what that is.
+#[test]
+fn files_are_called_what_finder_calls_them_while_the_style_is_on() {
+    const NAMES: [&str; 5] = ["a.DOCX", "b.rs", "c.nobodys", "d", "e.app/in"];
+    const OWN: [&str; 5] = ["Word document", "Rust", "NOBODYS File", "File", "Folder"];
+    const FINDERS: [&str; 5] = ["Word 2007", "Rust", "Document", "Document", "Application"];
+    let mut stage = styled((900.0, 560.0), &NAMES);
+    let kinds = &stage.app().engines.knowledge.kinds;
+    for (ending, words) in [
+        ("docx", "Word 2007"),
+        ("", "Document"),
+        ("app", "Application"),
+    ] {
+        kinds.learn(ending, words);
+    }
+    let called = |stage: &mut Stage, on| {
+        stage.app().settings.mac_style = on;
+        stage.app().settings_changed();
+        stage.rest();
+        let app = stage.app();
+        let tab = app.tab();
+        let all = NAMES.map(|name| {
+            let name = name.split('/').next().unwrap_or_default();
+            let mut items = (0..).map_while(|id| tab.item(id));
+            let item = items.find(|item| item.text() == name);
+            item.map(|item| app.engines.knowledge.short_type_name(&item))
+        });
+        all.map(|words| words.expect("it is in the folder"))
+    };
+    assert_eq!(called(&mut stage, true), FINDERS);
+    assert!(stage.shows("Word 2007") && stage.shows("Application"));
+    assert_eq!(called(&mut stage, false), OWN);
+    assert!(!stage.shows("Word 2007"));
 }

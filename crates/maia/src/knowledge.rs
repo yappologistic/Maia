@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use maia_base::work::lock;
 use maia_config::Settings;
-use maia_desktop::mime::{Catalogue, Shape, Types};
+use maia_desktop::mime::{Catalogue, Shape};
 use maia_fs::facts::{Facts, Path, Room, Trashed, taken_key};
 use maia_fs::learn::Learned;
 use maia_fs::listing::Item;
@@ -19,6 +19,8 @@ use maia_fs::stats::{Known, Total};
 use maia_fs::tags::Tags;
 use maia_media::colours::ColourOrder;
 use maia_media::facts::{Fact, Facts as Insides};
+
+use crate::kinds::Kinds;
 
 /// Everything a list may ask.
 pub struct Knowledge {
@@ -34,6 +36,8 @@ pub struct Knowledge {
     pub origins: Arc<Learned<Origin>>,
     /// What types of files are called.
     pub catalogue: Arc<Catalogue>,
+    /// What the system calls them, for the style of macOS.
+    pub kinds: Kinds,
     /// What pictures, films and music say about themselves.
     pub insides: Arc<Insides>,
     /// The colours of pictures, to sort by.
@@ -57,20 +61,30 @@ pub fn shape(item: &Item<'_>) -> Shape {
     }
 }
 
-/// What the item's type is called, in full or as a row has room for.
-pub fn type_words(types: &Types, item: &Item<'_>, full: bool) -> String {
-    if let Some(special) = item.special() {
-        return special.to_owned();
-    }
-    let name = item.text();
-    if full {
-        types.label(&name, shape(item)).into_owned()
-    } else {
-        types.short(&name, shape(item)).into_owned()
-    }
-}
-
 impl Knowledge {
+    /// What the item's type is called, in full or as a row has room for.
+    fn type_words(&self, item: &Item<'_>, full: bool) -> String {
+        match item.special() {
+            Some(special) => special.to_owned(),
+            None => self.kind_of(&item.text(), shape(item), full),
+        }
+    }
+
+    /// What the type of a file called `name` is called, in full or as a row has room for.
+    pub fn kind_of(&self, name: &str, shape: Shape, full: bool) -> String {
+        let types = self.catalogue.types();
+        let is_mac = lock(&self.settings).mac_style;
+        if let Some(words) = is_mac.then(|| self.kinds.of(&types, name, shape)).flatten() {
+            return words;
+        }
+        let words = if full {
+            types.label(name, shape)
+        } else {
+            types.short(name, shape)
+        };
+        words.into_owned()
+    }
+
     /// Whether the person wants the folder at `path` added up. That reads every folder below it.
     fn adds_up(&self, path: &std::path::Path) -> bool {
         let drive = self.drives.of(path.parent().unwrap_or(path));
@@ -122,6 +136,7 @@ impl Knowledge {
             self.drives.generation(),
             self.tags.generation(),
             self.origins.generation(),
+            self.kinds.generation(),
             self.insides.generation(),
             self.colours.generation(),
             self.trash_reads.load(Ordering::Relaxed),
@@ -178,11 +193,11 @@ impl Facts for Knowledge {
     }
 
     fn type_name(&self, item: &Item<'_>) -> String {
-        type_words(&self.catalogue.types(), item, true)
+        self.type_words(item, true)
     }
 
     fn short_type_name(&self, item: &Item<'_>) -> String {
-        type_words(&self.catalogue.types(), item, false)
+        self.type_words(item, false)
     }
 
     fn is_named(&self, name: &[u8]) -> bool {

@@ -3,13 +3,14 @@
 use std::path::{Path, PathBuf};
 
 use maia_desktop::mime::Shape;
+use maia_fs::facts::Facts;
 use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
 use maia_ui::{Look, file_sign};
 use rune::El;
 
 use crate::app::App;
-use crate::knowledge::{shape, type_words};
+use crate::knowledge::shape;
 use crate::panels::Id;
 use crate::signs;
 use crate::tab::Tab;
@@ -67,7 +68,7 @@ impl Subject {
         let name = item.text().into_owned();
         let folder = item.is_folder();
         Self {
-            what: type_words(&types, item, true),
+            what: Facts::type_name(&*app.engines.knowledge, item),
             kind: item.kind(),
             mime: types.of_name(&name, shape(item)).to_owned(),
             size: (!folder).then(|| item.size()),
