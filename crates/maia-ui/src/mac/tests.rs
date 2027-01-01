@@ -198,6 +198,30 @@ fn words_on_glass_can_be_read_whatever_is_behind_it() {
 }
 
 #[test]
+fn a_red_button_can_be_read_on_glass_whatever_is_behind_it() {
+    for (who, plain) in looks() {
+        let look = Look {
+            glass: 1.0,
+            ..plain
+        };
+        let harm = look.mac_harm();
+        for below in maia_theme::ends_of_glass(look.colors.dark) {
+            if !look.colors.strong {
+                read(
+                    &who,
+                    "a red button on glass",
+                    harm.ink,
+                    harm.rest,
+                    below,
+                    4.5,
+                );
+                read(&who, "the same pressed", harm.ink, harm.pressed, below, 4.5);
+            }
+        }
+    }
+}
+
+#[test]
 fn who_wants_less_transparency_or_more_contrast_sees_through_nothing() {
     for (who, look) in looks() {
         let strong = look.colors.strong;

@@ -211,14 +211,29 @@ impl Look {
     }
 
     /// That of something that destroys: red words on a little of their red.
+    ///
+    /// That of macOS lets the glass through and has words in bright red: 2.45 to 1 on light glass,
+    /// 1.3 to 1 over something dark. This one looks the same on light glass and stays so over all
+    /// else, and its words are as dark a red as it takes to read them.
     pub(crate) fn mac_harm(&self) -> Ground {
         let c = &self.colors;
         let [rest, pressed] = HARM;
+        let over = |share| {
+            let red = c.danger.alpha(share);
+            if self.has_glass() {
+                maia_theme::seen(red, maia_theme::usual_glass(c.dark))
+            } else {
+                red
+            }
+        };
+        let (rest, pressed) = (over(rest), over(pressed));
+        let on = [c.sheet, c.raised].map(|below| maia_theme::seen(pressed, below));
+        let ink = c.on_own_tint(c.danger, HARM[1]);
         Ground {
-            rest: c.danger.alpha(rest),
-            pressed: c.danger.alpha(pressed),
-            off: c.danger.alpha(rest * 0.5),
-            ink: c.on_own_tint(c.danger, pressed),
+            rest,
+            pressed,
+            off: rest.alpha(rest.a * 0.5),
+            ink: maia_theme::readable(ink, &on, 4.55, c.dark),
         }
     }
 
@@ -395,7 +410,8 @@ impl Look {
 
     /// The same look for what stands on glass over the content: whatever is behind it, a picture of
     /// the night in a light window too, its words can be read.
-    pub(crate) fn on_glass(&self) -> Self {
+    #[must_use]
+    pub fn on_glass(&self) -> Self {
         if !self.is_mac() || !self.has_glass() {
             return self.clone();
         }

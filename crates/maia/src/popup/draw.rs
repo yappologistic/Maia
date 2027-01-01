@@ -57,6 +57,8 @@ pub fn popup(app: &App, cx: &Cx<App>, (wide, high): (f32, f32)) -> Option<El> {
             Some(point.pin(Some(x), Some(y), None, None))
         }
     });
+    // What stands over its lines stands on the same glass.
+    let look = app.look.on_glass();
     let icons = |name: &str| app.program_icon(name);
     for (at, level) in popup.levels.iter().enumerate() {
         let key = level_key(popup.id, at);
@@ -74,9 +76,9 @@ pub fn popup(app: &App, cx: &Cx<App>, (wide, high): (f32, f32)) -> Option<El> {
             )
             .width(if searched { SEARCHED } else { WIDE }.min(wide - 16.0))
             .top(if searched {
-                Some(top(app, popup))
+                Some(top(&look, popup))
             } else {
-                (at == 0 && popup.whole.sized).then(|| size(app, popup))
+                (at == 0 && popup.whole.sized).then(|| size(app, &look, popup))
             })
             .el(
                 move |app: &mut App, line, tx: &mut Tx| app.menu_point(at, line, tx),
@@ -153,8 +155,7 @@ fn height(popup: &Popup, look: &Look) -> f32 {
 }
 
 /// How large the items are drawn, between the smallest pictures and the largest.
-fn size(app: &App, popup: &Popup) -> El {
-    let look = &app.look;
+fn size(app: &App, look: &Look, popup: &Popup) -> El {
     let [.., least, _, most] = STOPS;
     let now = app.tab().settings.zoom.max(least);
     let slider = Slider::new(
@@ -190,8 +191,7 @@ fn size(app: &App, popup: &Popup) -> El {
 }
 
 /// The field, the row of signs, and what is said when nothing fits.
-fn top(app: &App, popup: &Popup) -> El {
-    let look = &app.look;
+fn top(look: &Look, popup: &Popup) -> El {
     let c = &look.colors;
     let typing = !popup.query.text.is_empty();
     let marked = popup.marked_key().unwrap_or_default();
