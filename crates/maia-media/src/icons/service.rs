@@ -296,9 +296,9 @@ impl Shared {
                     names.find_map(|name| draw(&themes.find(name, *side)?, *side))
                 }
                 Sought::OfSystem(asked, dark) => {
-                    let icon = sys::icon(asked, *side, *dark);
+                    let icon = seen(sys::icon(asked, *side, *dark));
                     may_come = icon == Err(Without::Later);
-                    icon.ok().filter(|icon| !icon.is_clear())
+                    icon.ok()
                 }
             };
             let mut state = lock(&self.state);
@@ -334,6 +334,18 @@ impl Shared {
     }
 }
 
+/// What the system gave, when there is something to see in it. Nobody says that it never gives an
+/// empty picture while the real one is on its way, so that is asked for again like none at all.
+fn seen(icon: Result<Pixels, Without>) -> Result<Pixels, Without> {
+    icon.and_then(|icon| {
+        if icon.is_clear() {
+            Err(Without::Later)
+        } else {
+            Ok(icon)
+        }
+    })
+}
+
 fn draw(path: &Path, side: u32) -> Option<Pixels> {
     let end = path.extension()?.to_str()?;
     let picture = if picture::is_drawing(end) {
@@ -361,6 +373,14 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         icons.generation()
+    }
+
+    #[test]
+    fn an_icon_with_nothing_to_see_may_come_later() {
+        let one = |alpha| Pixels::new(1, 1, vec![9, 9, 9, alpha]).unwrap();
+        assert_eq!(seen(Ok(one(0))), Err(Without::Later));
+        assert_eq!(seen(Ok(one(1))), Ok(one(1)));
+        assert_eq!(seen(Err(Without::Plain)), Err(Without::Plain));
     }
 
     #[test]
