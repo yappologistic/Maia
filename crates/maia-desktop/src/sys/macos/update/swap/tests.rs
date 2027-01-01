@@ -47,6 +47,9 @@ struct Fake {
     slips_in: Cell<(&'static str, usize)>,
     patience: Cell<Duration>,
     other: RefCell<Option<Other>>,
+    /// Every turn that was taken. A program that is just being started has all open files of ours for a
+    /// moment, so a turn is over only when that is said.
+    turns: RefCell<Vec<File>>,
     /// What a Maia that was started said of the update.
     said: RefCell<Vec<Option<Went>>>,
 }
@@ -70,6 +73,7 @@ impl Fake {
             slips_in: Cell::new(("", 0)),
             patience: Cell::new(Duration::from_millis(20)),
             other: RefCell::default(),
+            turns: RefCell::default(),
             said: RefCell::default(),
         }
     }
@@ -175,6 +179,10 @@ impl Mac for Fake {
         self.patience.get()
     }
 
+    fn has_turn(&self, turn: &File) {
+        self.turns.borrow_mut().push(turn.try_clone().unwrap());
+    }
+
     fn step(&self, step: &'static str) -> io::Result<()> {
         if self.slips_in.get().0 == step {
             let (_, looks) = self.slips_in.take();
@@ -226,6 +234,28 @@ fn update(mac: &Fake) -> Result<(), String> {
     // Maia closes.
     drop(next);
     place.finish(&turn, &number, &sum, OLD)
+}
+
+/// The Maia that made `next` ready ends, and with it all that it had open.
+fn ends(mac: &Fake, next: Next) {
+    drop(next);
+    mac.turns.take();
+}
+
+fn is_free(mac: &Fake) -> bool {
+    let waiting = File::open(&installed(&mac.root)[1]).unwrap();
+    let is = waiting.try_lock().is_ok();
+    // For a program that is just being started too.
+    waiting.unlock().unwrap();
+    is
+}
+
+fn becomes_free(mac: &Fake) {
+    let begun = Instant::now();
+    while !is_free(mac) {
+        assert!(begun.elapsed() < Duration::from_secs(20), "it never ends");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// Whether nothing is there but Maia.
@@ -416,15 +446,10 @@ fn the_turn_goes_to_a_program_and_ends_with_it() {
     let tool = Tool::program(Path::new("/bin/sh")).unwrap();
     let tool = tool.input_file(next.hand_over().unwrap());
     tool.args(["-c", wait]).arg(&go).launch().unwrap();
-    drop(next);
-    let is_free = || File::open(place.waiting).unwrap().try_lock().is_ok();
-    assert!(!is_free(), "the program has it");
+    ends(&mac, next);
+    assert!(!is_free(&mac), "the program has it");
     put(&go, "");
-    let begun = Instant::now();
-    while !is_free() {
-        assert!(begun.elapsed() < Duration::from_secs(20), "it never ends");
-        std::thread::sleep(LOOK);
-    }
+    becomes_free(&mac);
 }
 
 #[test]
@@ -502,7 +527,8 @@ fn while_one_is_ready_no_other_window_takes_it_away() {
         Err(Stopped::Why(why)) if why.contains("Another window")
     ));
     assert_eq!(whole(&place.next()).as_deref(), Some(NEW));
-    drop(next);
+    ends(&mac, next);
+    becomes_free(&mac);
     assert_eq!(place.outcome(OLD), None, "it was never asked for");
     assert!(is_tidy(&mac.root));
 }

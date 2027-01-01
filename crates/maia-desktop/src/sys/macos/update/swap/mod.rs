@@ -66,6 +66,8 @@ pub(crate) trait Mac {
     fn patience(&self) -> Duration {
         Duration::from_secs(60)
     }
+    /// Called with each turn that is taken.
+    fn has_turn(&self, _: &File) {}
     /// Called before each change of files, with what comes next.
     fn step(&self, _: &'static str) -> io::Result<()> {
         Ok(())
@@ -154,6 +156,13 @@ fn remove_file(path: &Path) -> io::Result<()> {
     }
 }
 
+/// Ends the turn for all who have it. To close the file is not enough: a program that is just being
+/// started has all that is open here until it begins, and the next Maia would leave what it finds.
+fn is_over(turn: &File) {
+    // Where it cannot be said, it is over with the last who has it.
+    let _ = turn.unlock();
+}
+
 impl<M: Mac> Place<'_, M> {
     fn side(&self) -> PathBuf {
         self.app.with_file_name(SIDE)
@@ -171,7 +180,9 @@ impl<M: Mac> Place<'_, M> {
     fn turn(&self) -> Result<File, String> {
         words(private_folder(self.waiting))?;
         let turn = files::turn(self.waiting);
-        turn.ok_or_else(|| "Another window of Maia is at work on an update".into())
+        let turn = turn.ok_or("Another window of Maia is at work on an update")?;
+        self.mac.has_turn(&turn);
+        Ok(turn)
     }
 
     /// Takes away all that an update leaves, for whoever has the turn.
@@ -206,6 +217,25 @@ impl<M: Mac> Place<'_, M> {
         download: impl FnOnce(&Path) -> Result<(), String>,
     ) -> Result<Next, Stopped> {
         let turn = self.turn()?;
+        match self.make_ready(number, download) {
+            Ok(sum) => Ok(Next {
+                number: number.to_owned(),
+                sum,
+                turn,
+            }),
+            Err(why) => {
+                is_over(&turn);
+                Err(why)
+            }
+        }
+    }
+
+    /// The same for whoever has the turn. What is returned is the sum of the new program.
+    fn make_ready(
+        &self,
+        number: &str,
+        download: impl FnOnce(&Path) -> Result<(), String>,
+    ) -> Result<String, Stopped> {
         self.clear()?;
         // First of all, so that nothing is fetched for nothing.
         if self.make_side().is_err() {
@@ -213,17 +243,10 @@ impl<M: Mac> Place<'_, M> {
             return Err(Stopped::NoPlace);
         }
         let made = self.make_next(number, download);
-        match made {
-            Ok(sum) => Ok(Next {
-                number: number.to_owned(),
-                sum,
-                turn,
-            }),
-            Err(why) => {
-                self.tidy();
-                Err(why.into())
-            }
-        }
+        made.map_err(|why| {
+            self.tidy();
+            why.into()
+        })
     }
 
     fn make_next(
@@ -299,6 +322,7 @@ impl<M: Mac> Place<'_, M> {
     ) -> Result<(), String> {
         let Err(why) = self.replace(number, sum, old) else {
             self.tidy();
+            is_over(turn);
             return Ok(());
         };
         // The old one may be the only one that starts. In doubt both stay, and the next Maia that does
@@ -307,8 +331,8 @@ impl<M: Mac> Place<'_, M> {
             let _ = self.clear();
         }
         self.tell(number, why);
-        // For all who have it: the Maia before may hang and never end.
-        let _ = turn.unlock();
+        // The Maia before has it too, and may hang and never end.
+        is_over(turn);
         self.mac.open(self.app)
     }
 
@@ -394,6 +418,9 @@ impl<M: Mac> Place<'_, M> {
         // Somebody else has it while an update goes on. That is not waited for.
         let turn = File::open(self.waiting).ok();
         let turn = turn.filter(|folder| folder.try_lock().is_ok());
+        if let Some(turn) = &turn {
+            self.mac.has_turn(turn);
+        }
         let read = |name| -> Option<Note> {
             let file = self.at(name);
             file.is_file().then(|| load_json(&file).or_default())
@@ -420,8 +447,9 @@ impl<M: Mac> Place<'_, M> {
         } else {
             None
         };
-        if turn.is_some() {
+        if let Some(turn) = turn {
             self.tidy();
+            is_over(&turn);
         }
         told
     }
