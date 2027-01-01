@@ -25,10 +25,16 @@ const CLOSES: f32 = 0.1;
 /// Seconds for something that stays and has another place now.
 const MOVES: f32 = 0.25;
 
-/// Seconds that a menu of macOS fades for, that a dialog takes to come and to go, and the period of
-/// the springs for a knob and for large parts of the window.
-const FADES_AWAY: f32 = 0.2;
-const POPS: f32 = 0.25;
+/// Seconds that a menu of macOS fades for, which was measured as the three below were: it is pale at
+/// once and gone slowly.
+const FADES_AWAY: f32 = 0.21;
+const PALER: Easing = Easing::cubic(0.33, 0.67, 0.67, 1.0);
+/// The spring that a dialog comes with: it is a little too large for a moment. Then how long it takes
+/// to be solid, and to go.
+const POPS: Spring = Spring::new(0.27, 0.48);
+const SOLID: f32 = 0.12;
+const SHUTS: f32 = 0.26;
+/// The periods of the springs for a knob and for large parts of the window.
 const KNOB: f32 = 0.25;
 const PARTS: f32 = 0.35;
 
@@ -42,7 +48,7 @@ const DROP: f32 = 10.0;
 /// The size a dialog begins with, as a share of its own.
 const SMALL: f32 = 0.96;
 /// The same in the manner of macOS.
-const SMALLER: f32 = 0.92;
+const SMALLER: f32 = 0.9;
 /// How strong what a folder shows is at once. It can be read from the first frame on.
 const SEEN: f32 = 0.5;
 /// Points that it comes from.
@@ -132,7 +138,7 @@ impl Look {
 
     fn closing(&self) -> Curve {
         if self.is_mac() {
-            Curve::tween(FADES_AWAY, Easing::LINEAR)
+            Curve::tween(FADES_AWAY, PALER)
         } else {
             Curve::tween(CLOSES, Easing::LINEAR)
         }
@@ -201,16 +207,21 @@ impl Look {
         if !self.smooth {
             return el;
         }
-        let (small, pops) = if self.is_mac() {
-            (SMALLER, spring(POPS))
-        } else {
-            (SMALL, self.opening())
-        };
-        let comes = Transition::scale(small).combined(Transition::opacity());
+        if self.is_mac() {
+            let whole = Transition::scale(SMALLER).combined(Transition::opacity());
+            let shuts = Curve::tween(SHUTS, Easing::LINEAR);
+            return el
+                .animated_changes()
+                .frame_motion(Anim::INSTANT)
+                .transition(whole)
+                .transition_motion(Curve::from(POPS), shuts)
+                .transition_opacity_motion(Curve::tween(SOLID, Easing::LINEAR), shuts);
+        }
+        let comes = Transition::scale(SMALL).combined(Transition::opacity());
         el.animated_changes()
             .frame_motion(Anim::INSTANT)
             .transition(Transition::asymmetric(comes, Transition::opacity()))
-            .transition_motion(pops, self.closing())
+            .transition_motion(self.opening(), self.closing())
             .transition_opacity_motion(fading(), self.closing())
     }
 

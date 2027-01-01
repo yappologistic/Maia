@@ -133,8 +133,12 @@ impl Draw<'_> {
         let ground = if c.dark { 0.14 } else { 0.10 };
         match kind {
             LineKind::Same => (c.sheet.alpha(0.0), c.quiet, ""),
-            LineKind::Removed => (c.danger.alpha(ground), c.danger, "\u{2212}"),
-            LineKind::Added => (c.good.alpha(ground), c.good, "+"),
+            LineKind::Removed => (
+                c.danger.alpha(ground),
+                self.look.on_own(c.danger, ground),
+                "\u{2212}",
+            ),
+            LineKind::Added => (c.good.alpha(ground), self.look.on_own(c.good, ground), "+"),
         }
     }
 

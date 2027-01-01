@@ -17,13 +17,13 @@ pub(super) enum Entry {
     Rule,
     /// A menu in the menu.
     More(&'static str, &'static [Entry]),
-    /// Makes the window as large as is of use, and back, as the system calls it.
-    Zoom,
+    /// Gives the window the whole screen, and back.
+    FullScreen,
 }
 
-use Entry::{As, Do, More, Part, Rule, Zoom};
+use Entry::{As, Do, FullScreen, More, Part, Rule};
 
-/// The menus from left to right. Undo to Select All and Minimize are there already: the system
+/// The menus from left to right. Undo to Select All, Minimize and Zoom are there already: the system
 /// has them in "Edit" and "Window", and a press of one comes as its key.
 pub(super) const MENUS: [(&str, &[Entry]); 7] = [
     ("File", FILE),
@@ -260,6 +260,7 @@ const VIEW: &[Entry] = &[
     Rule,
     Do(Command::Refresh),
     Rule,
+    FullScreen,
 ];
 
 const SORT: &[Entry] = &[
@@ -377,7 +378,6 @@ const TOOLS: &[Entry] = &[
 ];
 
 const WINDOW: &[Entry] = &[
-    Zoom,
     Rule,
     As(Command::PrevTab, "Show Previous Tab"),
     As(Command::NextTab, "Show Next Tab"),

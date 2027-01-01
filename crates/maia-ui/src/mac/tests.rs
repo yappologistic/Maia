@@ -1,0 +1,170 @@
+//! What must hold in the style of macOS for every accent, light and dark, and with more contrast.
+
+use maia_theme::{OF_MAC, contrast, seen};
+use rune::Color;
+
+use super::*;
+use crate::shape::Style;
+
+/// The looks there are with the accents that macOS has, greys, and 120 that were made up.
+fn looks() -> Vec<(String, Look)> {
+    let known = [
+        0x00_7aff, 0x95_3d96, 0xf7_4f9e, 0xff_383c, 0xf7_821b, 0xff_cc00, 0x62_ba46, 0x98_9898, 0,
+        0xff_ffff, 0x76_7676,
+    ];
+    let mut state = 0x9e37_79b9_u32;
+    let made_up = std::iter::repeat_with(move || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state & 0xff_ffff
+    });
+    let mut all = Vec::new();
+    for accent in known.into_iter().chain(made_up.take(120)) {
+        let [_, parts @ ..] = accent.to_be_bytes();
+        let parts = parts.map(|part| f32::from(part) / 255.0);
+        for id in [OF_MAC.0, OF_MAC.1] {
+            let theme = maia_theme::by_id(id).with_accent(Some(parts));
+            for (theme, how) in [(theme.stronger(), "strong"), (theme, "usual")] {
+                let look = Look {
+                    style: Style::Mac,
+                    ..Look::new(theme.colors())
+                };
+                all.push((format!("{id} {how} {accent:06x}"), look));
+            }
+        }
+    }
+    all
+}
+
+/// Fails where `ink` on `ground` over `below` is under `least`.
+fn read(who: &str, what: &str, ink: Color, ground: Color, below: Color, least: f32) {
+    let ground = seen(ground, below);
+    let is = contrast(seen(ink, ground), ground);
+    assert!(is >= least, "{who}: {what} {is:.2}");
+}
+
+#[test]
+fn what_stands_on_a_control_can_be_read_in_every_state() {
+    for (who, look) in looks() {
+        let c = &look.colors;
+        for below in [c.sheet, c.raised] {
+            for (what, ground) in [
+                ("a button", look.mac_control()),
+                ("the main button", look.mac_main()),
+                ("a button that destroys", look.mac_harm()),
+            ] {
+                read(&who, what, ground.ink, ground.rest, below, 4.5);
+                let least = if c.strong { 4.0 } else { 4.5 };
+                read(&who, "pressed", ground.ink, ground.pressed, below, least);
+            }
+            let card = look.answer_ground();
+            read(&who, "a card", c.ink, card, below, 4.5);
+            read(
+                &who,
+                "said on a card",
+                look.quiet_on(card),
+                card,
+                below,
+                4.5,
+            );
+            read(
+                &who,
+                "the name of a window",
+                look.title_ink(),
+                below,
+                below,
+                4.5,
+            );
+        }
+    }
+}
+
+#[test]
+fn a_badge_can_be_read_where_it_stands_also_in_a_row_that_is_chosen() {
+    for (who, look) in looks() {
+        for (is_at, has_keys) in [(false, false), (true, false), (true, true)] {
+            let row = look.in_mac_row(is_at, has_keys);
+            let c = &row.colors;
+            for own in [c.quiet, c.accent_text, c.danger, c.warn, c.good, c.faint] {
+                for share in [0.13, 0.16, 0.28] {
+                    let (ground, ink) = row.own_tint(own, share);
+                    let what = format!("a badge {is_at} {has_keys} {share}");
+                    read(&who, &what, ink, ground, c.sheet, 4.5);
+                }
+            }
+            read(&who, "quiet in a row", c.quiet, c.sheet, c.sheet, 4.5);
+        }
+    }
+}
+
+#[test]
+fn corners_have_one_middle_with_what_they_are_in() {
+    let look = Look {
+        style: Style::Mac,
+        ..Look::new(maia_theme::by_id(OF_MAC.0).colors())
+    };
+    for outer in 0..40_u8 {
+        let outer = f32::from(outer);
+        let mut before = f32::INFINITY;
+        for apart in 0..40_u8 {
+            let apart = f32::from(apart);
+            let inner = look.within(outer, apart);
+            assert!((inner - (outer - apart).max(0.0)).abs() < f32::EPSILON);
+            assert!(inner <= outer && inner <= before, "{outer} {apart}");
+            before = inner;
+        }
+    }
+    let square = Look {
+        round: false,
+        ..look
+    };
+    assert!(square.within(26.0, 8.0) == 0.0, "no corner is round then");
+}
+
+#[test]
+fn every_control_is_as_high_as_it_was_measured_and_higher_than_its_text() {
+    let look = Look {
+        style: Style::Mac,
+        ..Look::new(maia_theme::by_id(OF_MAC.0).colors())
+    };
+    assert_eq!([look.high(), BIG, LINE, SIDE], [24.0, 28.0, 24.0, 32.0]);
+    for room in [0.5_f32, 0.8, 1.0, 1.4] {
+        let look = Look {
+            room,
+            ..look.clone()
+        };
+        for high in [look.high(), look.row(), BIG, LINE, SIDE] {
+            assert!(high >= 16.0, "{room} {high}");
+        }
+    }
+}
+
+#[test]
+fn a_row_that_a_list_is_at_changes_only_in_this_style() {
+    for id in [
+        "Day",
+        "Night",
+        "HighContrastLight",
+        maia_theme::OF_WINDOWS.0,
+    ] {
+        for style in [Style::Own, Style::Windows] {
+            let look = Look {
+                style,
+                ..Look::new(maia_theme::by_id(id).colors())
+            };
+            let c = &look.colors;
+            for (is_at, has_keys) in [(true, true), (true, false), (false, true)] {
+                let same = look.in_mac_row(is_at, has_keys).colors;
+                assert_eq!(same, look.colors, "{id}");
+                let before = look.in_row(is_at && has_keys).colors;
+                assert_eq!(look.at_row(is_at, has_keys).colors, before, "{id}");
+            }
+            assert_eq!(look.quiet_on(c.press), c.quiet, "{id}");
+            assert_eq!(look.answer_ground(), c.field, "{id}");
+            assert_eq!(look.title_ink(), c.ink, "{id}");
+            let badge = (c.warn.alpha(0.13), c.on_own_tint(c.warn, 0.13));
+            assert_eq!(look.own_tint(c.warn, 0.13), badge, "{id}");
+        }
+    }
+}

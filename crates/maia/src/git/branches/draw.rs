@@ -189,6 +189,8 @@ impl BranchMenu {
             return rune::el().h(HIGH);
         };
         let is_at = at == self.at;
+        let look = &app.look.in_mac_row(is_at, false);
+        let c = &look.colors;
         let current = matches!(of, Line::Local(at)
             if self.found().and_then(|found| found.local.get(*at)).is_some_and(|it| it.is_current));
         let has_menu = matches!(of, Line::Local(_) | Line::Remote(_) | Line::Stash(_));
@@ -224,7 +226,7 @@ impl BranchMenu {
             .child(end);
         let label = format!("{}{also}, {}, {}", shown.name, shown.note, shown.told);
         let row = look.told(row, &shown.told, &[]).label(label);
-        option(look, row, is_at, false)
+        option(&app.look, row, is_at, false)
             .on_press(move |app: &mut App, tx: &mut Tx| app.branch_line_pressed(at, tx))
             .on_secondary_press(move |app: &mut App, _, tx: &mut Tx| {
                 app.branch_line_menu(at, tx);

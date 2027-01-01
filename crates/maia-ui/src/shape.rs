@@ -302,10 +302,13 @@ impl Look {
             } else {
                 self.ring()
             };
-            return field
-                .fill(ground)
-                .border(1.0, own(self.mac_frame()))
-                .focus_within_ring(3.0, 0.0, ring);
+            let field = field.fill(ground).focus_within_ring(3.0, 0.0, ring);
+            // One that has a ground can be seen without a line.
+            return if ground == self.field_ground() || c.strong || wrong {
+                mac::framed(field, own(self.mac_frame()))
+            } else {
+                field
+            };
         }
         if !self.is_windows() {
             return field
@@ -341,6 +344,9 @@ impl Look {
     /// it there: what shines through that shines through the field, which would else be a hole.
     pub fn field_on_window(&self) -> Color {
         let c = &self.colors;
+        if self.is_mac() {
+            return self.mac_control().rest;
+        }
         match (c.ground.a < 1.0 && self.is_windows(), c.dark) {
             (false, _) => self.standard(),
             (true, true) => c.ink.alpha(0.07),
@@ -354,7 +360,7 @@ impl Look {
         let c = &self.colors;
         let el = el.radius(self.corner(style::CONTROL)).fill(ground);
         if self.is_mac() {
-            el.border(1.0, self.mac_frame())
+            mac::framed(el, self.mac_frame())
         } else if self.is_windows() {
             lit(el, c.ink.alpha(0.08), self.field_foot())
         } else {

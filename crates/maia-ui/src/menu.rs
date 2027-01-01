@@ -567,7 +567,7 @@ impl<'a> Menu<'a> {
         let c = &self.look.colors;
         let note = (!entry.note.is_empty())
             .then(|| line(entry.note.clone(), style::META, c.quiet).max_w(self.width * 0.5));
-        let keys = (!entry.keys.is_empty()).then(|| keys_at_end(self.look, &entry.keys));
+        let keys = (!entry.keys.is_empty()).then(|| keys_at_end(self.look, &entry.keys, None));
         let more = entry.more.then(|| {
             let sign = rune::icon(&icons::CHEVRON_RIGHT, 14.0);
             if self.look.is_mac() {

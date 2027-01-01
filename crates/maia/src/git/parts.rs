@@ -71,6 +71,11 @@ pub fn option(look: &Look, row: El, is_at: bool, has_keys: bool) -> El {
         .focusable(true)
         .tab_index(-1)
         .no_focus_ring();
+    if look.is_mac() {
+        // A list of macOS says nothing of the pointer, and where it is at also without the keyboard.
+        let ground = look.in_mac_row(is_at, has_keys).colors.selected;
+        return if is_at { row.fill(ground) } else { row };
+    }
     match (is_at, has_keys) {
         (true, true) => row.fill(c.selected),
         (true, false) => row.fill(c.hover),
@@ -89,12 +94,12 @@ pub fn kind(look: &Look, path: &Path) -> El {
 pub fn letter(look: &Look, change: Change, told: &str) -> El {
     const TINT: f32 = 0.13;
     let sign = sign_of_change(look, change);
-    let ink = look.colors.on_own_tint(sign.color, TINT);
+    let (ground, ink) = look.own_tint(sign.color, TINT);
     let badge = rune::row()
         .size(18.0, 18.0)
         .center()
         .radius(look.corner(style::TINY))
-        .fill(sign.color.alpha(TINT))
+        .fill(ground)
         .role("img")
         .child(line(sign.letter, style::HEAD, ink).a11y_hidden());
     look.told(badge, told, &[])

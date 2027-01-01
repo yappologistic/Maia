@@ -214,12 +214,12 @@ impl KeyEditor {
             .gap(10.0)
             .items_center()
             .radius(look.corner(style::MENU))
-            .fill(c.field)
+            .fill(look.answer_ground())
             .role("status")
             .label("Press the new keys")
             .child(rune::row().h(24.0).items_center().child(now))
             .child(
-                maia_ui::words(hint, style::META, c.quiet)
+                maia_ui::words(hint, style::META, look.quiet_on(look.answer_ground()))
                     .max_w(320.0)
                     .align(rune::Align::Center),
             )
