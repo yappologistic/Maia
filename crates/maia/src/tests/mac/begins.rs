@@ -165,13 +165,7 @@ fn dates_are_shortened_at_the_widths_of_finder() {
 #[test]
 fn files_are_called_what_finder_calls_them_while_the_style_is_on() {
     const NAMES: [&str; 5] = ["a.DOCX", "b.rs", "c.nobodys", "d", "e.app/in"];
-    const OWN: [&str; 5] = [
-        "Word document",
-        "Rust source",
-        "NOBODYS File",
-        "File",
-        "Folder",
-    ];
+    const OWN: [&str; 5] = ["Document", "Rust source", "NOBODYS File", "File", "Folder"];
     const FINDERS: [&str; 5] = [
         "Word 2007",
         "Rust source",
