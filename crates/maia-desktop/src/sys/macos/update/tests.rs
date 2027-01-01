@@ -1,6 +1,7 @@
 //! With a real disk image, made here, and the programs of macOS that look through it. Nothing is
 //! started but programs that say their version.
 
+use std::cell::Cell;
 use std::os::unix::fs::PermissionsExt;
 
 use maia_base::Wake;
@@ -120,10 +121,13 @@ impl Stage {
     }
 
     fn apply(&self) -> State {
+        self.apply_and_tell(&|_| ())
+    }
+
+    fn apply_and_tell(&self, installing: &dyn Fn(&str)) -> State {
         let release = self.release.clone();
-        self.updater
-            .means
-            .apply(release, &*self.updater.fetch, &|_| ())
+        let fetch = &*self.updater.fetch;
+        self.updater.means.apply(release, fetch, installing)
     }
 
     fn beside(&self) -> PathBuf {
@@ -151,7 +155,16 @@ fn is_mounted(at: &Path) -> bool {
 fn a_release_is_made_ready_beside_and_its_image_is_closed() {
     let stage = Stage::new(|app| make_app(app, NEW, &BOTH));
     assert!(stage.updater.replaces_itself());
-    assert_eq!(stage.apply(), State::Ready("v9.9.9".into()));
+    let image = stage.folder.path().join("cache/updates/Maia.dmg");
+    let told = Cell::new(0);
+    let installing = |version: &str| {
+        assert_eq!(version, "v9.9.9");
+        assert!(image.exists(), "the download is over");
+        told.set(told.get() + 1);
+    };
+    let ready = State::Ready("v9.9.9".into());
+    assert_eq!(stage.apply_and_tell(&installing), ready);
+    assert_eq!(told.get(), 1, "the rest is not called a download");
     let next = stage.beside().join("next");
     let real = Real {
         tools: Tools::system(),

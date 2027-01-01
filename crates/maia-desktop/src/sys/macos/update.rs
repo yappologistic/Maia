@@ -108,15 +108,25 @@ impl Means {
     }
 
     /// Gets the application of `release` ready for when Maia has closed. Where it cannot be put in
-    /// place, the page of the release opens.
-    pub(crate) fn apply(&self, release: Release, fetch: &Fetch, _: &dyn Fn(&str)) -> State {
+    /// place, the page of the release opens. `installing` hears when it is here, as looking through
+    /// it takes longer than the download can.
+    pub(crate) fn apply(
+        &self,
+        release: Release,
+        fetch: &Fetch,
+        installing: &dyn Fn(&str),
+    ) -> State {
         let Some(app) = &self.app else {
             return self.show(release);
         };
         let place = self.real.place(app, &self.waiting);
         // What was made ready before makes room, and has its turn end.
         *lock(&self.next) = None;
-        let next = place.get_ready(release.number(), |image| download(&release, image, fetch));
+        let next = place.get_ready(release.number(), |image| {
+            download(&release, image, fetch)?;
+            installing(&release.version);
+            Ok(())
+        });
         match next {
             Ok(next) => {
                 *lock(&self.next) = Some(next);
