@@ -1,6 +1,8 @@
 //! What macOS 26 draws, measured there: heights, corners and shares of black or white. The parts
 //! ask [`Look`] for it, and only in the style of macOS.
 
+use std::f32::consts::PI;
+
 use maia_glass::{Environment, Glass};
 use rune::{Color, El, Shadow, Shape, TextStyle};
 
@@ -57,10 +59,16 @@ const FOUND: Share = ([0.103, 0.072], [0.22, 0.25]);
 const PLACE: Share = ([0.045, 0.078], [0.15, 0.15]);
 /// What lies over the accent in a box that is on.
 const BOXED: Share = ([0.024, 0.024], [0.086, 0.073]);
+/// What is still to go of a bar of progress, and the line below in it. More contrast changes neither.
+const WAY: Share = ([0.059, 0.079], [0.059, 0.079]);
+const BELOW: Share = ([0.033, 0.019], [0.033, 0.019]);
 /// The line around a field.
 const FRAME: Share = ([0.047, 0.044], [0.655, 0.645]);
+/// How much of its ink is left in what is off: usually, and where more contrast is wanted, light and
+/// dark.
+const FADED: [f32; 3] = [0.3, 0.555, 0.5];
 /// How much darker than the control the line around it is where more contrast is wanted, in the dark
-/// how much lighter: each part of the colour by this, and by half of it where the control is off.
+/// how much lighter: each part of the colour by this, and by a share of it where the control is off.
 const OUTLINE: f32 = 0.651;
 
 /// Under something that destroys, at rest and pressed.
@@ -122,6 +130,8 @@ pub(crate) struct Ground {
     pub pressed: Color,
     pub off: Color,
     pub ink: Color,
+    /// How much of the ink is left where it is off, and of the line that more contrast asks for.
+    pub faded: [f32; 2],
 }
 
 /// The tick in a box, the line of one that is partly on, and the arrows of a list to choose from, as
@@ -197,6 +207,7 @@ impl Look {
             pressed: self.over(PRESSED),
             off: self.over(OFF),
             ink: self.colors.ink,
+            faded: self.mac_faded(),
         }
     }
 
@@ -216,7 +227,19 @@ impl Look {
             pressed: maia_theme::seen(to.alpha(darker), c.tint),
             off: c.tint.alpha(0.43),
             ink: c.on_tint,
+            faded: [FADED[0], 0.25],
         }
+    }
+
+    /// What is left of a button that is off and has no accent: more where more contrast is wanted.
+    fn mac_faded(&self) -> [f32; 2] {
+        let [usual, light, dark] = FADED;
+        let ink = match (self.colors.strong, self.colors.dark) {
+            (false, _) => usual,
+            (true, false) => light,
+            (true, true) => dark,
+        };
+        [ink, 0.5]
     }
 
     /// That of something that destroys: red words on a little of their red.
@@ -243,7 +266,19 @@ impl Look {
             pressed,
             off: rest.alpha(rest.a * 0.5),
             ink: maia_theme::readable(ink, &on, 4.55, c.dark),
+            faded: self.mac_faded(),
         }
+    }
+
+    /// The ground of what is still to go of a bar of progress.
+    pub(crate) fn mac_way(&self) -> Color {
+        self.over(WAY)
+    }
+
+    /// `el` with the fine line in its lower edge that such a bar has.
+    pub(crate) fn mac_sunk(&self, el: El) -> El {
+        let (none, below) = (Color::TRANSPARENT, self.over(BELOW));
+        el.border_linear_gradient(1.0, PI, [(0.0, none), (0.8, none), (0.88, below)])
     }
 
     pub(crate) fn mac_track(&self) -> Color {
@@ -318,7 +353,7 @@ impl Look {
         el.box_shadow(line).shadow(edge.down, edge.blur, shadow)
     }
 
-    /// The ground of a box and of a round button that is on.
+    /// The ground of a box, a round button and a switch that is on, and of the way a slider has come.
     pub(crate) fn mac_box(&self) -> Color {
         maia_theme::seen(self.over(BOXED), self.colors.lit)
     }
@@ -355,23 +390,22 @@ impl Look {
 
     /// `el`, a control, with the line around it that it has where more contrast is wanted.
     pub(crate) fn mac_outlined(&self, el: El, ground: Color) -> El {
-        self.mac_outlined_as(el, ground, false)
+        self.mac_outlined_as(el, ground, 1.0)
     }
 
     /// The colour of that line around a control on `ground`.
-    fn mac_outline(&self, ground: Color, off: bool) -> Color {
+    fn mac_outline(&self, ground: Color, share: f32) -> Color {
         let c = &self.colors;
         let [red, green, blue, _] = maia_theme::seen(ground, c.sheet).premul_srgb(1.0);
-        let by = if off { OUTLINE * 0.5 } else { OUTLINE };
-        let by = if c.dark { by } else { -by };
+        let by = OUTLINE * if c.dark { share } else { -share };
         let part = |part: f32| ((part + by).clamp(0.0, 1.0) * 255.0).round() as u8;
         Color::srgb_u8(part(red), part(green), part(blue))
     }
 
-    /// The same, paler where the control is `off`.
-    pub(crate) fn mac_outlined_as(&self, el: El, ground: Color, off: bool) -> El {
+    /// The same with a `share` of that line, for what is off.
+    pub(crate) fn mac_outlined_as(&self, el: El, ground: Color, share: f32) -> El {
         if self.colors.strong {
-            el.border(1.0, self.mac_outline(ground, off))
+            el.border(1.0, self.mac_outline(ground, share))
         } else {
             el
         }

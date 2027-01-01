@@ -284,7 +284,8 @@ fn the_main_button_is_pressed_as_in_macos_in_a_light_window() {
 
 #[test]
 fn the_lines_of_more_contrast_are_as_far_from_the_ground_as_in_macos() {
-    // The ground, the line around it and the one where it is off, measured on macOS 26.
+    // The ground and the line around it, measured on macOS 26, and the same with the words where a
+    // button is off. Those of the main one can hardly be read there: Maia's can.
     let light = [
         (0xd3d3d3, 0x2d2d2d),
         (0x0040dd, 0x000037),
@@ -296,8 +297,22 @@ fn the_lines_of_more_contrast_are_as_far_from_the_ground_as_in_macos() {
         (0x5f5f5f, 0xffffff),
     ];
     for (id, rows, off) in [
-        (OF_MAC.0, light, (0xe8e8e8, 0x959595)),
-        (OF_MAC.1, dark, (0x2f2f2f, 0x828282)),
+        (
+            OF_MAC.0,
+            light,
+            [
+                (0xe8e8e8, 0x959595, Some(0x676767)),
+                (0x92adf1, 0x6883c6, None),
+            ],
+        ),
+        (
+            OF_MAC.1,
+            dark,
+            [
+                (0x2f2f2f, 0x828282, Some(0x979797)),
+                (0x1a406d, 0x446a97, None),
+            ],
+        ),
     ] {
         let look = Look {
             style: Style::Mac,
@@ -310,8 +325,82 @@ fn the_lines_of_more_contrast_are_as_far_from_the_ground_as_in_macos() {
             }
         };
         for (ground, line) in rows {
-            is(look.mac_outline(Color::srgb(ground), false), line);
+            is(look.mac_outline(Color::srgb(ground), 1.0), line);
         }
-        is(look.mac_outline(Color::srgb(off.0), true), off.1);
+        for (kind, (ground, line, words)) in
+            [look.mac_control(), look.mac_main()].into_iter().zip(off)
+        {
+            let [ink, share] = kind.faded;
+            is(look.mac_outline(Color::srgb(ground), share), line);
+            if let Some(words) = words {
+                let made = seen(kind.ink.alpha(ink), Color::srgb(ground));
+                is(made, words);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_tooltip_is_as_grey_as_that_of_macos() {
+    // The ground, what is written on it and its inner edge, measured on macOS 26.
+    for (id, [ground, ink, edge]) in [
+        (OF_MAC.0, [0xdfdfdf, 0x434343, 0xe2e2e2]),
+        (OF_MAC.1, [0x272727, 0xe9e9e9, 0x454545]),
+    ] {
+        let look = Look {
+            style: Style::Mac,
+            ..Look::new(maia_theme::by_id(id).colors())
+        };
+        let help = look.help_look().expect("macOS has its own");
+        let drawn = [help.fill, help.ink, help.ring.expect("an edge").1];
+        for (made, real) in drawn.into_iter().zip([ground, ink, edge]) {
+            let parts = |color: Color| color.premul_srgb(1.0)[0] * 255.0;
+            let (made, real) = (parts(made), parts(Color::srgb(real)));
+            assert!((made - real).abs() <= 3.0, "{id} {made} {real}");
+        }
+    }
+}
+
+#[test]
+fn what_is_on_has_the_blue_that_macos_draws() {
+    // Boxes, switches and sliders, measured on macOS 26.
+    for (id, [usual, more]) in [
+        (OF_MAC.0, [0x0077f9, 0x003bca]),
+        (OF_MAC.1, [0x067dff, 0x297edc]),
+    ] {
+        let theme = maia_theme::by_id(id);
+        for (theme, real) in [(theme.clone(), usual), (theme.stronger(), more)] {
+            let look = Look {
+                style: Style::Mac,
+                ..Look::new(theme.colors())
+            };
+            let parts = |color: Color| color.premul_srgb(1.0).map(|part| part * 255.0);
+            for (made, real) in parts(look.mac_box())
+                .into_iter()
+                .zip(parts(Color::srgb(real)))
+            {
+                assert!((made - real).abs() <= 2.0, "{id} {made} {real}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_bar_of_progress_goes_along_the_way_of_macos() {
+    // What is still to go, on the ground that it was measured on. More contrast changes nothing.
+    for (id, below, real) in [
+        (OF_MAC.0, 0xffffff, 0xf0f0f0),
+        (OF_MAC.1, 0x1b1b1b, 0x2d2d2d),
+    ] {
+        let theme = maia_theme::by_id(id);
+        for theme in [theme.clone(), theme.stronger()] {
+            let look = Look {
+                style: Style::Mac,
+                ..Look::new(theme.colors())
+            };
+            let red = |color: Color| color.premul_srgb(1.0)[0] * 255.0;
+            let made = red(seen(look.mac_way(), Color::srgb(below)));
+            assert!((made - red(Color::srgb(real))).abs() <= 1.0, "{id} {made}");
+        }
     }
 }

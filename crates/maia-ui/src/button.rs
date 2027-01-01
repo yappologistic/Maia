@@ -159,7 +159,7 @@ impl<'a> Button<'a> {
             Some(it) => (
                 None,
                 it.ink
-                    .alpha(if self.off { it.ink.a * OFF } else { it.ink.a }),
+                    .alpha(it.ink.a * if self.off { it.faded[0] } else { 1.0 }),
             ),
             None => self.kind.paint(look),
         };
@@ -198,7 +198,10 @@ impl<'a> Button<'a> {
         match (self.press, mac) {
             (Some(press), Some(ground)) if !still => look.pushes(button, ground).on_press(press),
             (Some(press), None) if !still => look.answers(button, ground).on_press(press),
-            (_, Some(ground)) => look.mac_outlined_as(button.fill(ground.off), ground.off, true),
+            (_, Some(ground)) => {
+                let [_, line] = ground.faded;
+                look.mac_outlined_as(button.fill(ground.off), ground.off, line)
+            }
             _ => {
                 let button = match ground {
                     Some(ground) => button.fill(ground),

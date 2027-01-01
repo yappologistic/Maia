@@ -8,7 +8,7 @@ use crate::icons;
 use crate::look::Look;
 use crate::mac;
 use crate::shape::Style;
-use crate::show::{found, hairline, keys_at_end, keys_in_columns, line};
+use crate::show::{column_of, found, hairline, keys_at_end, keys_in_columns, line};
 use crate::style;
 
 /// What stands before a line of a menu.
@@ -585,7 +585,9 @@ impl<'a> Menu<'a> {
             .then(|| line(entry.note.clone(), style::META, c.quiet).max_w(self.width * 0.5));
         let keys = (!entry.keys.is_empty()).then(|| {
             if self.look.is_mac() {
-                keys_in_columns(self.look, &entry.keys)
+                let entries = self.items.iter().filter_map(Item::entry);
+                let column = column_of(entries.map(|entry| entry.keys.as_slice()));
+                keys_in_columns(self.look, &entry.keys, column)
             } else {
                 keys_at_end(self.look, &entry.keys, None)
             }

@@ -266,8 +266,8 @@ fn turns(app: &App, at: usize, own: Own, label: &str, [on, off]: [bool; 2], room
 
 /// Three colours of the theme before the button with its name.
 fn theme(app: &App, own: Own, at: usize) -> El {
-    // The one that is chosen, or in the manner of Windows the half of it that is seen.
-    let (theme, colors) = if app.look.is_windows() {
+    // The one that is chosen, or in the styles of Windows and macOS the half of it that is seen.
+    let (theme, colors) = if app.look.is_windows() || app.look.is_mac() {
         (app.theme(), app.look.colors)
     } else {
         let theme = manner::theme(maia_theme::by_id(manner::chosen(&app.settings)));
