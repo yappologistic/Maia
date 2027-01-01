@@ -59,8 +59,9 @@ const PLACE: Share = ([0.045, 0.078], [0.15, 0.15]);
 const BOXED: Share = ([0.024, 0.024], [0.086, 0.073]);
 /// The line around a field.
 const FRAME: Share = ([0.047, 0.044], [0.655, 0.645]);
-/// The line around a control where more contrast is wanted.
-const OUTLINE: f32 = 0.82;
+/// How much darker than the control the line around it is where more contrast is wanted, in the dark
+/// how much lighter: each part of the colour by this, and by half of it where the control is off.
+const OUTLINE: f32 = 0.651;
 
 /// Under something that destroys, at rest and pressed.
 const HARM: [f32; 2] = [0.25, 0.35];
@@ -322,6 +323,17 @@ impl Look {
         maia_theme::seen(self.over(BOXED), self.colors.lit)
     }
 
+    /// The ground of the choice that is made among a few: that of a box where words can be read on
+    /// it, and that of the main button elsewhere.
+    pub(crate) fn mac_chosen(&self) -> Color {
+        let (c, ground) = (&self.colors, self.mac_box());
+        if maia_theme::contrast(c.on_tint, ground) >= 4.5 {
+            ground
+        } else {
+            c.tint
+        }
+    }
+
     pub(crate) fn mac_place(&self) -> Color {
         self.over(PLACE)
     }
@@ -342,15 +354,24 @@ impl Look {
     }
 
     /// `el`, a control, with the line around it that it has where more contrast is wanted.
-    pub(crate) fn mac_outlined(&self, el: El) -> El {
-        self.mac_outlined_as(el, false)
+    pub(crate) fn mac_outlined(&self, el: El, ground: Color) -> El {
+        self.mac_outlined_as(el, ground, false)
+    }
+
+    /// The colour of that line around a control on `ground`.
+    fn mac_outline(&self, ground: Color, off: bool) -> Color {
+        let c = &self.colors;
+        let [red, green, blue, _] = maia_theme::seen(ground, c.sheet).premul_srgb(1.0);
+        let by = if off { OUTLINE * 0.5 } else { OUTLINE };
+        let by = if c.dark { by } else { -by };
+        let part = |part: f32| ((part + by).clamp(0.0, 1.0) * 255.0).round() as u8;
+        Color::srgb_u8(part(red), part(green), part(blue))
     }
 
     /// The same, paler where the control is `off`.
-    pub(crate) fn mac_outlined_as(&self, el: El, off: bool) -> El {
+    pub(crate) fn mac_outlined_as(&self, el: El, ground: Color, off: bool) -> El {
         if self.colors.strong {
-            let share = if off { OUTLINE * 0.5 } else { OUTLINE };
-            el.border(1.0, self.colors.ink.alpha(share))
+            el.border(1.0, self.mac_outline(ground, off))
         } else {
             el
         }
@@ -359,7 +380,7 @@ impl Look {
     /// `el`, which stands on `ground`. A button of macOS does not say that the pointer is over it.
     pub(crate) fn pushes(&self, el: El, ground: Ground) -> El {
         let el = el.fill(ground.rest).press_fill(ground.pressed);
-        self.mac_outlined(self.takes_keys(el))
+        self.mac_outlined(self.takes_keys(el), ground.rest)
     }
 
     /// The same look for a list that does not have the keyboard: what is selected there is quiet in

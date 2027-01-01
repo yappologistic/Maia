@@ -50,7 +50,7 @@ fn check_of(look: &Look, on: bool, some: bool, side: f32) -> El {
         let sign = filled.then(|| mac::tick(some, sign_ink));
         let square = rune::row().size(side, side).center();
         let square = square.radius(look.within(mac::BOX, 0.0)).fill(ground);
-        return look.mac_outlined(square).children(sign);
+        return look.mac_outlined(square, ground).children(sign);
     }
     let corner = if look.is_windows() {
         look.corner(style::TINY)
@@ -188,7 +188,7 @@ fn mac_switch<S: 'static>(
     look.takes_keys(whole)
         .no_focus_ring()
         .on_press(move |state: &mut S, tx: &mut Tx| set(state, !on, tx))
-        .child(look.ringed(look.mac_outlined(track)))
+        .child(look.ringed(look.mac_outlined(track, ground)))
         .child(look.turns(knob.key("knob")))
 }
 
@@ -268,7 +268,7 @@ impl<'a> Segments<'a> {
             .focus_group()
             .children(choices);
         let whole = if look.is_mac() {
-            look.outlined(whole)
+            look.mac_outlined(whole, ground)
         } else {
             whole
         };
@@ -319,7 +319,7 @@ impl<'a> Segments<'a> {
         if look.is_mac() {
             let one = look.takes_keys(one);
             return if on {
-                look.mac_outlined(one.fill(c.tint))
+                look.mac_outlined(one.fill(look.mac_chosen()), look.mac_chosen())
             } else {
                 one.press_fill(c.press)
             };
@@ -519,7 +519,7 @@ impl<'a> Select<'a> {
             .label(format!("{}: {now}", self.label))
             .expanded(self.open)
             .child(line(now, look.label(), c.ink).shrink().min_w(0.0))
-            .child(look.mac_outlined(arrows));
+            .child(look.mac_outlined(arrows, ground.rest));
         look.takes_keys(field.press_fill(ground.off))
     }
 

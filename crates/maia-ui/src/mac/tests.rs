@@ -49,6 +49,15 @@ fn what_stands_on_a_control_can_be_read_in_every_state() {
     for (who, look) in looks() {
         let c = &look.colors;
         for below in [c.sheet, c.raised] {
+            let (words, chosen) = (look.colors.on_tint, look.mac_chosen());
+            read(
+                &who,
+                "the choice that is made",
+                words,
+                chosen,
+                look.colors.sheet,
+                4.5,
+            );
             for (what, ground) in [
                 ("a button", look.mac_control()),
                 ("the main button", look.mac_main()),
@@ -270,5 +279,39 @@ fn the_main_button_is_pressed_as_in_macos_in_a_light_window() {
         for (part, real) in [red, green, blue].into_iter().zip(real) {
             assert!((part * 255.0 - real).abs() < 2.0, "{strong} {part} {real}");
         }
+    }
+}
+
+#[test]
+fn the_lines_of_more_contrast_are_as_far_from_the_ground_as_in_macos() {
+    // The ground, the line around it and the one where it is off, measured on macOS 26.
+    let light = [
+        (0xd3d3d3, 0x2d2d2d),
+        (0x0040dd, 0x000037),
+        (0xa6a6a6, 0x000000),
+    ];
+    let dark = [
+        (0x434343, 0xe9e9e9),
+        (0x1774da, 0xbdffff),
+        (0x5f5f5f, 0xffffff),
+    ];
+    for (id, rows, off) in [
+        (OF_MAC.0, light, (0xe8e8e8, 0x959595)),
+        (OF_MAC.1, dark, (0x2f2f2f, 0x828282)),
+    ] {
+        let look = Look {
+            style: Style::Mac,
+            ..Look::new(maia_theme::by_id(id).stronger().colors())
+        };
+        let parts = |color: Color| color.premul_srgb(1.0).map(|part| part * 255.0);
+        let is = |made, real| {
+            for (made, real) in parts(made).into_iter().zip(parts(Color::srgb(real))) {
+                assert!((made - real).abs() < 2.0, "{id} {made} {real}");
+            }
+        };
+        for (ground, line) in rows {
+            is(look.mac_outline(Color::srgb(ground), false), line);
+        }
+        is(look.mac_outline(Color::srgb(off.0), true), off.1);
     }
 }

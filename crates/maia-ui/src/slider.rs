@@ -103,13 +103,20 @@ impl<'a> Slider<'a> {
                 .size((to - from).max(0.0), way)
                 .radius(look.corner(way / 2.0))
         };
-        let way_of = |bar: El| if is_mac { look.mac_outlined(bar) } else { bar };
+        let way_of = |bar: El, ground| {
+            let bar = bar.fill(ground);
+            if is_mac {
+                look.mac_outlined(bar, ground)
+            } else {
+                bar
+            }
+        };
         let knob = rune::el()
             .pin(Some(at), Some((HIGH - knob_high) / 2.0), None, None)
             .size(knob_wide, knob_high)
             .radius(look.corner(knob_high / 2.0));
         let knob = if is_mac {
-            look.ringed(look.mac_outlined(knob))
+            look.ringed(look.mac_outlined(knob, look.mac_pulled()))
         } else {
             knob.border(1.0, c.edge)
         };
@@ -167,12 +174,15 @@ impl<'a> Slider<'a> {
                 let to = ((to / step).round() * step).clamp(least, most);
                 pulled(state, to, drag.phase == Phase::Up, tx);
             })
-            .child(way_of(bar(0.0, width).fill(if is_mac {
-                look.mac_track()
-            } else {
-                c.faint.mix(c.sheet, 0.45)
-            })))
-            .child(way_of(bar(0.0, at + knob_wide / 2.0).fill(c.lit)))
+            .child(way_of(
+                bar(0.0, width),
+                if is_mac {
+                    look.mac_track()
+                } else {
+                    c.faint.mix(c.sheet, 0.45)
+                },
+            ))
+            .child(way_of(bar(0.0, at + knob_wide / 2.0), c.lit))
             .child(knob)
     }
 }
