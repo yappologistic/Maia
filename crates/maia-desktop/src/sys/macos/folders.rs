@@ -24,7 +24,7 @@ pub(crate) const ABOUT: &str = "Files that other programs show in Finder, and fo
 pub(crate) const SHORT: &str = "Also when another program shows a file in Finder";
 
 /// What macOS calls Maia, as `packaging/macos/Info.plist` has it.
-const MAIA: &str = "io.github.yappologistic.Maia";
+pub(super) const MAIA: &str = "io.github.yappologistic.Maia";
 /// The file for what was there before, among Maia's own.
 const KEPT: &str = "finder.json";
 const NOT_INSTALLED: &str = "Move Maia to your Applications folder first.";
@@ -100,7 +100,7 @@ impl Opening {
 
 /// The application that `program` is in, when it is where it stays: not on a disk image, nor in
 /// the place where macOS runs what was not moved out of the folder it was downloaded to.
-fn installed(program: &Path) -> Option<&Path> {
+pub(super) fn installed(program: &Path) -> Option<&Path> {
     let bundle = program.ancestors().nth(3)?;
     let is_bundle = bundle.extension().is_some_and(|it| it == "app")
         && program.strip_prefix(bundle).ok()?.parent()? == Path::new("Contents/MacOS");

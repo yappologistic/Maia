@@ -5,12 +5,12 @@
 //! where the system itself is the desktop, and leaves to `windows` and `macos` what even those do
 //! in two ways. `unix` has what Linux and macOS share.
 
-#[cfg(not(target_os = "macos"))]
 mod downloads;
 // What is only text and order is tested on every system.
 #[cfg(any(target_os = "macos", test))]
 #[path = "macos/finder.rs"]
 mod finder;
+// The steps of an update too, which can be made to fail anywhere.
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -20,6 +20,9 @@ mod native;
 #[cfg(any(windows, test))]
 #[path = "windows/openers.rs"]
 mod openers;
+#[cfg(all(unix, any(target_os = "macos", test)))]
+#[path = "macos/update/swap/mod.rs"]
+mod swap;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]

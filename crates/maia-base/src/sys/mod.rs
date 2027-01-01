@@ -99,7 +99,7 @@ pub mod own {
     pub use super::system::alone;
     #[cfg(not(target_os = "linux"))]
     pub use super::system::desktop;
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     pub use super::system::digest;
     #[cfg(windows)]
     pub use super::system::door;

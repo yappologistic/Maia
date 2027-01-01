@@ -7,6 +7,7 @@ pub(crate) mod confine;
 pub(crate) mod copying;
 pub(crate) mod dates;
 pub mod desktop;
+pub mod digest;
 pub mod extents;
 pub(crate) mod folder;
 pub mod icons;
