@@ -1,6 +1,7 @@
 //! The graphics card draws what the processor draws.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use rune::compose::DeviceKey;
 use rune::gpu::{
@@ -9,11 +10,11 @@ use rune::gpu::{
     TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor,
 };
 use rune::render::{EffectSite, Gpu, Instance, Kind, Offscreen};
-use rune::tooling::HeadlessStepperConfig;
+use rune::tooling::{HeadlessStepper, HeadlessStepperConfig};
 use rune::{App, AppSpec, Color, Cx, El, Env, Runtime, el};
 
 use super::numbers::{Place, Small, of_piece};
-use super::{Card, Painted};
+use super::{Begun, Card, Painted};
 use crate::cpu::{Painter, Piece};
 use crate::glass::State;
 use crate::model::{Look, LookKind};
@@ -129,9 +130,10 @@ fn drawn_as(
     let mut encoder = gpu
         .device
         .create_command_encoder(&CommandEncoderDescriptor::default());
-    assert!(card.begin(&gpu.device, *key, TextureFormat::Bgra8Unorm));
+    let formats = [TextureFormat::Bgra8Unorm; 2];
+    assert_eq!(card.begin(&gpu.device, *key, formats), Begun::Ready);
     let tools = (&gpu.device, &gpu.queue);
-    card.soften(tools, &mut encoder, &site, placed);
+    card.soften(tools, &mut encoder, &site, placed, 1.0);
     let painted = {
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
             label: None,
@@ -149,7 +151,7 @@ fn drawn_as(
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        card.paint(tools, &mut pass, &site, placed)
+        card.paint(tools, &mut pass, &site, placed, 1.0)
     };
     target.copy(&mut encoder);
     gpu.queue.submit([encoder.finish()]);
@@ -365,8 +367,8 @@ fn color(bytes: [u8; 3]) -> Color {
 
 const SIZE: (f32, f32) = (320.0, 100.0);
 
-/// What the card shows in the middle of the upper half of each piece, and beside it.
-fn shown(card: Card, dark: bool) -> Option<[([u8; 4], [u8; 4]); 4]> {
+/// That window in a program that nobody sees.
+fn program(card: Card, dark: bool) -> Option<HeadlessStepper<bool>> {
     let (gpu, _) = self::card()?;
     let spec = AppSpec::new(
         "glass",
@@ -376,9 +378,15 @@ fn shown(card: Card, dark: bool) -> Option<[([u8; 4], [u8; 4]); 4]> {
     );
     let config = HeadlessStepperConfig::default().scale(2.0).dark(dark);
     let app = App::new(spec).effect_compositor(Painting::with(card));
-    let mut stepper = app
-        .headless_stepper_with_gpu(Arc::new(gpu), config)
-        .unwrap();
+    Some(
+        app.headless_stepper_with_gpu(Arc::new(gpu), config)
+            .unwrap(),
+    )
+}
+
+/// What the card shows in the middle of the upper half of each piece, and beside it.
+fn shown(card: Card, dark: bool) -> Option<[([u8; 4], [u8; 4]); 4]> {
+    let mut stepper = program(card, dark)?;
     let (frame, _) = stepper.step_and_read_rgba().unwrap();
     let at = |x: u32, y: u32| frame.pixel(x, y).unwrap();
     Some([80, 240, 400, 560].map(|x| (at(x, 80), at(x, 20))))
@@ -398,16 +406,50 @@ fn the_card_takes_the_programs_and_says_why_it_takes_no_others() {
         TextureFormat::Rgba16Float,
     ] {
         let mut card = Card::default();
-        let begun = std::time::Instant::now();
-        let took = card.begin(&gpu.device, key, format);
+        let begun = Instant::now();
+        let took = card.begin(&gpu.device, key, [format; 2]);
         println!("the programs for {format:?} took {:?}", begun.elapsed());
-        assert!(took, "{format:?}: {:?}", card.failed());
+        assert_eq!(took, Begun::Ready, "{format:?}: {:?}", card.failed());
     }
     let mut card = Card::with(["fn", "fn"]);
-    assert!(!card.begin(&gpu.device, key, TextureFormat::Bgra8Unorm));
+    let begun = card.begin(&gpu.device, key, [TextureFormat::Bgra8Unorm; 2]);
+    assert_eq!(begun, Begun::Refused);
     let why = card.failed().unwrap();
     println!("{why}");
     assert_ne!(why, "");
+}
+
+/// A window never waits for its programs: it begins with the plain colour, and glass fades over
+/// that once it can be had, without going back or jumping.
+#[test]
+fn glass_fades_over_the_plain_colour_once_the_programs_are_there() {
+    let card = Card {
+        patience: Duration::ZERO,
+        ..Card::default()
+    };
+    let Some(mut stepper) = program(card, true) else {
+        return;
+    };
+    let end = Instant::now() + Duration::from_mins(2);
+    let mut seen = Vec::new();
+    // As long as it is plain, and then for more frames than the fade takes
+    let mut more = 20;
+    while more > 0 {
+        assert!(Instant::now() < end, "it never turned to glass");
+        let (frame, _) = stepper.step_and_read_rgba().unwrap();
+        let [red, ..] = frame.pixel(80, 80).unwrap();
+        seen.push(red);
+        if red == 20 {
+            std::thread::sleep(Duration::from_millis(5));
+        } else {
+            more -= 1;
+        }
+    }
+    seen.dedup();
+    println!("{seen:?}");
+    assert_eq!(seen.first(), Some(&20));
+    assert!(seen.is_sorted(), "{seen:?}");
+    assert!(seen.len() > 5, "it jumped: {seen:?}");
 }
 
 #[test]
@@ -436,7 +478,7 @@ fn a_window_shows_glass_wherever_it_was_asked_for() {
 #[test]
 fn glass_is_plain_where_the_card_refuses_a_program() {
     let broken = "@fragment fn glass() -> nothing {";
-    let [soften, glass] = super::SOURCES;
+    let [soften, glass] = super::programs::SOURCES;
     for sources in [[broken, glass], [soften, broken]] {
         for dark in [false, true] {
             let Some(shown) = shown(Card::with(sources), dark) else {
