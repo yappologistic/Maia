@@ -161,6 +161,7 @@ impl Dialog for Ask {
             .about(self.about.clone())
             .width(self.width)
             .alert()
+            .stamp(crate::welcome::stamp(app))
             .body(listed);
         let sheet = if warns_of_loss {
             warns(look, sheet, no, answers)
