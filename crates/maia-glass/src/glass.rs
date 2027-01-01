@@ -87,6 +87,7 @@ pub struct Glass {
     state: State,
     group: Option<Group>,
     shadow: bool,
+    bar: bool,
 }
 
 impl Glass {
@@ -97,12 +98,22 @@ impl Glass {
             state: State::Rest,
             group: None,
             shadow: true,
+            bar: false,
         }
     }
 
     /// The glass that bars, menus, sidebars and buttons are made of.
     pub const fn regular() -> Self {
         Self::of(Kind::Regular)
+    }
+
+    /// The glass under the buttons of a toolbar. It is regular glass, but in a window behind it
+    /// gets as bright as a sidebar, where other small glass does not.
+    pub const fn bar() -> Self {
+        Self {
+            bar: true,
+            ..Self::regular()
+        }
     }
 
     /// Glass that lets more through, for controls over pictures and films.
@@ -168,6 +179,7 @@ impl Glass {
             dark: around.dark,
             dusk: around.dark,
             active: around.active,
+            bar: self.bar,
             strength: around.strength,
         }
     }

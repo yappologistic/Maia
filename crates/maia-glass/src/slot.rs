@@ -57,7 +57,8 @@ impl Slot {
                     State::Hovered => 1,
                     State::Pressed => 2,
                 };
-                let flags = u32::from(look.dark) | u32::from(look.active) << 1;
+                let flags =
+                    u32::from(look.dark) | u32::from(look.active) << 1 | u32::from(look.bar) << 2;
                 let strength = u32::from(byte(look.strength));
                 (kind | state << 3 | flags << 5 | strength << 8, tint)
             }
@@ -92,6 +93,7 @@ impl Slot {
             dark: first >> 5 & 1 == 1,
             dusk: first >> 5 & 1 == 1,
             active: first >> 6 & 1 == 1,
+            bar: first >> 7 & 1 == 1,
             strength,
         })
     }

@@ -46,6 +46,7 @@ pub(crate) const REST: Look = Look {
     state: State::Rest,
     dark: false,
     dusk: false,
+    bar: false,
     active: true,
     strength: 1.0,
 };
@@ -95,6 +96,21 @@ fn middle(look: Look, size: [usize; 2], color: [u8; 3]) -> [u8; 3] {
     );
     let [b, g, r, _] = all[size[1] / 2 * size[0] + size[0] / 2];
     [r, g, b]
+}
+
+/// Read from the toolbar of a file window of macOS 26.7 that is behind another.
+#[test]
+fn a_toolbar_in_a_window_behind_is_as_bright_as_that_of_macos() {
+    for (dark, ground, grey) in [(false, 255, 247_u8), (true, 27, 39)] {
+        let bar = Look {
+            active: false,
+            bar: true,
+            ..look(dark)
+        };
+        let [r, g, b] = middle(bar, [200, 72], [ground; 3]);
+        assert_eq!((r, b), (g, g));
+        assert!(g.abs_diff(grey) <= 1, "dark {dark}: {g} and not {grey}");
+    }
 }
 
 /// A row of numbers that looks like chance and is the same every time.
@@ -387,11 +403,12 @@ fn a_slot_arrives_as_it_was_sent() {
         LookKind::Tinted([1.0, 0.0, 0.2]),
     ] {
         for state in [State::Rest, State::Hovered, State::Pressed] {
-            for bits in 0..4 {
+            for bits in 0..8 {
                 let slot = Slot::Piece(Look {
                     kind,
                     state,
                     active: bits & 1 == 0,
+                    bar: bits & 4 == 0,
                     ..look(bits & 2 == 0)
                 });
                 assert_eq!(Slot::of(slot.packed()), slot);

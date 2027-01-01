@@ -78,7 +78,7 @@ pub fn around(look: &Look) -> Environment {
 
 /// `el` on a piece of glass that is round at its ends, as a group of the toolbar is.
 fn on_glass(look: &Look, el: El) -> El {
-    Glass::regular().capsule().on(el, around(look))
+    Glass::bar().on(el, around(look))
 }
 
 /// The ink of what stands on the glass of a toolbar, and of what cannot be pressed there.

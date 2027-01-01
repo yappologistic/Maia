@@ -20,6 +20,8 @@ pub(crate) struct Look {
     pub dusk: bool,
     /// Whether the window is the one being worked in.
     pub active: bool,
+    /// Whether it is part of a toolbar, whose glass in a window behind is as bright as large glass.
+    pub bar: bool,
     /// From 0, a solid colour, to 1, glass as macOS has it.
     pub strength: f32,
 }
@@ -353,7 +355,7 @@ impl Look {
             (true, true) if clear => Tone::along(&CLEAR_DARK, 0.705, -0.27),
             (true, false) => Tone::grey(220.0 * B, 33.0 * B, 0.28, 0.41),
             (true, true) => Tone::grey(19.0 * B, 65.0 * B, 0.70, -0.25),
-            _ => self.regular(thin, thick),
+            _ => self.regular(thin && !self.bar, thick),
         };
         let tone = match self.kind {
             LookKind::Regular => glass,
