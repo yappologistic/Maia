@@ -115,7 +115,7 @@ impl App {
             Greeting::None => {}
         }
         self.tell_of_drafts();
-        self.tell_of_update();
+        self.setup.is_to_answer = true;
         self.look_every_day(first);
     }
 

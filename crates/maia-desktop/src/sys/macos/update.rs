@@ -350,7 +350,8 @@ impl Mac for Real {
         if read.is_err() || !has_both_processors(&start) {
             return Err("The new version isn't for every Mac".into());
         }
-        // That nothing was changed or added since it was packed, and that it is signed as Maia.
+        // That nothing was changed or added since it was packed, and that it calls itself Maia. Who
+        // packed it is not in this signature: for that there are the checksums of the release.
         let is_maia = format!("=identifier \"{MAIA}\"");
         let options = ["--verify", "--deep", "--strict", "-R", &is_maia];
         self.ask("codesign", &options, Some(app), LONGEST)

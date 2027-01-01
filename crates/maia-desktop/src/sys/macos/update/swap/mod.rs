@@ -38,9 +38,6 @@ const FAILED: &str = "failed.json";
 const LARGEST: u64 = 512 << 20;
 const MOST_PARTS: usize = 5_000;
 
-/// How long a new Maia that runs is waited for to say that it is there. One that hangs sooner is ended
-/// by the person, and then the old one comes back.
-const ANSWERS: Duration = Duration::from_mins(60);
 /// How often is looked, at first and when it takes longer.
 const LOOK: Duration = Duration::from_millis(100);
 const SELDOM: Duration = Duration::from_secs(2);
@@ -363,7 +360,8 @@ impl<M: Mac> Place<'_, M> {
         Ok(())
     }
 
-    /// Starts the new one and waits until its window says that it is there.
+    /// Starts the new one and waits until its window says that it is there. One that hangs is waited
+    /// for as long as it runs: the person ends it, and then the old one comes back.
     fn comes_up(&self) -> Result<(), String> {
         words(self.mac.step("start"))?;
         let mut still_runs = self.mac.start(self.app)?;
@@ -378,11 +376,7 @@ impl<M: Mac> Place<'_, M> {
             if !runs {
                 return Err("The new version doesn't start on this computer".into());
             }
-            let elapsed = begun.elapsed();
-            if elapsed > ANSWERS {
-                return Ok(());
-            }
-            std::thread::sleep(if elapsed < self.mac.patience() {
+            std::thread::sleep(if begun.elapsed() < self.mac.patience() {
                 LOOK
             } else {
                 SELDOM

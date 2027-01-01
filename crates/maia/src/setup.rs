@@ -3,6 +3,7 @@
 
 mod daily;
 
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -12,7 +13,7 @@ use maia_desktop::editor::{self, Editor};
 use maia_desktop::join;
 use maia_desktop::update::{self, State, Updater, Went};
 use maia_ui::icons;
-use rune::{Pixels, Tx};
+use rune::{Pixels, Tx, WakeKey};
 
 use crate::app::App;
 use crate::ask::Ask;
@@ -20,6 +21,9 @@ use crate::engines::Surroundings;
 use crate::options::Part;
 use crate::start::{VERSION, chores};
 use crate::tab::Moment;
+
+/// When is looked whether the window was drawn.
+const DRAWN: WakeKey = WakeKey::new(104);
 
 /// The side of Maia's own sign in pixels, as it comes.
 const MARK: u32 = 256;
@@ -53,6 +57,9 @@ pub struct Setup {
     pub mark: Option<Pixels>,
     /// Whether this window said that Maia is updated.
     pub said_updated: bool,
+    /// Whether what is there of an update is still to be read, and whether the window was drawn.
+    pub(crate) is_to_answer: bool,
+    drawn: Cell<bool>,
     /// Why folders were not given to Maia, or back, when that was tried last.
     pub no_folders: Option<String>,
 }
@@ -217,8 +224,36 @@ impl App {
         }
     }
 
+    /// The window was drawn. That Maia runs is only known then.
+    pub fn is_drawn(&self) {
+        self.setup.drawn.set(true);
+    }
+
+    /// Answers the program that put this version in place, once the window was drawn: it takes the
+    /// version before away then, and that one has to come back where no window can be opened.
+    pub(crate) fn poll_answer(&mut self, tx: &mut Tx) {
+        if !self.setup.is_to_answer {
+            return;
+        }
+        if self.setup.drawn.get() {
+            self.setup.is_to_answer = false;
+            self.tell_of_update();
+        } else {
+            tx.wake_at_key(DRAWN, tx.clock() + 0.1);
+        }
+    }
+
+    /// The same for a window that is closed and was never drawn, as macOS does where another one
+    /// covers it. Maia closed it by itself, so it runs.
+    pub(crate) fn answer_on_leaving(&mut self) {
+        if std::mem::take(&mut self.setup.is_to_answer) && can::UPDATE_ON_LEAVING {
+            // Nobody is there to be told.
+            let _ = update::outcome(&self.engines.around.ours, VERSION);
+        }
+    }
+
     /// Says how an update went that was put in place while no Maia ran.
-    pub fn tell_of_update(&mut self) {
+    fn tell_of_update(&mut self) {
         if !can::UPDATE_ON_LEAVING {
             return;
         }
