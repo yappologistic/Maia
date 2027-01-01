@@ -103,14 +103,17 @@ const NAME: f32 = 210.0;
 /// A step in the style of macOS, as Finder has it: its sign, what is between that and the name,
 /// and what is before and after both.
 const MAC_SIGN: f32 = 16.0;
+/// What an icon of a folder, a disk or a file leaves free of that at each side.
+const MAC_FREE: f32 = 1.0;
 const MAC_GAP: f32 = 3.5;
 const MAC_AROUND: f32 = 3.0;
 /// The chevron between two steps there: the room that it takes, the side of what is hit, which goes
-/// over the ends of the steps beside it, the size of the sign and how much bolder than others it is.
-const MAC_BETWEEN: f32 = 9.5;
+/// over the ends of the steps beside it, the size of the sign and how much nearer it is to the step
+/// before it.
+const MAC_BETWEEN: f32 = 8.0;
 const MAC_HIT: f32 = 20.0;
-const MAC_CHEVRON: f32 = 9.0;
-const MAC_BOLD: f32 = 2.08;
+const MAC_CHEVRON: f32 = 8.0;
+const MAC_NEARER: f32 = 0.75;
 
 /// How high the path is.
 fn high(look: &Look) -> f32 {
@@ -363,7 +366,8 @@ fn parted(app: &App, panel: &Panel, room: f32) -> El {
             } else {
                 app.icon_of_path(&step.path)
             };
-            let own = app.path_sign(&step.path, side);
+            let own = app.path_sign(&step.path, side - 2.0 * MAC_FREE);
+            let own = own.map(|own| own.mx(MAC_FREE));
             let own = own.or_else(|| app.place_sign(&step.path, icon, side));
             let ink = if at == last && !look.is_mac() {
                 c.accent_text
@@ -420,7 +424,7 @@ fn chosen(app: &App, panel: &Panel) -> Option<(El, f32)> {
     let item = tab.item(id)?;
     let name = item.text().into_owned();
     let wide = mac_width(&name);
-    let sign = crate::inspect::sign_apart(app, tab, id, &item, MAC_SIGN);
+    let sign = crate::inspect::sign_apart(app, tab, id, &item, MAC_SIGN - 2.0 * MAC_FREE);
     let quiet = app.look.colors.quiet;
     let row = rune::row()
         .key(format!("crumb-chosen/{}", panel.id))
@@ -428,7 +432,7 @@ fn chosen(app: &App, panel: &Panel) -> Option<(El, f32)> {
         .px(MAC_AROUND)
         .gap(MAC_GAP)
         .items_center()
-        .child(sign)
+        .child(sign.mx(MAC_FREE))
         .child(
             line(name, super::MAC_SMALL, quiet)
                 .truncate_middle()
@@ -506,18 +510,20 @@ fn chevron(look: &Look, panel: u64, step: &Step, next: Option<&Step>) -> El {
     let (hook, folder) = (key.clone(), step.path.clone());
     let next = next.map(|step| step.path.clone());
     let (side, over, sign) = if look.is_mac() {
-        let sign = rune::icon(&icons::CHEVRON_RIGHT, MAC_CHEVRON).icon_stroke_scale(MAC_BOLD);
+        let sign = rune::icon(&icons::CHEVRON_RIGHT_BOLD, MAC_CHEVRON);
         let over = (MAC_HIT - MAC_BETWEEN) / 2.0;
+        let over = [over + MAC_NEARER, over - MAC_NEARER];
         (MAC_HIT, over, sign.color(look.colors.quiet))
     } else {
         let sign = rune::icon(&icons::CHEVRON_RIGHT, 12.0);
-        (24.0, 5.0, sign.color(look.colors.faint))
+        (24.0, [5.0; 2], sign.color(look.colors.faint))
     };
     let button = rune::row()
         .key(key)
         // A finger's worth, over the empty ends of the steps beside it.
         .size(side, side)
-        .mx(-over)
+        .ml(-over[0])
+        .mr(-over[1])
         .center()
         .radius(look.corner(4.0))
         .role("button")
