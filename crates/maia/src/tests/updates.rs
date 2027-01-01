@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use maia_base::can;
 use maia_config::Command;
 use maia_desktop::update::State;
 use rune::Tx;
@@ -251,5 +252,20 @@ fn an_update_is_answered_once_the_window_was_drawn_and_not_before() {
     stage.soon("it is answered", |stage| {
         let setup = &stage.app().setup;
         !setup.is_to_answer && !setup.owes_answer()
+    });
+}
+
+/// Who closes the window at once would else be told that the new version does not start.
+#[test]
+fn a_window_that_was_drawn_answers_as_it_is_closed_and_no_other_does() {
+    Stage::with((900.0, 600.0), &["a.txt"], |around, home| {
+        let mut app = App::open(around, &[home]);
+        app.greet();
+        app.finish();
+        app.is_drawn();
+        assert!(app.setup.owes_answer(), "closed without a window");
+        app.finish();
+        assert_eq!(app.setup.owes_answer(), !can::UPDATE_ON_LEAVING);
+        app
     });
 }
