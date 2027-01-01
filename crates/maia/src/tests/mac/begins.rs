@@ -6,12 +6,14 @@ use std::sync::Arc;
 
 use maia_base::time::Room;
 use maia_config::Command;
+use maia_desktop::appearance::Scheme;
 use maia_desktop::drives::Drive;
 
 use super::{Stage, styled};
 use crate::list::cells::room_for_date;
 use crate::manner;
 use crate::places::volumes::{On, Volume};
+use crate::scenes::manner::put_on_mac;
 
 const FILES: [&str; 4] = ["a.txt", "b/in.txt", "c.txt", "d/in.txt"];
 
@@ -72,6 +74,45 @@ fn folders_are_not_added_up_until_somebody_chooses() {
     assert!(is_added_up(&mut stage));
 }
 
+/// What was counted before the style came, or for something else, is in no list of Finder.
+#[test]
+fn a_size_that_was_counted_for_another_reason_is_not_in_the_list() {
+    let mut stage = Stage::sized((900.0, 560.0), &["b/seven.txt"]);
+    let folder = stage.path("b");
+    stage.app().engines.totals.want(&folder);
+    let size = |stage: &mut Stage| stage.app().engines.knowledge.total_by_now(&folder);
+    stage.comes_to("its size", |stage| {
+        stage
+            .window
+            .state
+            .engines
+            .knowledge
+            .total_by_now(&folder)
+            .is_some()
+    });
+    put_on_mac(stage.app(), Scheme::Light, false);
+    stage.rest();
+    assert_eq!(size(&mut stage), None);
+    assert!(stage.shows("--"));
+    // The drive of a test may be of any kind.
+    let settings = &mut stage.app().settings;
+    (settings.sizes_hdd, settings.sizes_network) = (true, true);
+    manner::set_adds_up(settings, true);
+    stage.app().settings_changed();
+    stage.rest();
+    assert!(size(&mut stage).is_some(), "it was chosen");
+    stage.comes_to("the size in the list", |stage| !stage.shows("--"));
+    // Sizes that an archive says of its folders were not counted.
+    manner::set_adds_up(&mut stage.app().settings, false);
+    stage.app().settings_changed();
+    let (inside, total) = (stage.path("a.zip/in"), maia_fs::stats::Total::default());
+    let known = stage.app().engines.totals.known();
+    known.told(vec![(inside.clone(), total)]);
+    let knowledge = &stage.app().engines.knowledge;
+    assert_eq!(knowledge.total_by_now(&inside), Some(total));
+    assert_eq!(size(&mut stage), None);
+}
+
 #[test]
 fn the_disk_of_the_system_has_its_own_name() {
     let mut stage = Stage::sized((900.0, 560.0), &FILES);
@@ -80,7 +121,7 @@ fn the_disk_of_the_system_has_its_own_name() {
     stage.app().settings_changed();
     assert_eq!(stage.app().sidebar.volumes[0].name, "System");
     assert_eq!(stage.app().name_of_path(top), "/");
-    crate::scenes::manner::put_on_mac(stage.app(), maia_desktop::appearance::Scheme::Light, false);
+    put_on_mac(stage.app(), Scheme::Light, false);
     assert_eq!(stage.app().sidebar.volumes[0].name, "Trip");
     assert_eq!(stage.app().name_of_path(top), "Trip");
     stage.app().sidebar.volumes = vec![disk("  ")];

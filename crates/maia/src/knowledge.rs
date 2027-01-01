@@ -88,6 +88,16 @@ impl Knowledge {
         if self.adds_up(path) {
             self.totals.get(path)
         } else {
+            self.total_at_hand(path)
+        }
+    }
+
+    /// The total of a folder that the person does not want added up. One that was worked out for
+    /// something else is shown too, but not in the style of macOS: Finder has none in a list then.
+    fn total_at_hand(&self, path: &std::path::Path) -> Option<Total> {
+        if lock(&self.settings).mac_style {
+            self.totals.given(path)
+        } else {
             self.totals.holding(path)
         }
     }
@@ -126,7 +136,7 @@ impl Facts for Knowledge {
         if self.adds_up(&path) {
             self.totals.ask(&path)
         } else {
-            self.totals.holding(&path)
+            self.total_at_hand(&path)
         }
     }
 

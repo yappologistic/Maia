@@ -522,9 +522,10 @@ impl App {
     fn settings_known(&mut self) {
         // It works on other threads, where nothing is known of a style.
         let mut known = self.settings.clone();
-        known.folder_sizes = manner::adds_up(&known);
-        *lock(&self.engines.knowledge.settings) = Arc::new(known);
         let is_mac = manner::worn(&self.settings) == maia_ui::Style::Mac;
+        known.folder_sizes = manner::adds_up(&known);
+        known.mac_style = is_mac;
+        *lock(&self.engines.knowledge.settings) = Arc::new(known);
         if self.sidebar.name_system(is_mac) {
             self.drives_changed();
         }
