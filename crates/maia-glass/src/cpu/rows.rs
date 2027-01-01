@@ -134,8 +134,8 @@ fn share(rows: usize, columns: usize) -> f32 {
     1.0 / px((rows * columns * 255).max(1))
 }
 
-/// Blurs a picture by `sigma` of its pixels: three averages in a row, which is as good as a bell
-/// curve.
+/// Blurs a picture by `sigma` of its pixels. A narrow bell curve is laid over it as it is. For a
+/// wide one three averages in a row do, which are as good and do not get slower with the width.
 pub(super) fn blur(
     cells: &mut Vec<Cell>,
     spare: &mut Vec<Cell>,
@@ -147,15 +147,21 @@ pub(super) fn blur(
         return;
     }
     let window = Window::of(sigma);
+    let bell = (sigma < NARROW).then(|| bell(sigma));
     spare.clear();
     spare.resize(cells.len(), [0.0; 4]);
     // Rows are added to rows much faster than cells to their neighbours, so the picture is laid on
     // its side for the other direction
     let mut wide = width;
     for _ in 0..2 {
-        for _ in 0..3 {
-            window.down(cells, spare, line, wide);
+        if let Some(bell) = &bell {
+            under_bell(bell, cells, spare, wide);
             std::mem::swap(cells, spare);
+        } else {
+            for _ in 0..3 {
+                window.down(cells, spare, line, wide);
+                std::mem::swap(cells, spare);
+            }
         }
         let high = cells.len() / wide;
         for (x, to) in spare.chunks_exact_mut(high).enumerate() {
@@ -166,6 +172,47 @@ pub(super) fn blur(
         }
         std::mem::swap(cells, spare);
         wide = high;
+    }
+}
+
+/// Up to this width, in cells, a bell curve costs no more than three averages.
+const NARROW: f32 = 2.1;
+/// How many cells it reaches to one side, which is three times its width.
+const REACH: usize = 7;
+
+/// What the cell itself counts in a bell curve, and then each pair of cells further out.
+fn bell(sigma: f32) -> [f32; REACH] {
+    let mut bell = [0.0; REACH];
+    if sigma < 0.6 {
+        // Read at so few cells it is too narrow: both neighbours count as much as it takes
+        let spread = sigma * sigma;
+        let [middle, side, ..] = &mut bell;
+        (*middle, *side) = (1.0 - spread, 0.5 * spread);
+        return bell;
+    }
+    for (away, part) in bell.iter_mut().enumerate() {
+        let away = px(away) / sigma;
+        *part = (-0.5 * away * away).exp();
+    }
+    let all = 2.0 * bell.iter().sum::<f32>() - 1.0;
+    bell.map(|part| part / all)
+}
+
+/// Lays `bell` over each column.
+fn under_bell(bell: &[f32; REACH], from: &[Cell], to: &mut [Cell], width: usize) {
+    let last = (from.len() / width).saturating_sub(1);
+    let row = |y: usize| line(from, y.min(last), width).as_flattened();
+    for (y, out) in to.chunks_exact_mut(width).enumerate() {
+        let out = out.as_flattened_mut();
+        for (away, part) in bell.iter().enumerate() {
+            let both = row(y.saturating_sub(away)).iter().zip(row(y + away));
+            let cells = out.iter_mut().zip(both);
+            if away == 0 {
+                cells.for_each(|(out, (cell, _))| *out = cell * part);
+            } else if *part > 1e-4 {
+                cells.for_each(|(out, (above, below))| *out += (above + below) * part);
+            }
+        }
     }
 }
 
