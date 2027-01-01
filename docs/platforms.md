@@ -140,6 +140,9 @@ It is written for you alone, without an administrator:
 What was there before is kept in `finder.json` beside Maia's other data until it goes back. What another program
 has put there since stays, and an application that is no longer there is not named again: Finder is.
 
+One thing is left on macOS 13 to 15: Launch Services has no way to forget a choice, so after the switch was on it names
+Finder for folders where it named nobody before. Folders open in Finder either way.
+
 Maia has to be in the Applications folder, or another that it stays in, to turn it on. When you put Maia in the
 Trash without turning it off, macOS uses Finder again by itself. To take the settings away by hand, put Maia in the
 Trash and run `defaults delete -g NSFileViewer` in Terminal.
