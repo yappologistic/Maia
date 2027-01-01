@@ -3,6 +3,9 @@
 use rune::{Color, El, Shadow};
 
 use crate::Environment;
+use crate::model::{AROUND_THICK, AROUND_THIN, Look, LookKind};
+use crate::slot::{MARK, Slot};
+use crate::sys::DRAWN;
 
 /// What the glass is made of.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -169,7 +172,61 @@ impl Glass {
 
     /// `el` with this glass as its ground. Everything else about `el` stays as it is.
     pub fn on(&self, el: El, around: Environment) -> El {
-        self.solid(self.shaped(el), around)
+        let el = self.shaped(el);
+        if !DRAWN || around.reduce_transparency || around.increase_contrast {
+            return self.solid(el, around);
+        }
+        let look = Look {
+            kind: match self.kind {
+                Kind::Regular => LookKind::Regular,
+                Kind::Clear => LookKind::Clear,
+                Kind::Tinted(color) => LookKind::Tinted([color.r, color.g, color.b].map(encoded)),
+            },
+            state: self.state,
+            dark: around.dark,
+            dusk: around.dark,
+            active: around.active,
+            strength: around.strength,
+        };
+        let near = match self.shape {
+            Shape::Capsule => AROUND_THIN,
+            Shape::Corners(_) => AROUND_THICK,
+        };
+        let el = el
+            .effect(MARK)
+            .effect_data(Slot::Piece(look).packed())
+            .effect_bleed(near)
+            .effect_backdrop(true)
+            .effect_backdrop_bounded(true)
+            .effect_backdrop_coalesce(true)
+            .effect_applies_opacity(true)
+            .effect_fallback(self.plain(around));
+        if self.shadow && around.active && self.kind != Kind::Clear {
+            el.box_shadow(self.falls(around.dark))
+        } else {
+            el
+        }
+    }
+
+    /// The shadow glass throws: wide, and a little below it.
+    fn falls(&self, dark: bool) -> Shadow {
+        let share = match (self.shape, dark) {
+            (Shape::Capsule, _) => 0.046,
+            (Shape::Corners(_), false) => 0.061,
+            (Shape::Corners(_), true) => 0.106,
+        };
+        Shadow {
+            spread: 8.0,
+            ..Shadow::core_animation(0.0, 8.0, 13.0, grey(0).alpha(share))
+        }
+    }
+
+    /// The colour of glass that nothing is seen through.
+    fn plain(&self, around: Environment) -> Color {
+        match self.kind {
+            Kind::Tinted(color) => color,
+            Kind::Regular | Kind::Clear => grey(if around.dark { 20 } else { 250 }),
+        }
     }
 
     fn shaped(&self, el: El) -> El {
@@ -181,10 +238,7 @@ impl Glass {
 
     /// The glass as one colour, for where nothing may be seen through it.
     fn solid(&self, el: El, around: Environment) -> El {
-        let ground = match self.kind {
-            Kind::Tinted(color) => color,
-            Kind::Regular | Kind::Clear => grey(if around.dark { 20 } else { 250 }),
-        };
+        let ground = self.plain(around);
         let over = |share: f32| {
             let ink = if around.dark { grey(255) } else { grey(0) };
             ground.mix_premul(ink, share)
@@ -214,6 +268,11 @@ impl Glass {
 const HALF: f32 = 9999.0;
 /// Black is easier to read than white on what is brighter than this.
 const READS_BLACK: f32 = 0.183;
+
+/// A part of a colour as the screen counts it.
+pub(crate) fn encoded(part: f32) -> f32 {
+    rune::color::srgb_encode(part.clamp(0.0, 1.0))
+}
 
 /// A grey, from black at 0 to white at 255 as the screen counts.
 fn grey(byte: u8) -> Color {

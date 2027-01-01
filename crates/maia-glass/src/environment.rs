@@ -6,6 +6,8 @@
 pub struct Environment {
     /// Whether the window is dark.
     pub dark: bool,
+    /// Whether the window is the one being worked in. Glass steps back in the others.
+    pub active: bool,
     /// "Reduce transparency": glass is a solid colour, and nothing behind it is seen.
     pub reduce_transparency: bool,
     /// "Increase contrast": glass is solid too, and has a line around it.
@@ -20,6 +22,7 @@ impl Default for Environment {
     fn default() -> Self {
         Self {
             dark: false,
+            active: true,
             reduce_transparency: false,
             increase_contrast: false,
             reduce_motion: false,

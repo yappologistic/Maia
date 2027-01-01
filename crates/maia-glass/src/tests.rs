@@ -1,0 +1,365 @@
+//! What must be true of glass, whatever it lies on.
+
+use crate::cpu::{Ground, Painter, Piece, Px};
+use crate::glass::State;
+use crate::model::{Look, LookKind};
+use crate::slot::Slot;
+
+/// A picture in the order of the screen: blue, green, red, and nothing seen through it.
+struct Picture {
+    width: usize,
+    height: usize,
+    pixels: Vec<u8>,
+}
+
+impl Picture {
+    fn new(width: usize, height: usize, color: impl Fn(usize, usize) -> [u8; 3]) -> Self {
+        let places = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+        let pixels = places.flat_map(|(x, y)| {
+            let [r, g, b] = color(x, y);
+            [b, g, r, 255]
+        });
+        Self {
+            width,
+            height,
+            pixels: pixels.collect(),
+        }
+    }
+
+    fn at(&self, at: [i32; 2]) -> Ground<'_> {
+        Ground {
+            pixels: &self.pixels,
+            stride: self.width * 4,
+            width: self.width,
+            height: self.height,
+            at,
+        }
+    }
+}
+
+const REST: Look = Look {
+    kind: LookKind::Regular,
+    state: State::Rest,
+    dark: false,
+    dusk: false,
+    active: true,
+    strength: 1.0,
+};
+
+fn look(dark: bool) -> Look {
+    Look {
+        dark,
+        dusk: dark,
+        ..REST
+    }
+}
+
+fn piece(look: Look, [width, height]: [usize; 2], radius: f32, scale: f32) -> Piece {
+    let short = width.min(height) as f32 / scale;
+    Piece {
+        width,
+        height,
+        radii: [radius; 4],
+        smooth: false,
+        scale,
+        material: look.material(short),
+    }
+}
+
+fn painted(painter: &mut Painter, piece: Piece, ground: Ground<'_>) -> Vec<Px> {
+    let Some(shape) = painter.begin(piece, ground, 0.5) else {
+        return Vec::new();
+    };
+    (0..piece.height)
+        .flat_map(|y| painter.line(shape, y).to_vec())
+        .collect()
+}
+
+/// Where two pictures begin to differ.
+fn first_change(one: &[Px], other: &[Px]) -> Option<usize> {
+    let longer = one.len().max(other.len());
+    (0..longer).find(|i| one.get(*i) != other.get(*i))
+}
+
+/// The pixel in the middle of glass over one colour, as red, green and blue.
+fn middle(look: Look, size: [usize; 2], color: [u8; 3]) -> [u8; 3] {
+    let ground = Picture::new(size[0] + 80, size[1] + 80, |_, _| color);
+    let all = painted(
+        &mut Painter::default(),
+        piece(look, size, 40.0, 2.0),
+        ground.at([40, 40]),
+    );
+    let [b, g, r, _] = all[size[1] / 2 * size[0] + size[0] / 2];
+    [r, g, b]
+}
+
+/// A row of numbers that looks like chance and is the same every time.
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, below: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % below
+    }
+
+    fn whole(&mut self, below: usize) -> usize {
+        self.roll(below as u64) as usize
+    }
+}
+
+/// The greys were read from windows of macOS 26.7 with one grey behind the glass.
+#[test]
+fn glass_over_greys_is_as_bright_as_that_of_macos() {
+    const GROUNDS: [u8; 5] = [0, 64, 128, 192, 255];
+    for (dark, size, greys) in [
+        (false, [320, 320], [179, 200, 219, 236, 250]),
+        (false, [240, 240], [177, 197, 217, 234, 251]),
+        (false, [180, 180], [175, 195, 214, 233, 252]),
+        (false, [160, 160], [174, 194, 214, 233, 252]),
+        (true, [320, 320], [16, 40, 60, 78, 93]),
+        (true, [240, 240], [22, 41, 59, 76, 91]),
+        (true, [180, 180], [26, 43, 60, 75, 90]),
+        (true, [160, 160], [27, 44, 59, 75, 90]),
+    ] {
+        for (ground, grey) in GROUNDS.into_iter().zip(greys) {
+            let [r, g, b] = middle(look(dark), size, [ground; 3]);
+            assert!(r.abs_diff(g) <= 1 && g.abs_diff(b) <= 1, "{r} {g} {b}");
+            assert!(
+                g.abs_diff(grey) <= 2,
+                "dark {dark}, {size:?} over {ground}: {g} and not {grey}"
+            );
+        }
+    }
+}
+
+/// The same with colours, on the thickest glass.
+#[test]
+fn glass_over_colours_has_the_colours_of_that_of_macos() {
+    for (ground, color) in [
+        ([255, 0, 0], [255, 159, 159]),
+        ([0, 255, 0], [88, 255, 88]),
+        ([0, 0, 255], [173, 173, 255]),
+        ([0, 128, 255], [134, 227, 255]),
+        ([128, 128, 0], [223, 223, 129]),
+        ([255, 128, 128], [255, 206, 206]),
+    ] {
+        let here = middle(look(false), [330, 330], ground);
+        for (here, there) in here.into_iter().zip(color) {
+            assert!(
+                here.abs_diff(there) <= 2,
+                "{ground:?}: {here} and not {there}"
+            );
+        }
+    }
+}
+
+/// Text on glass reads over whatever colour lies behind it.
+#[test]
+fn ink_reads_on_glass_over_every_colour() {
+    let part = |byte: u8| rune::color::srgb_decode(f32::from(byte) / 255.0);
+    let luminance = |[r, g, b]: [u8; 3]| 0.2126 * part(r) + 0.7152 * part(g) + 0.0722 * part(b);
+    let levels = [0, 128, 255];
+    for dark in [false, true] {
+        let around = crate::Environment {
+            dark,
+            ..crate::Environment::default()
+        };
+        let ink = crate::Glass::regular().ink(around).primary;
+        let over = encoded(ink.r) * 255.0;
+        for (width, height) in [(80, 72), (160, 160), (200, 200)] {
+            for color in 0..27 {
+                let ground = [color / 9, color / 3 % 3, color % 3].map(|i: usize| levels[i]);
+                let glass = middle(look(dark), [width, height], ground);
+                let text =
+                    glass.map(|c| (f32::from(c) + (over - f32::from(c)) * ink.a + 0.5) as u8);
+                let (a, b) = (luminance(glass), luminance(text));
+                let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                assert!(
+                    contrast >= 4.5,
+                    "dark {dark}, {height} high, over {ground:?}: {contrast:.2}"
+                );
+            }
+        }
+    }
+}
+
+fn encoded(part: f32) -> f32 {
+    crate::glass::encoded(part)
+}
+
+/// Whatever a place asks for, whatever its size and wherever it lies: no panic, and every row is
+/// as wide as the piece.
+#[test]
+fn any_piece_over_any_ground_is_painted_without_a_fault() {
+    let mut dice = Dice(0x9e37_79b9_7f4a_7c15);
+    let mut painter = Painter::default();
+    for _ in 0..400 {
+        let noise = dice.roll(u64::MAX);
+        let ground = Picture::new(1 + dice.whole(90), 1 + dice.whole(90), |x, y| {
+            let mut dice = Dice(noise | 1 | (x as u64) << 20 | (y as u64) << 40);
+            [
+                dice.roll(256) as u8,
+                dice.roll(256) as u8,
+                dice.roll(256) as u8,
+            ]
+        });
+        let data = [0; 4].map(|_: u8| f32::from_bits(dice.roll(1 << 32) as u32));
+        let Slot::Piece(mut look) = Slot::of(data) else {
+            continue;
+        };
+        let odd = [f32::NAN, f32::INFINITY, -1.0, 0.0, 1e30];
+        if dice.roll(8) == 0 {
+            look.strength = odd[dice.whole(odd.len())];
+        }
+        let size = [1 + dice.whole(130), 1 + dice.whole(130)];
+        let scale = [0.7, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0][dice.whole(7)];
+        let radius = [0.0, 3.5, 20.0, 9999.0][dice.whole(4)];
+        let mut piece = piece(look, size, radius, scale);
+        piece.smooth = dice.roll(2) == 0;
+        let at = [dice.whole(300) as i32 - 150, dice.whole(300) as i32 - 150];
+        let all = painted(&mut painter, piece, ground.at(at));
+        assert_eq!(all.len(), size[0] * size[1]);
+    }
+}
+
+/// What is no number, is too large or is nothing becomes a colour all the same.
+#[test]
+fn tones_are_numbers_for_every_height() {
+    for height in [f32::NAN, f32::INFINITY, -5.0, 0.0, 1e-9, 64.0, 1e30] {
+        for dark in [false, true] {
+            let material = look(dark).material(height);
+            let color = material.tone.over([1.0, 0.0, 0.5], [0.0, 1.0, 0.5]);
+            assert!(color.iter().all(|c| c.is_finite()), "{height}: {color:?}");
+            assert!(material.lens_depth.is_finite() && material.lens_reach.is_finite());
+        }
+    }
+}
+
+fn busy(x: usize, y: usize) -> [u8; 3] {
+    let wave = |by: usize| (x.wrapping_mul(by) % 256) as u8;
+    [
+        wave(3),
+        if x / 7 % 2 == y / 5 % 2 { 230 } else { 20 },
+        wave(5),
+    ]
+}
+
+/// A window that is moved, or a list that scrolls by whole pixels, does not make glass shimmer.
+#[test]
+fn glass_moved_by_whole_pixels_with_its_ground_is_the_same() {
+    for (size, scale) in [([300, 72], 2.0), ([260, 220], 2.0), ([120, 90], 1.0)] {
+        let piece = piece(look(true), size, 24.0, scale);
+        let ground = Picture::new(size[0] + 60, size[1] + 60, busy);
+        let first = painted(&mut Painter::default(), piece, ground.at([30, 30]));
+        // The same pixels further in a wider picture, in rows that are longer
+        let (right, down) = (17, 9);
+        let wider = Picture::new(size[0] + 200, size[1] + 100, |x, y| {
+            busy(x.wrapping_sub(right), y.wrapping_sub(down))
+        });
+        let from = (down * wider.width + right) * 4;
+        let cut = Ground {
+            pixels: &wider.pixels[from..],
+            stride: wider.width * 4,
+            width: ground.width,
+            height: ground.height,
+            at: [30, 30],
+        };
+        assert_eq!(
+            first_change(&first, &painted(&mut Painter::default(), piece, cut)),
+            None
+        );
+    }
+}
+
+/// What was painted before leaves no trace, and the second time is as the first.
+#[test]
+fn the_same_glass_over_the_same_ground_is_the_same_picture() {
+    let (small, large) = (
+        piece(look(true), [200, 72], 36.0, 2.0),
+        piece(look(false), [420, 380], 48.0, 2.0),
+    );
+    let ground = Picture::new(480, 440, busy);
+    let mut used = Painter::default();
+    let first = painted(&mut used, small, ground.at([20, 20]));
+    painted(&mut used, large, ground.at([30, 30]));
+    assert_eq!(
+        first_change(&first, &painted(&mut used, small, ground.at([20, 20]))),
+        None
+    );
+    assert_eq!(
+        first_change(
+            &first,
+            &painted(&mut Painter::default(), small, ground.at([20, 20]))
+        ),
+        None
+    );
+}
+
+/// The corners are left out, the middle is whole, and both halves mirror each other.
+#[test]
+fn a_capsule_covers_its_shape_and_nothing_else() {
+    let (width, height) = (200, 72);
+    let ground = Picture::new(260, 132, |_, _| [128; 3]);
+    let capsule = piece(look(false), [width, height], 9999.0, 2.0);
+    let all = painted(&mut Painter::default(), capsule, ground.at([30, 30]));
+    let cover = |x: usize, y: usize| all[y * width + x][3];
+    for y in 0..height {
+        for x in 0..width {
+            assert_eq!(cover(x, y), cover(width - 1 - x, y));
+            assert_eq!(cover(x, y), cover(x, height - 1 - y));
+            let (half, center) = (height as f32 / 2.0, x as f32 + 0.5);
+            let across = (half - center).max(center - (width as f32 - half)).max(0.0);
+            let inside = half - across.hypot(y as f32 + 0.5 - half);
+            if inside > 1.0 {
+                assert_eq!(cover(x, y), 255, "{x} {y}");
+            } else if inside < -1.0 {
+                assert_eq!(cover(x, y), 0, "{x} {y}");
+            }
+        }
+    }
+}
+
+/// What is not needed any more is given back.
+#[test]
+fn an_emptied_painter_holds_nothing() {
+    let ground = Picture::new(480, 440, busy);
+    let mut painter = Painter::default();
+    painted(
+        &mut painter,
+        piece(look(false), [420, 380], 48.0, 2.0),
+        ground.at([30, 30]),
+    );
+    assert!(painter.bytes() > 0);
+    painter.clear();
+    assert_eq!(painter.bytes(), 0);
+}
+
+/// A place travels as four numbers and arrives as it was sent.
+#[test]
+fn a_slot_arrives_as_it_was_sent() {
+    for kind in [
+        LookKind::Regular,
+        LookKind::Clear,
+        LookKind::Dimmed,
+        LookKind::Tinted([1.0, 0.0, 0.2]),
+    ] {
+        for state in [State::Rest, State::Hovered, State::Pressed] {
+            for bits in 0..4 {
+                let slot = Slot::Piece(Look {
+                    kind,
+                    state,
+                    active: bits & 1 == 0,
+                    ..look(bits & 2 == 0)
+                });
+                assert_eq!(Slot::of(slot.packed()), slot);
+            }
+        }
+    }
+    let edge = Slot::Edge {
+        ground: [0.2, 0.4, 1.0],
+        share: 1.0,
+    };
+    assert_eq!(Slot::of(edge.packed()), edge);
+}
