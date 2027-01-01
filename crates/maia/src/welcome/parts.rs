@@ -2,8 +2,8 @@
 
 use maia_config::settings::Settings;
 use maia_theme::{OF_MAC, OF_WINDOWS, Theme};
-use maia_ui::{Look, Segments, icons, line, style, switch, words};
-use rune::{El, Icon, Tx};
+use maia_ui::{Look, Segments, Stamp, icons, line, style, switch, words};
+use rune::{Cx, El, Icon, Tx};
 
 use crate::app::App;
 
@@ -14,6 +14,9 @@ const BESIDE: f32 = 520.0;
 /// The room between two cards, and their least width.
 const GAP: f32 = 10.0;
 const CARD: f32 = 78.0;
+/// The least height of a window whose alerts have a sign over what they ask: in a lower one the sign
+/// would stand where the question is.
+const STAMPED: f32 = 400.0;
 
 /// Maia's own sign, `size` points wide.
 pub fn mark(app: &App, size: f32) -> El {
@@ -24,9 +27,17 @@ pub fn mark(app: &App, size: f32) -> El {
     }
 }
 
-/// Maia's own sign as an alert of macOS has it. The other styles have none there.
-pub fn stamp(app: &App) -> Option<El> {
-    app.look.is_mac().then(|| mark(app, 64.0))
+/// Maia's own sign as an alert of macOS has it, where the window is high enough. The other styles
+/// have none there.
+pub fn stamp(app: &App, cx: &Cx<App>) -> Stamp {
+    let (_, high) = cx.window_size();
+    if !app.look.is_mac() {
+        Stamp::None
+    } else if high < STAMPED {
+        Stamp::NoRoom
+    } else {
+        Stamp::Sign(mark(app, 64.0))
+    }
 }
 
 /// The ground that a small window stands on: that of the window itself, with a breath of the

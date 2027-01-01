@@ -23,7 +23,7 @@ struct Remove {
 }
 
 impl Dialog for Remove {
-    fn view(&self, app: &App, _: &mut Cx<App>) -> El {
+    fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
         let look = &app.look;
         let title = format!("Remove the tag “{}”?", self.tag);
         let about = format!(
@@ -36,7 +36,7 @@ impl Dialog for Remove {
             .about(about)
             .width(420.0)
             .alert()
-            .stamp(crate::welcome::stamp(app));
+            .stamp(crate::welcome::stamp(app, cx));
         let no = Button::new(look, "tag-remove/no", "Cancel")
             .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
             .el();

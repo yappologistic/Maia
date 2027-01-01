@@ -137,7 +137,7 @@ impl Dialog for Ask {
         self.holds_a_job
     }
 
-    fn view(&self, app: &App, _: &mut Cx<App>) -> El {
+    fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
         let look = &app.look;
         let warns_of_loss = self.kind == Kind::Danger;
         let last = self.answers.len().saturating_sub(1);
@@ -164,7 +164,7 @@ impl Dialog for Ask {
             .about(self.about.clone())
             .width(self.width)
             .alert()
-            .stamp(crate::welcome::stamp(app))
+            .stamp(crate::welcome::stamp(app, cx))
             .body(listed);
         let sheet = if warns_of_loss {
             warns(look, sheet, no, answers)

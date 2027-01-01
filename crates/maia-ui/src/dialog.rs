@@ -113,6 +113,18 @@ pub fn closing_light(look: &Look, key: &str, side: f32) -> El {
     look.takes_keys(button)
 }
 
+/// The sign of the program, which an alert of macOS has in place of any other.
+#[derive(Default)]
+pub enum Stamp {
+    /// It has none: the alert shows the sign of what it is about.
+    #[default]
+    None,
+    /// This one.
+    Sign(El),
+    /// The window is too low for any sign.
+    NoRoom,
+}
+
 /// A dialog: what it is, what is in it, and what can be done.
 pub struct Dialog<'a> {
     look: &'a Look,
@@ -121,7 +133,7 @@ pub struct Dialog<'a> {
     about: String,
     icon: Option<&'static Icon>,
     sign: Option<El>,
-    stamp: Option<El>,
+    stamp: Stamp,
     width: f32,
     height: Option<f32>,
     alert: bool,
@@ -142,7 +154,7 @@ impl<'a> Dialog<'a> {
             about: String::new(),
             icon: None,
             sign: None,
-            stamp: None,
+            stamp: Stamp::None,
             width: 460.0,
             height: None,
             alert: false,
@@ -175,10 +187,9 @@ impl<'a> Dialog<'a> {
         self
     }
 
-    /// The sign of the program, which an alert of macOS has in place of any other. Nothing that has
-    /// parts of its own shows it.
+    /// The sign of the program over what is asked. Nothing that has parts of its own shows it.
     #[must_use]
-    pub fn stamp(mut self, stamp: Option<El>) -> Self {
+    pub fn stamp(mut self, stamp: Stamp) -> Self {
         self.stamp = stamp;
         self
     }

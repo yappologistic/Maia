@@ -425,13 +425,13 @@ struct Replace {
 }
 
 impl Dialog for Replace {
-    fn view(&self, app: &App, _: &mut Cx<App>) -> El {
+    fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
         let look = &app.look;
         let sheet = Sheet::new(look, "replace", self.message.clone())
             .about("Replacing overwrites what is in it.")
             .width(420.0)
             .alert()
-            .stamp(crate::welcome::stamp(app));
+            .stamp(crate::welcome::stamp(app, cx));
         let no = Button::new(look, "replace/no", "Cancel")
             .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())
             .el();

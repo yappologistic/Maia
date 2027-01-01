@@ -5,9 +5,9 @@
 //! Only looks and places differ here. Which button has the keyboard first, and so what Return does,
 //! is up to who made the buttons.
 
-use rune::{El, Tx};
+use rune::{El, ScrollSpec, Tx};
 
-use super::{Dialog, body, main_first, scrim};
+use super::{Dialog, Stamp, body, main_first, scrim};
 use crate::button::IconButton;
 use crate::icons;
 use crate::look::Look;
@@ -95,12 +95,15 @@ pub(super) fn el<S: 'static>(
         .child(name.role("heading"))
         .children(about)
         .children(dialog.hint);
-    let stamp = dialog.stamp.filter(|_| is_alert);
     let sign = dialog.icon.map(|icon| {
         let side = if is_alert { SIGN } else { 18.0 };
         rune::icon(icon, side).color(if is_alert { c.accent } else { c.quiet })
     });
-    let sign = stamp.or(dialog.sign).or(sign);
+    let sign = match dialog.stamp {
+        Stamp::Sign(stamp) if is_alert => Some(stamp),
+        Stamp::NoRoom if is_alert => None,
+        _ => dialog.sign.or(sign),
+    };
     // Whoever has only a pointer finds a way out: a button that closes it, or the one at the corner.
     let shut = (!dialog.foot.iter().any(is_way_out)).then(|| {
         let (key, at_corner) = (format!("{}/close", dialog.key), close.clone());
@@ -130,6 +133,13 @@ pub(super) fn el<S: 'static>(
     };
     let side = if is_alert { ALERT } else { ROOM };
     let head = head.w_full().px(side).pt(ROOM);
+    // In a window without the room for all of it the words move, and every button stays.
+    let head = if is_alert {
+        let moves = rune::col().w_full().shrink().min_h(0.0);
+        moves.scroll(ScrollSpec::default()).child(head)
+    } else {
+        head
+    };
 
     let is_answered = dialog.alert || !dialog.foot.is_empty();
     let parts = with_the_way_out(dialog.foot);
@@ -205,6 +215,7 @@ fn foot_of_alert(look: &Look, parts: Vec<El>, room: f32) -> El {
     };
     rune::col()
         .w_full()
+        .shrink_by(0.0)
         .px(EDGE)
         .pb(EDGE)
         .gap(12.0)

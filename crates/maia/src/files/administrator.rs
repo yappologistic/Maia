@@ -88,7 +88,7 @@ fn said(app: &App, errand: &Errand) -> (String, String, &'static str, Vec<PathBu
 }
 
 impl Dialog for Ask {
-    fn view(&self, app: &App, _: &mut Cx<App>) -> El {
+    fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
         let look = &app.look;
         let (title, about, verb, paths) = said(app, &self.errand);
         let kind = match self.errand {
@@ -115,7 +115,7 @@ impl Dialog for Ask {
             .about(about)
             .width(440.0)
             .alert()
-            .stamp(crate::welcome::stamp(app))
+            .stamp(crate::welcome::stamp(app, cx))
             .body(listed);
         // It comes a moment after it was asked for, and Undo takes none of it back.
         warns(look, sheet, no, [yes]).el(|app: &mut App, _: &mut Tx| app.close_dialog())

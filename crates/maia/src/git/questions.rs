@@ -48,14 +48,14 @@ fn close(app: &mut App, _: &mut Tx) {
 }
 
 impl Dialog for Confirm {
-    fn view(&self, app: &App, _: &mut Cx<App>) -> El {
+    fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
         let look = &app.look;
         let sheet = Sheet::new(look, "confirm", self.question.clone())
             .icon(self.icon)
             .about(self.about.clone())
             .width(440.0)
             .alert()
-            .stamp(crate::welcome::stamp(app));
+            .stamp(crate::welcome::stamp(app, cx));
         let yes = Button::new(look, "confirm/yes", self.label)
             .kind(Kind::Danger)
             .on_press(|app: &mut App, _: &mut Tx| {
@@ -201,7 +201,7 @@ impl Refusal {
 }
 
 impl Dialog for Refusal {
-    fn view(&self, app: &App, _: &mut Cx<App>) -> El {
+    fn view(&self, app: &App, cx: &mut Cx<App>) -> El {
         let look = &app.look;
         let (title, about, ways) = self.ways();
         let programs = match &self.0.result {
@@ -228,7 +228,7 @@ impl Dialog for Refusal {
             .about(about)
             .width(500.0)
             .alert()
-            .stamp(crate::welcome::stamp(app))
+            .stamp(crate::welcome::stamp(app, cx))
             .body(
                 programs
                     .iter()

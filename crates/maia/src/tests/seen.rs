@@ -46,20 +46,33 @@ use Manner::{Mac, Own, Strong, Windows};
 const ROOMY: (f32, f32) = (1180.0, 760.0);
 const NARROW: (f32, f32) = (700.0, 500.0);
 
-/// Each look once light and once dark, and once with little room. Half of the scenes go through
-/// the first of them and half through the others.
-const WAYS: [[Way; 4]; 2] = [
+/// Maia's own look and that of Windows once light and once dark, each once with little room. Half of
+/// the scenes go through the first of them and half through the others.
+const WAYS: [[Way; 3]; 2] = [
     [
         (Own(false), ROOMY),
         (Windows(true), NARROW),
-        (Mac(false, false), ROOMY),
         (Strong("HighContrastDark"), ROOMY),
     ],
     [
         (Own(true), NARROW),
         (Windows(false), ROOMY),
-        (Mac(true, false), NARROW),
         (Strong("HighContrastDark"), ROOMY),
+    ],
+];
+
+/// The style of macOS works its colours out, other ones for each of these: all scenes light and dark,
+/// and half of them each way with more contrast.
+const WAYS_OF_MAC: [[Way; 3]; 2] = [
+    [
+        (Mac(false, false), ROOMY),
+        (Mac(true, false), NARROW),
+        (Mac(false, true), NARROW),
+    ],
+    [
+        (Mac(false, false), NARROW),
+        (Mac(true, false), ROOMY),
+        (Mac(true, true), ROOMY),
     ],
 ];
 
@@ -115,7 +128,7 @@ const RULES: [Rule; 3] = [hard_to_read, cut_off, not_left];
 fn every_scene_can_be_read_has_whole_buttons_and_can_be_left() {
     let wrong = Mutex::new(BTreeMap::new());
     each_scene(|at, (name, scene)| {
-        for way in WAYS[at % 2] {
+        for way in WAYS[at % 2].into_iter().chain(WAYS_OF_MAC[at % 2]) {
             let mut stage = drawn(name, scene, way);
             for (at, what) in RULES.iter().flat_map(|rule| rule(name, &mut stage)) {
                 let told = format!("{name} {way:?}: {what}");
@@ -330,4 +343,64 @@ fn return_does_the_same_in_every_dialog_of_the_style_of_macos() {
     assert!(wrong.is_empty(), "{}", wrong.concat());
     let count = count.into_inner();
     assert!(count > 20, "there are dialogs in {count} scenes only");
+}
+
+/// The least a window can be, and how large everything is drawn in it, in percent.
+const LEAST: [((f32, f32), f32); 2] = [((420.0, 320.0), 100.0), ((560.0, 420.0), 150.0)];
+
+/// However little room there is, what is asked can be answered: in the style of macOS the words of
+/// an alert move, and its buttons stay. What is asked is seen before anything moves.
+#[test]
+fn every_button_of_an_alert_is_seen_in_the_smallest_window() {
+    let (wrong, count) = (Mutex::new(Vec::new()), AtomicUsize::new(0));
+    each_scene(|_, (name, scene)| {
+        if name.starts_with("windows-") {
+            return;
+        }
+        for (size, percent) in LEAST {
+            let mut stage = drawn(name, scene, (Mac(false, false), size));
+            if stage.app().over.dialog.is_none() {
+                return;
+            }
+            stage.window.update(|app, _| {
+                app.settings.font_size = percent * 0.12;
+                app.settings_changed();
+            });
+            stage.rest();
+            let all = stage.window.elements();
+            let scrolls = |el: &ElementInfo| el.scroll_axes != [false; 2];
+            // What is in a sheet moves, and the answers to what becomes of a file are in one.
+            let is_answer = |el: &ElementInfo| {
+                let is_in = |role: &str| around(&all, el).any(|el| el.role == role);
+                let moves = around(&all, el).any(scrolls);
+                if is_in("alertdialog") {
+                    !moves || el.role == "heading" || !name.starts_with("files-question")
+                } else {
+                    is_in("dialog") && !moves
+                }
+            };
+            let buttons: Vec<&ElementInfo> = all
+                .iter()
+                .filter(|el| matches!(el.role, "button" | "heading") && !el.exiting)
+                .filter(|el| is_answer(el))
+                .collect();
+            count.fetch_add(usize::from(!buttons.is_empty()), Ordering::Relaxed);
+            let cut = buttons
+                .into_iter()
+                .filter(|el| (0..4).any(|at| (el.rect[at] - el.visible[at]).abs() > 1.0));
+            for el in cut {
+                let what = el
+                    .accessible_name
+                    .as_deref()
+                    .or(el.text.as_deref())
+                    .unwrap_or_default();
+                let told = format!("{name} {size:?}: {what:?} {:?} {:?}\n", el.rect, el.visible);
+                wrong.lock().unwrap().push(told);
+            }
+        }
+    });
+    let wrong = wrong.into_inner().unwrap();
+    assert!(wrong.is_empty(), "{}", wrong.concat());
+    let count = count.into_inner();
+    assert!(count > 20, "there are alerts in {count} scenes only");
 }
