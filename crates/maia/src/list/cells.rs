@@ -11,6 +11,7 @@ use maia_fs::look::{Column, GroupBy, SortKey, ViewSettings};
 use maia_ui::Look;
 
 use crate::app::App;
+use crate::kinds;
 use crate::tab::Tab;
 
 /// The least width of the names, also where folders open among them, and of any other column.
@@ -165,12 +166,15 @@ pub(super) fn say(app: &App, tab: &Tab, id: u32, item: &Item<'_>, column: Column
     say_in(app, tab, id, item, (column, Room::Wide))
 }
 
-/// The whole name of the kind of `item`, as Finder has it, where it fits into `wide` points.
+/// What the kind of `item` is called in `wide` points in the style of macOS: one of the words that
+/// Finder has for it, or Maia's whole name where that fits.
 pub(super) fn whole_kind(app: &App, item: &Item<'_>, wide: f32) -> Option<String> {
-    /// About the width of a letter.
-    const LETTER: f32 = 7.0;
-    let name = app.engines.knowledge.type_name(item);
-    (name.chars().count() as f32 * LETTER <= wide).then_some(name)
+    let knowledge = &app.engines.knowledge;
+    let name = knowledge.type_name(item);
+    if knowledge.has_system_kind(item) {
+        return Some(kinds::in_list(name, wide));
+    }
+    (name.chars().count() as f32 * kinds::LETTER <= wide).then_some(name)
 }
 
 /// The room that a column `wide` points wide has for a date. In the style of macOS a date is

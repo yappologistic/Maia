@@ -8,6 +8,7 @@ use maia_base::time::Room;
 use maia_config::Command;
 use maia_desktop::appearance::Scheme;
 use maia_desktop::drives::Drive;
+use maia_desktop::mime::Shape;
 use maia_fs::facts::Facts;
 
 use super::{Stage, styled};
@@ -163,10 +164,10 @@ fn dates_are_shortened_at_the_widths_of_finder() {
 
 /// What macOS itself says is in `maia-base`; here it is told what that is.
 #[test]
-fn files_are_called_what_finder_calls_them_while_the_style_is_on() {
+fn files_are_called_what_macos_calls_them_while_the_style_is_on() {
     const NAMES: [&str; 5] = ["a.DOCX", "b.rs", "c.nobodys", "d", "e.app/in"];
     const OWN: [&str; 5] = ["Document", "Rust source", "NOBODYS File", "File", "Folder"];
-    const FINDERS: [&str; 5] = [
+    const SYSTEMS: [&str; 5] = [
         "Word 2007",
         "Rust source",
         "Document",
@@ -196,8 +197,30 @@ fn files_are_called_what_finder_calls_them_while_the_style_is_on() {
         });
         all.map(|words| words.expect("it is in the folder"))
     };
-    assert_eq!(called(&mut stage, true), FINDERS);
+    assert_eq!(called(&mut stage, true), SYSTEMS);
     assert!(stage.shows("Word 2007") && stage.shows("Application"));
     assert_eq!(called(&mut stage, false), OWN);
     assert!(!stage.shows("Word 2007"));
+}
+
+#[test]
+fn a_list_has_the_short_kinds_that_finder_has_and_a_page_of_facts_the_whole() {
+    let mut stage = styled((900.0, 560.0), &["a.txt", "b.pdf", "c.zip"]);
+    let wide = [
+        ("txt", "Plain Text Document", "Plain Text"),
+        ("pdf", "PDF document", "PDF Document"),
+        ("zip", "ZIP archive", "ZIP archive"),
+    ];
+    for (ending, words, _) in wide {
+        stage.app().engines.knowledge.kinds.learn(ending, words);
+    }
+    stage.run(Command::ViewTree);
+    stage.rest();
+    for (ending, words, short) in wide {
+        assert!(stage.shows(short), "{short}");
+        assert!(words == short || !stage.shows(words), "{words}");
+        let knowledge = &stage.app().engines.knowledge;
+        let name = format!("x.{ending}");
+        assert_eq!(knowledge.kind_of(&name, Shape::File, true), words);
+    }
 }

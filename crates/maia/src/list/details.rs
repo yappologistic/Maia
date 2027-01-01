@@ -341,7 +341,13 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
                     // As Finder says that it does not say it.
                     text.push_str("--");
                 }
-                let text = line(text, types(look)[0], inks.more).truncate();
+                let text = line(text, types(look)[0], inks.more);
+                // Of a kind Finder leaves out the middle.
+                let text = if look.is_mac() && column == Column::Type {
+                    text.truncate_middle()
+                } else {
+                    text.truncate()
+                };
                 if column.is_number() {
                     cell.justify_end().child(text.align(Align::End))
                 } else {

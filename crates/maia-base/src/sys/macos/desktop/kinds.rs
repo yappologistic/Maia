@@ -1,4 +1,5 @@
-//! What macOS calls the kinds of files, as Finder shows them.
+//! What macOS calls the kinds of files. A list of Finder has other words for a few of them, and some
+//! endings are told apart there by more than their letters.
 //!
 //! A program that has its texts in English alone is answered in English, whatever language the person
 //! has: seen on macOS 15 and 26 with German first.
