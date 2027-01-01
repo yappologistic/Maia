@@ -85,7 +85,7 @@ impl App {
         let Some(window) = self.requests.window.get() else {
             return;
         };
-        let now = self.menus_now();
+        let now = self.menus_at_once();
         if now == self.menu_bar.shown {
             return;
         }
@@ -107,6 +107,13 @@ impl App {
         if self.is_free_above() {
             self.run(command, tx);
         }
+    }
+
+    /// The same as [`Self::menus_now`], in which dozens of commands ask for what is chosen. With
+    /// thousands of files that took longer than a frame, several times a second.
+    fn menus_at_once(&self) -> Vec<(&'static str, Vec<Line>)> {
+        let tab = self.tab();
+        tab.choice.held(&tab.view, || self.menus_now())
     }
 
     /// Every menu with its lines as they are now, the one with Maia's name first.

@@ -5,6 +5,7 @@ use rune::Shortcut;
 
 use super::plan::{Entry, LEFT_OUT, MENUS, OWN};
 use super::{Does, Item, Line};
+use crate::tab::Choice;
 use crate::tests::Stage;
 
 fn commands(entries: &[Entry], found: &mut Vec<Command>) {
@@ -240,4 +241,16 @@ fn a_bookmark_is_said_as_it_is_made() {
             assert_eq!(of(&mut stage, Command::ToggleBookmark).title, does);
         }
     });
+}
+
+/// The menus are looked at several times a second, and nearly every command asks for what is chosen.
+#[test]
+fn what_is_chosen_is_put_in_order_once_for_all_the_menus() {
+    let mut stage = Stage::new(&["a.txt", "b.txt", "c.txt"]);
+    stage.run(Command::SelectAll);
+    let app = stage.app();
+    let plain = app.menus_now();
+    let before = Choice::looks();
+    assert_eq!(app.menus_at_once(), plain);
+    assert_eq!(Choice::looks(), before + 1);
 }
