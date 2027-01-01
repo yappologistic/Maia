@@ -198,8 +198,9 @@ sign the person in there. A sign that the fonts of Windows do not have stays Mai
 Pictures and the like, and their icons, comes from the list Windows keeps of them; the folders are not looked at.
 
 The *macOS style* begins as Finder does where you have not chosen otherwise: folders stand among the files, their sizes
-are not added up, the disk of the system goes by its name, and the kinds of files have the words of Finder. Return gives a
-name and Command with the arrow down opens. Command with 1 to 4 shows icons, the list, columns or the stack; those keys are
+are not added up, the disk of the system goes by its name, the sidebar is as narrow, and kinds of files have the words of
+macOS, in a list mostly as short as in Finder. A few are told by the ending alone and differ there, such as `.pem`. Return
+gives a name and Command with the arrow down opens. Command with 1 to 4 shows icons, the list, columns or the stack; those keys are
 for the first four tabs otherwise. Keys that you chose yourself stay. What you choose with the style on is kept apart, so
 without it Maia looks as it did before. On macOS 26 the window then also gets an empty toolbar of the system, which shows
 nothing: macOS rounds a window more that has one. A window that fills the screen has none.

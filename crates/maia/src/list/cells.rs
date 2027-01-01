@@ -11,6 +11,7 @@ use maia_fs::look::{Column, GroupBy, SortKey, ViewSettings};
 use maia_ui::Look;
 
 use crate::app::App;
+use crate::kinds;
 use crate::tab::Tab;
 
 /// The least width of the names, also where folders open among them, and of any other column.
@@ -160,17 +161,37 @@ pub fn fit(
     columns
 }
 
+/// The least width of the names in the style of macOS.
+const NAMES_OF_FINDER: f32 = 192.0;
+
+/// The same as Finder does it: no column goes. Names get tighter, and then the list moves sideways.
+pub fn fit_as_finder(mut columns: Vec<(Column, f32)>, wide: f32) -> Vec<(Column, f32)> {
+    let others = columns.iter().filter(|(column, _)| *column != Column::Name);
+    let others: f32 = others.map(|(_, width)| width.max(LEAST)).sum();
+    for (column, width) in &mut columns {
+        *width = if *column == Column::Name {
+            (wide - others).max(NAMES_OF_FINDER)
+        } else {
+            width.max(LEAST)
+        };
+    }
+    columns
+}
+
 /// What `column` says of `item`, as far as it is known.
 pub(super) fn say(app: &App, tab: &Tab, id: u32, item: &Item<'_>, column: Column) -> String {
     say_in(app, tab, id, item, (column, Room::Wide))
 }
 
-/// The whole name of the kind of `item`, as Finder has it, where it fits into `wide` points.
+/// What the kind of `item` is called in `wide` points in the style of macOS: one of the words that
+/// Finder has for it, or Maia's whole name where that fits.
 pub(super) fn whole_kind(app: &App, item: &Item<'_>, wide: f32) -> Option<String> {
-    /// About the width of a letter.
-    const LETTER: f32 = 7.0;
-    let name = app.engines.knowledge.type_name(item);
-    (name.chars().count() as f32 * LETTER <= wide).then_some(name)
+    let knowledge = &app.engines.knowledge;
+    let name = knowledge.type_name(item);
+    if knowledge.has_system_kind(item) {
+        return Some(kinds::in_list(name, wide));
+    }
+    (name.chars().count() as f32 * kinds::LETTER <= wide).then_some(name)
 }
 
 /// The room that a column `wide` points wide has for a date. In the style of macOS a date is
@@ -266,6 +287,16 @@ mod tests {
         let chosen = columns(&[(Name, 320.0), (Size, 90.0), (Type, 10.0)]);
         let fitted = fit(chosen, 700.0, NAMES, |_| false);
         assert_eq!(fitted, [(Name, 562.0), (Size, 90.0), (Type, LEAST)]);
+    }
+
+    #[test]
+    fn a_narrow_list_of_macos_keeps_its_columns_in_their_order() {
+        let fitted = fit_as_finder(OF_FINDER.to_vec(), 250.0);
+        assert_eq!(fitted[0], (Name, NAMES_OF_FINDER));
+        assert_eq!(fitted[1..], OF_FINDER[1..]);
+        let fitted = fit_as_finder(OF_FINDER.to_vec(), 800.0);
+        let all: f32 = fitted.iter().map(|(_, width)| width).sum();
+        assert!((all - 800.0).abs() < 0.01, "names have what is left");
     }
 
     #[test]

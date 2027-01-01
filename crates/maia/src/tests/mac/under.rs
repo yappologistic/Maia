@@ -96,6 +96,9 @@ fn a_press_on_the_toolbar_is_not_one_on_what_is_beneath_it() {
 #[test]
 fn a_band_and_the_wheel_are_about_what_is_under_the_pointer() {
     let mut stage = stage(Command::ViewLarge);
+    // The items are picked by their places beside a sidebar that is this wide.
+    stage.app().sidebar.set_width(220.0);
+    stage.rest();
     // So far that the list can go both ways at every size.
     stage.wheel((600.0, 300.0), -24.0, "");
     let scrolled = stage.app().tab().scroll;

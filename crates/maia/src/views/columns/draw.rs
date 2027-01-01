@@ -30,7 +30,7 @@ const INSIDE: f32 = 8.0;
 const MAC_EDGE: f32 = 10.0;
 const MAC_INSIDE: [f32; 2] = [6.0, 3.0];
 const MAC_ROW: f32 = 22.0;
-const MAC_ABOVE: f32 = 6.0;
+const MAC_ABOVE: f32 = 5.0;
 
 /// How the rows of a column lie.
 pub fn lay(view: &View, look: &Look) -> Laid {
@@ -74,6 +74,16 @@ fn ground(look: &Look, high: f32) -> El {
     }
 }
 
+/// The line between two columns. In the dark that of macOS is darker than the columns.
+fn between(look: &Look) -> Color {
+    let c = &look.colors;
+    if look.is_mac() && c.dark && !c.strong {
+        Color::BLACK
+    } else {
+        c.line
+    }
+}
+
 /// The columns of `panel` in `room`.
 pub fn columns(app: &App, panel: &Panel, room: [f32; 2]) -> El {
     let tab = panel.tab();
@@ -90,7 +100,7 @@ pub fn columns(app: &App, panel: &Panel, room: [f32; 2]) -> El {
             .child(
                 rune::el()
                     .size(app.look.hair(), room[1])
-                    .fill(app.look.colors.line),
+                    .fill(between(&app.look)),
             )
     };
     let size = [wide - 1.0, room[1]];

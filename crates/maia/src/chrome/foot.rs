@@ -128,7 +128,7 @@ pub(super) fn said_of(app: &App, panel: &Panel) -> Said {
     let room = app.room_at(&tab.path).filter(|_| tab.is_real());
     Said {
         words: words.replace(BETWEEN, ", "),
-        free: room.map(|[_, free]| say::size(free)),
+        free: room.map(|[_, free]| app.sized(free)),
         waiting: (panel.id == app.panels.active())
             .then(|| waiting(app))
             .flatten(),
@@ -255,8 +255,8 @@ fn taken<'a>(
     let add = |sum: u64, path: &PathBuf| Some(sum + knowledge.total_by_now(path)?.size);
     let folders = folders.and_then(|mut all| all.try_fold(0, add));
     match folders {
-        Some(folders) => (files + folders > 0).then(|| say::size(files + folders)),
-        None => (files > 0).then(|| format!("{} in files", say::size(files))),
+        Some(folders) => (files + folders > 0).then(|| app.sized(files + folders)),
+        None => (files > 0).then(|| format!("{} in files", app.sized(files))),
     }
 }
 
