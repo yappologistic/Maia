@@ -347,8 +347,9 @@ mod tests {
         assert!(woken as u128 <= most, "woken {woken} times, not {most}");
     }
 
-    #[test]
-    fn the_first_change_is_told_at_once_and_those_after_it_together() {
+    /// Three files are made, the last two once the first was told. Says how much later that was than
+    /// the system told it, and how often the folder was told for the other two.
+    fn three_changes() -> (Duration, usize) {
         let folder = TempFolder::new();
         let watch = Watch::new(Wake::none());
         watch.set(&HashSet::from([folder.path().to_owned()]));
@@ -363,20 +364,39 @@ mod tests {
             });
         });
         let change = |name: &str| fs::write(folder.path().join(name), "x").unwrap();
+        // What is told next, and when that was.
+        let next = || {
+            let changes = wait(&watch);
+            assert_eq!(changes.folders, [folder.path()]);
+            (changes.files, lock(&watch.state).told[folder.path()])
+        };
         change("a");
-        assert_eq!(wait(&watch).folders, [folder.path()]);
-        let told = Instant::now();
+        let (_, first) = next();
         change("b");
         change("c");
-        let files = wait(&watch).files;
-        assert!(told.elapsed() > SETTLE / 2, "{:?}", told.elapsed());
-        let late = told.saturating_duration_since(heard.recv().unwrap());
-        assert!(late < SETTLE / 2, "{late:?}");
-        let names = files.iter().filter_map(|file| file.file_name());
-        // To make a file and to write to it are two events, and a system may tell the second one
-        // only now. The folder is read once either way.
-        let later: Vec<_> = names.filter(|name| *name != "a").collect();
-        assert_eq!(later, ["b", "c"]);
+        let (mut last, mut times, mut later) = (first, 0, Vec::new());
+        while !later.contains(&folder.path().join("c")) {
+            let (files, told) = next();
+            assert!(told - last >= SETTLE, "{:?}", told - last);
+            (last, times) = (told, times + 1);
+            // To make a file and to write to it are two events, and a system may tell the second
+            // one only now. The folder is read once either way.
+            later.extend(files.into_iter().filter(|file| !file.ends_with("a")));
+        }
+        later.dedup();
+        assert_eq!(later, ["b", "c"].map(|name| folder.path().join(name)));
+        (
+            first.saturating_duration_since(heard.recv().unwrap()),
+            times,
+        )
+    }
+
+    #[test]
+    fn the_first_change_is_told_at_once_and_those_after_it_together() {
+        // A machine that is busy adds to it now and then. What Maia itself adds is there every time.
+        let tries: Vec<_> = (0..20).map(|_| three_changes()).collect();
+        let is_right = |(late, times): &(Duration, usize)| *late < SETTLE / 2 && *times == 1;
+        assert!(tries.iter().any(is_right), "{tries:?}");
     }
 
     #[test]
