@@ -253,6 +253,29 @@ fn the_card_and_the_processor_draw_the_same() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// Also where a few rows or columns are all that is left of a piece in the window.
+#[test]
+fn the_card_and_the_processor_agree_at_each_side_of_the_window() {
+    let Some(gpu) = card() else { return };
+    let mut card = Card::default();
+    let (wide, high) = (300, 200);
+    let picture = Picture::new(wide, high, |_, _| [200, 90, 30]);
+    for size in [[200, 72], [360, 340]] {
+        let piece = piece(REST, size, 30.0, 2.0);
+        for left in [1, 5] {
+            let [w, h] = size.map(|side| left - side as i32);
+            let (right, foot) = (wide as i32 - left, high as i32 - left);
+            for at in [[w, 20], [20, h], [right, 20], [20, foot]] {
+                let one = by_processor(piece, at, &picture);
+                let other = drawn(&gpu, &mut card, piece, at, &picture);
+                let (mean, most, worst) = apart(&one, &other, wide, piece, at);
+                println!("{size:?} at {at:?}: {mean:.2} {most} {worst}");
+                assert!(worst <= 4, "{size:?} at {at:?} differs by {worst}");
+            }
+        }
+    }
+}
+
 #[test]
 fn the_card_and_the_processor_agree_on_less_transparency_and_more_contrast() {
     let Some(gpu) = card() else { return };

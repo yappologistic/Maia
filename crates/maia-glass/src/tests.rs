@@ -287,6 +287,38 @@ fn any_piece_over_any_ground_is_painted_without_a_fault() {
     }
 }
 
+/// A piece that reaches past a side of the window, or lies beyond it, sees the outermost pixels
+/// there, so over one colour it looks as it does inside. Of a window without any pixels, as it may
+/// be while it is resized, nothing is painted.
+#[test]
+fn a_piece_past_each_side_of_the_window_looks_as_inside() {
+    let (wide, high) = (37, 23);
+    let window = Picture::new(wide, high, |_, _| [200, 90, 30]);
+    for size in [[200, 72], [360, 340]] {
+        let piece = piece(look(true), size, 30.0, 2.0);
+        let all = Picture::new(size[0] + 400, size[1] + 400, |_, _| [200, 90, 30]);
+        let inside = painted(&mut Painter::default(), piece, all.at([200, 200]));
+        // One row or column of it is left in the window, then it is just outside, then far away
+        let past = |more: i32| {
+            let [w, h] = size.map(|side| 1 - side as i32 - more);
+            let (right, foot) = (wide as i32 - 1 + more, high as i32 - 1 + more);
+            [[w, 0], [0, h], [right, 0], [0, foot], [w, h], [right, foot]]
+        };
+        for at in [0, 1, 2, 7, 500].into_iter().flat_map(past) {
+            let outside = painted(&mut Painter::default(), piece, window.at(at));
+            assert_eq!(first_change(&inside, &outside), None, "{size:?} at {at:?}");
+        }
+        for (width, height) in [(0, high), (wide, 0), (0, 0)] {
+            let empty = Ground {
+                width,
+                height,
+                ..window.at([0, 0])
+            };
+            assert!(Painter::default().begin(piece, empty, 0.12).is_none());
+        }
+    }
+}
+
 /// What is no number, is too large or is nothing becomes a colour all the same.
 #[test]
 fn tones_are_numbers_for_every_height() {

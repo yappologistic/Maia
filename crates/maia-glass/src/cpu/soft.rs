@@ -111,7 +111,8 @@ struct Near {
 }
 
 /// The cells of `step` pixels that a piece covers which is `long` pixels long and begins `from`
-/// pixels into the ground, and `more` at both ends. There are `count` cells.
+/// pixels into the ground, and `more` at both ends. There are `count` cells. A piece that lies
+/// beyond all of them sees the nearest one.
 fn under(from: i32, long: f32, step: usize, more: usize, count: usize) -> Range<usize> {
     let (from, step, more) = (offset(from), px(step), px(more));
     #[expect(
@@ -120,7 +121,9 @@ fn under(from: i32, long: f32, step: usize, more: usize, count: usize) -> Range<
         reason = "it is brought into the range first"
     )]
     let whole = |place: f32| place.clamp(0.0, px(count)) as usize;
-    whole((from / step).floor() - more)..whole(((from + long) / step).ceil() + more)
+    let first = whole((from / step).floor() - more).min(count.saturating_sub(1));
+    let end = whole(((from + long) / step).ceil() + more);
+    first..end.max(first + 1).min(count)
 }
 
 /// Rows that are made one after the other in the same memory.
