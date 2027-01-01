@@ -142,6 +142,16 @@ fn least(app: &App, panel: &Panel) -> f32 {
     steps.last().map_or(0.0, width) + above + REST
 }
 
+/// The same with the name that the disk of the system has in the style that is worn.
+fn named(app: &App, mut steps: Vec<Step>) -> Vec<Step> {
+    if let Some(first) = steps.first_mut()
+        && let Some(name) = app.name_of_disk(&first.path)
+    {
+        first.name = name;
+    }
+    steps
+}
+
 fn steps_of(app: &App, panel: &Panel) -> Vec<Step> {
     let tab = panel.tab();
     let drives: Vec<PathBuf> = app
@@ -169,7 +179,10 @@ fn steps_of(app: &App, panel: &Panel) -> Vec<Step> {
                 }
                 steps
             }
-            None => steps(&tab.path, home, &drives, app.settings.compact_paths),
+            None => named(
+                app,
+                steps(&tab.path, home, &drives, app.settings.compact_paths),
+            ),
         },
     }
 }

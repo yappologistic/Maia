@@ -331,7 +331,7 @@ fn item_row(app: &App, panel: &Panel, id: u32, row: usize, columns: &[(Column, f
             Column::Tags => cell.gap(6.0).children(tags(app, tab, id, true, inks.more)),
             Column::Usage => cell.children(usage(app, tab, id, inks.more)),
             _ => {
-                let room = cells::room_for_date(width);
+                let room = cells::room_for_date(look, width);
                 let mut text = cells::say_in(app, tab, id, &item, (column, room));
                 if look.is_mac() && column == Column::Type && !tab.shows_drives() {
                     let whole = cells::whole_kind(app, &item, width - before - after);
