@@ -150,6 +150,9 @@ fn turning_it_on_and_off_leaves_what_was_there() {
     manner::play(None);
 }
 
+/// A system that has no style of its own. On a Mac and on Windows nothing played is their own.
+const NO_STYLE: Option<Style> = Some(Style::Own);
+
 /// Three computers have the same file, and one of them has two windows. Every one reads it, makes
 /// a choice and writes it, in any order.
 #[test]
@@ -158,7 +161,7 @@ fn a_file_goes_between_systems_and_windows_and_each_has_its_own_look() {
         Some(Style::Mac),
         Some(Style::Mac),
         Some(Style::Windows),
-        None,
+        NO_STYLE,
     ];
 
     struct Window {
@@ -255,12 +258,13 @@ fn a_nonsense_value_costs_that_value_alone() {
     assert_eq!(read.theme, "Nord");
     manner::play(Some(Style::Mac));
     assert_eq!(manner::chosen(&read), OF_MAC.0);
-    manner::play(None);
+    manner::play(NO_STYLE);
     assert_eq!(
         manner::chosen(&read),
         "Nord",
         "where the style cannot be had"
     );
+    manner::play(None);
 }
 
 #[test]

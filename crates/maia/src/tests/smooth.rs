@@ -94,7 +94,11 @@ fn nothing_goes_on_for_long_and_then_nothing_is_drawn() {
     let mut stage = smooth(&names);
     for key in super::instant::KEYS.split(", ") {
         stage.strike(key);
-        let frames = (0..=2 * LONG).take_while(|_| stage.window.frame(FRAME));
+        let frames = (0..=2 * LONG).take_while(|_| {
+            // A folder takes as long as the disk does, and meanwhile a ring turns.
+            stage.window.update(|app, _| _ = app.settle());
+            stage.window.frame(FRAME)
+        });
         let frames = frames.count();
         assert!(frames <= 2 * LONG, "it goes on for long after {key}");
         stage.rest();

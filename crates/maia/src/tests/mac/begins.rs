@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use maia_base::can;
 use maia_base::time::Room;
 use maia_config::Command;
 use maia_desktop::appearance::Scheme;
@@ -138,6 +139,10 @@ fn the_disk_of_the_system_has_its_own_name() {
 
 #[test]
 fn the_path_begins_with_the_name_of_the_disk() {
+    // On Windows no folder is above all: every drive has a tree of its own, below the computer.
+    if can::WINDOWS_STYLE {
+        return;
+    }
     let mut stage = styled((1800.0, 700.0), &FILES);
     let turn = |stage: &mut Stage, on| {
         let app = stage.app();

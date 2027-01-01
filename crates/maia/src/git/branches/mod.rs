@@ -90,6 +90,15 @@ impl BranchMenu {
         })
     }
 
+    /// Waits for the branches that are being read and takes them in.
+    #[cfg(any(test, feature = "pictures"))]
+    pub(super) fn read_to_end(&mut self) {
+        let reading = self.reading.take();
+        if let Some(known) = reading.and_then(|reading| reading.recv().ok()) {
+            self.take(known);
+        }
+    }
+
     fn found(&self) -> Option<&Branches> {
         self.known.as_ref()?.as_ref().ok()
     }

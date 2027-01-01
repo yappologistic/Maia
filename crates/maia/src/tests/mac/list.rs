@@ -13,7 +13,7 @@ const FILES: [&str; 7] = [
     "b/z.txt",
     "c.txt",
     "d.txt",
-    "e.md",
+    "e.pdf",
     "f.png",
 ];
 

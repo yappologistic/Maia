@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use maia_base::can;
 use maia_config::Command;
 use maia_config::keys::CONTROL_APART;
 use maia_desktop::appearance::Scheme;
@@ -135,23 +136,25 @@ fn return_held_down_or_pressed_twice_changes_and_opens_nothing() {
 
 #[test]
 fn return_opens_what_cannot_get_a_name_and_answers_who_asked_for_a_file() {
-    // In the trash nothing gets a name, and nothing leaves it.
-    let mut stage = styled((900.0, 560.0), &["a.txt", "b.txt"]);
-    stage.click(&stage.item("a.txt"));
-    stage.run(Command::Trash);
-    stage.comes_to("it is in the trash", |stage| stage.trashed() == 1);
-    let (id, bin) = (
-        stage.app().panels.active(),
-        stage.app().engines.around.bin.front(),
-    );
-    stage.app().go(id, Moment::new(bin));
-    stage.comes_to("it is listed", |stage| stage.names() == ["a.txt"]);
-    stage.click(&stage.item("a.txt"));
-    stage.press("enter");
-    stage.press("enter");
-    assert!(stage.app().underway.rename.is_none());
-    assert_eq!(stage.trashed(), 1);
-    assert!(stage.is("b.txt") && !stage.is("a.txt"));
+    // In the trash nothing gets a name, and nothing leaves it. On a Mac the Finder shows it.
+    if can::TRASH {
+        let mut stage = styled((900.0, 560.0), &["a.txt", "b.txt"]);
+        stage.click(&stage.item("a.txt"));
+        stage.run(Command::Trash);
+        stage.comes_to("it is in the trash", |stage| stage.trashed() == 1);
+        let (id, bin) = (
+            stage.app().panels.active(),
+            stage.app().engines.around.bin.front(),
+        );
+        stage.app().go(id, Moment::new(bin));
+        stage.comes_to("it is listed", |stage| stage.names() == ["a.txt"]);
+        stage.click(&stage.item("a.txt"));
+        stage.press("enter");
+        stage.press("enter");
+        assert!(stage.app().underway.rename.is_none());
+        assert_eq!(stage.trashed(), 1);
+        assert!(stage.is("b.txt") && !stage.is("a.txt"));
+    }
 
     // Another program asked for a file: Return hands over the one that is chosen.
     let asked = Pick {
