@@ -24,6 +24,11 @@ pub fn mark(app: &App, size: f32) -> El {
     }
 }
 
+/// Maia's own sign as an alert of macOS has it. The other styles have none there.
+pub fn stamp(app: &App) -> Option<El> {
+    app.look.is_mac().then(|| mark(app, 64.0))
+}
+
 /// The ground that a small window stands on: that of the window itself, with a breath of the
 /// accent.
 pub fn ground(look: &Look) -> rune::Color {

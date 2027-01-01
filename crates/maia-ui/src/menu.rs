@@ -447,6 +447,8 @@ impl<'a> Menu<'a> {
         let name = line(name.to_owned(), font, self.look.colors.quiet);
         let high = Sizes::of(self.look).head;
         let row = rune::row().w_full().h(high).pl(beside).pr(8.0);
+        // It is nearer to the lines it is for.
+        let row = if self.look.is_mac() { row.pt(4.0) } else { row };
         self.beside_edge(row.items_center().child(name))
     }
 
@@ -459,7 +461,7 @@ impl<'a> Menu<'a> {
     /// From the edge of a line of macOS to what stands first in it, besides a check.
     fn first(&self) -> f32 {
         if self.has_checks() {
-            CHECKS + CHECK + 3.0
+            CHECKS + CHECK + 2.0
         } else {
             FIRST
         }
@@ -502,8 +504,8 @@ impl<'a> Menu<'a> {
             .pr(9.0)
             .items_center()
             .radius(look.within(mac::ROW, 0.0))
-            .children(check.map(|check| check.mr(3.0)))
-            .children(sign.map(|sign| sign.mr(7.0)))
+            .children(check.map(|check| check.mr(2.0)))
+            .children(sign.map(|sign| sign.mr(8.0)))
             .child(found(&entry.label, &entry.found, look.label(), inks).grow(1.0))
             .children(pinned.map(|is| menu.pin(place, is, Rc::clone(pin))))
             .children(menu.ends(entry).map(|end| end.ml(10.0)));

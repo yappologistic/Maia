@@ -39,6 +39,11 @@ pub fn ends_of_glass(dark: bool) -> [Color; 2] {
     (if dark { night } else { light }).map(Color::srgb)
 }
 
+/// Large glass over the window itself, light or `dark`: what it mostly is.
+pub fn usual_glass(dark: bool) -> Color {
+    Color::srgb(if dark { 0x1a1a1a } else { 0xfafaf9 })
+}
+
 /// The grounds: the window with its lists and pages, and glass that lets nothing through, which is
 /// under the sidebar, menus and dialogs.
 const WINDOW: Tone = Tone([0xffffff, 0x1e1e1e, 0xffffff, 0x202020]);

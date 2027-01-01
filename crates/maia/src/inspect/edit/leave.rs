@@ -103,6 +103,7 @@ impl Dialog for Question {
             .about(about)
             .width(440.0)
             .alert()
+            .stamp(crate::welcome::stamp(app))
             .foot(foot)
             .el(|app: &mut App, _: &mut Tx| app.go_back_to_edit())
     }
@@ -120,6 +121,7 @@ impl Dialog for Quit {
             .about("They are lost if you quit without saving.")
             .width(440.0)
             .alert()
+            .stamp(crate::welcome::stamp(app))
             .foot([
                 Button::new(look, "quit/back", "Cancel")
                     .on_press(|app: &mut App, _: &mut Tx| app.close_dialog())

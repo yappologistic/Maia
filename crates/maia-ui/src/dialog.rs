@@ -121,6 +121,7 @@ pub struct Dialog<'a> {
     about: String,
     icon: Option<&'static Icon>,
     sign: Option<El>,
+    stamp: Option<El>,
     width: f32,
     height: Option<f32>,
     alert: bool,
@@ -141,6 +142,7 @@ impl<'a> Dialog<'a> {
             about: String::new(),
             icon: None,
             sign: None,
+            stamp: None,
             width: 460.0,
             height: None,
             alert: false,
@@ -170,6 +172,14 @@ impl<'a> Dialog<'a> {
     #[must_use]
     pub fn sign(mut self, sign: El) -> Self {
         self.sign = Some(sign);
+        self
+    }
+
+    /// The sign of the program, which an alert of macOS has in place of any other. Nothing that has
+    /// parts of its own shows it.
+    #[must_use]
+    pub fn stamp(mut self, stamp: Option<El>) -> Self {
+        self.stamp = stamp;
         self
     }
 

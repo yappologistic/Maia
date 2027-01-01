@@ -50,6 +50,8 @@ const TITLED: Share = ([0.702, 0.898], [1.0, 1.0]);
 /// Under the place that is shown, in a list that does not have the keyboard, and in the sidebar.
 const RESTING: Share = ([0.137, 0.177], [0.22, 0.25]);
 const PLACE: Share = ([0.045, 0.078], [0.15, 0.15]);
+/// What lies over the accent in a box that is on.
+const BOXED: Share = ([0.024, 0.024], [0.086, 0.073]);
 /// The line around a field.
 const FRAME: Share = ([0.047, 0.044], [0.655, 0.645]);
 /// The line around a control where more contrast is wanted.
@@ -209,14 +211,29 @@ impl Look {
     }
 
     /// That of something that destroys: red words on a little of their red.
+    ///
+    /// That of macOS lets the glass through and has words in bright red: 2.45 to 1 on light glass,
+    /// 1.3 to 1 over something dark. This one looks the same on light glass and stays so over all
+    /// else, and its words are as dark a red as it takes to read them.
     pub(crate) fn mac_harm(&self) -> Ground {
         let c = &self.colors;
         let [rest, pressed] = HARM;
+        let over = |share| {
+            let red = c.danger.alpha(share);
+            if self.has_glass() {
+                maia_theme::seen(red, maia_theme::usual_glass(c.dark))
+            } else {
+                red
+            }
+        };
+        let (rest, pressed) = (over(rest), over(pressed));
+        let on = [c.sheet, c.raised].map(|below| maia_theme::seen(pressed, below));
+        let ink = c.on_own_tint(c.danger, HARM[1]);
         Ground {
-            rest: c.danger.alpha(rest),
-            pressed: c.danger.alpha(pressed),
-            off: c.danger.alpha(rest * 0.5),
-            ink: c.on_own_tint(c.danger, pressed),
+            rest,
+            pressed,
+            off: rest.alpha(rest.a * 0.5),
+            ink: maia_theme::readable(ink, &on, 4.55, c.dark),
         }
     }
 
@@ -290,6 +307,11 @@ impl Look {
         };
         let shadow = Color::BLACK.alpha(of(edge.shadow));
         el.box_shadow(line).shadow(edge.down, edge.blur, shadow)
+    }
+
+    /// The ground of a box and of a round button that is on.
+    pub(crate) fn mac_box(&self) -> Color {
+        maia_theme::seen(self.over(BOXED), self.colors.lit)
     }
 
     pub(crate) fn mac_place(&self) -> Color {
@@ -369,9 +391,9 @@ impl Look {
     }
 
     /// Whether anything is seen through glass: not where more contrast or less transparency is
-    /// wanted.
+    /// wanted, nor in a program that cannot draw it.
     pub fn has_glass(&self) -> bool {
-        self.glass > 0.0 && !self.colors.strong
+        maia_glass::DRAWN && self.glass > 0.0 && !self.colors.strong
     }
 
     /// What glass has to know of this window.
@@ -388,7 +410,8 @@ impl Look {
 
     /// The same look for what stands on glass over the content: whatever is behind it, a picture of
     /// the night in a light window too, its words can be read.
-    pub(crate) fn on_glass(&self) -> Self {
+    #[must_use]
+    pub fn on_glass(&self) -> Self {
         if !self.is_mac() || !self.has_glass() {
             return self.clone();
         }
