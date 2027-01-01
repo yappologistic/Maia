@@ -45,7 +45,7 @@ const IN_LISTS: [&[&str]; 21] = [
 /// About the width of a letter in a list.
 pub const LETTER: f32 = 7.0;
 /// The room for a kind in a list that nobody changed.
-const USUAL: f32 = 99.5;
+const USUAL: f32 = 102.5;
 
 /// What a list of Finder says in `room` points where the system says `words`.
 pub fn in_list(words: String, room: f32) -> String {

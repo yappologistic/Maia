@@ -318,6 +318,10 @@ fn between_chosen(look: &Look, tab: &Tab, item: &Item<'_>, row: usize, active: b
     })
 }
 
+/// What a kind has of the room after it in the style of macOS. So "JSON Document" is whole, as in
+/// Finder.
+const MORE_FOR_KINDS: f32 = 3.0;
+
 /// The row of the item `id`, whose stripe is so far from the `side`s in the style of macOS.
 fn item_row(
     app: &App,
@@ -341,6 +345,12 @@ fn item_row(
         if column == Column::Name {
             return names(app, panel, id, &item, width, inks);
         }
+        let is_mac_kind = look.is_mac() && column == Column::Type && !tab.shows_drives();
+        let after = if is_mac_kind {
+            after - MORE_FOR_KINDS
+        } else {
+            after
+        };
         let cell = rune::row()
             .size(width, high)
             .shrink()
@@ -353,7 +363,7 @@ fn item_row(
             _ => {
                 let room = cells::room_for_date(look, width);
                 let mut text = cells::say_in(app, tab, id, &item, (column, room));
-                if look.is_mac() && column == Column::Type && !tab.shows_drives() {
+                if is_mac_kind {
                     let whole = cells::whole_kind(app, &item, width - before - after);
                     text = whole.unwrap_or(text);
                 }
