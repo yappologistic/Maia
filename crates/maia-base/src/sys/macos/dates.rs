@@ -1,5 +1,5 @@
-//! How macOS writes dates: in the order, with the clock and with the words that are set in System
-//! Settings.
+//! How macOS writes dates: in the order and with the clock that are set in System Settings. The words
+//! are English whatever the language is, as all of Maia's are.
 
 use objc2::msg_send;
 use objc2::rc::{Retained, autoreleasepool};
@@ -30,12 +30,13 @@ enum Which {
 }
 
 impl Writer {
-    fn new([date, clock]: [usize; 2], near: bool) -> Option<Self> {
+    fn new(region: &AnyObject, [date, clock]: [usize; 2], near: bool) -> Option<Self> {
         let class = AnyClass::get(c"NSDateFormatter")?;
         // SAFETY: the class has these methods, with the types that are written here. The new object
         // is this thread's alone.
         unsafe {
             let writer: Retained<AnyObject> = msg_send![class, new];
+            let _: () = msg_send![&*writer, setLocale: region];
             let _: () = msg_send![&*writer, setDateStyle: date];
             let _: () = msg_send![&*writer, setTimeStyle: clock];
             let _: () = msg_send![&*writer, setDoesRelativeDateFormatting: near];
@@ -84,11 +85,50 @@ impl Writer {
 /// How dates are written now. `None` when that is more than Maia can write itself, such as other
 /// digits or another calendar.
 pub(crate) fn way() -> Option<Way> {
-    autoreleasepool(|_| read(time::now()))
+    autoreleasepool(|_| {
+        let class = AnyClass::get(c"NSLocale")?;
+        // SAFETY: the class has this method, which gives an object or nil.
+        let region: Option<Retained<AnyObject>> = unsafe { msg_send![class, currentLocale] };
+        read(&*in_english(region?)?, time::now())
+    })
 }
 
-fn read(now: i64) -> Option<Way> {
-    let any = Writer::new([MEDIUM, SHORT], false)?;
+/// `region` with its order and its clock, but with English words.
+fn in_english(region: Retained<AnyObject>) -> Option<Retained<AnyObject>> {
+    let hour = NSString::from_str("j");
+    // SAFETY: the classes and the objects have these methods, with the types that are written here.
+    let (name, clock): (Retained<NSString>, Option<Retained<NSString>>) = unsafe {
+        let class = AnyClass::get(c"NSDateFormatter")?;
+        (
+            msg_send![&*region, localeIdentifier],
+            msg_send![class, dateFormatFromTemplate: &*hour, options: 0_usize, locale: &*region],
+        )
+    };
+    let Some(name) = english(&name.to_string(), clock?.to_string().contains('a')) else {
+        return Some(region);
+    };
+    let class = AnyClass::get(c"NSLocale")?;
+    // SAFETY: as above.
+    unsafe { msg_send![class, localeWithLocaleIdentifier: &*NSString::from_str(&name)] }
+}
+
+/// The name of an English region that is otherwise like the one called `name`. `None` when that is
+/// English. Whether the clock has two halves can be set apart from the region.
+fn english(name: &str, halves: bool) -> Option<String> {
+    let (place, _) = name.split_once('@').unwrap_or((name, ""));
+    let mut parts = place.split(['_', '-']);
+    if parts.next() == Some("en") {
+        return None;
+    }
+    // Between the language and the country may be the writing, which has four letters.
+    let country = parts.find(|part| matches!(part.len(), 2 | 3));
+    let country = country.map(|country| format!("_{country}"));
+    let hours = if halves { "h12" } else { "h23" };
+    Some(format!("en{}@hours={hours}", country.unwrap_or_default()))
+}
+
+fn read(region: &AnyObject, now: i64) -> Option<Way> {
+    let any = Writer::new(region, [MEDIUM, SHORT], false)?;
     // macOS begins with Sunday.
     let from_monday = |which| {
         let mut days = any.names(which)?;
@@ -100,14 +140,14 @@ fn read(now: i64) -> Option<Way> {
         days: [from_monday(Which::ShortDays)?, from_monday(Which::Days)?],
         halves: any.halves()?,
     };
-    let forms = FORMS.into_iter().map(|form| read_form(form, now));
+    let forms = FORMS.into_iter().map(|form| read_form(region, form, now));
     let forms = forms.collect::<Option<_>>()?;
     let way = Way {
         forms,
         names,
         point: point()?,
     };
-    is_right(&way, now)?.then_some(way)
+    is_right(region, &way, now)?.then_some(way)
 }
 
 /// What stands before the tenths of a number.
@@ -121,10 +161,10 @@ fn point() -> Option<String> {
     Some(point?.to_string())
 }
 
-fn read_form([date, clock]: [usize; 2], now: i64) -> Option<Form> {
-    let plain = Writer::new([date, clock], false)?;
-    let near = Writer::new([date, clock], true)?;
-    let of_day = Writer::new([NONE, clock], false)?;
+fn read_form(region: &AnyObject, [date, clock]: [usize; 2], now: i64) -> Option<Form> {
+    let plain = Writer::new(region, [date, clock], false)?;
+    let near = Writer::new(region, [date, clock], true)?;
+    let of_day = Writer::new(region, [NONE, clock], false)?;
     let mut words = vec![];
     for ago in NEAR {
         let at = now - ago * DAY;
@@ -153,9 +193,9 @@ fn read_form([date, clock]: [usize; 2], now: i64) -> Option<Form> {
 }
 
 /// Whether `way` writes moments of a whole year and the days around `now` as macOS does.
-fn is_right(way: &Way, now: i64) -> Option<bool> {
+fn is_right(region: &AnyObject, way: &Way, now: i64) -> Option<bool> {
     for (place, form) in FORMS.into_iter().enumerate() {
-        let writer = Writer::new(form, true)?;
+        let writer = Writer::new(region, form, true)?;
         let months = (1..=13).map(|month| now - month * 30 * DAY - month * 7_000);
         for at in NEAR.map(|ago| now - ago * DAY).chain(months) {
             if writer.write(at)? != way.say(place, at, now) {
@@ -209,5 +249,27 @@ mod tests {
         let now = time::now();
         assert_eq!(way.forms.len(), FORMS.len());
         assert!(way.say(0, now, now).len() > way.say(2, now, now).len());
+    }
+
+    #[test]
+    fn another_language_keeps_its_order_and_clock_and_gets_english_words() {
+        assert_eq!(english("en_US", true), None);
+        assert_eq!(english("en", false), None);
+        assert_eq!(english("de_DE", false), Some("en_DE@hours=h23".into()));
+        let chinese = english("zh_Hant_TW@calendar=gregorian", true);
+        assert_eq!(chinese, Some("en_TW@hours=h12".into()));
+        assert_eq!(english("eo", false), Some("en@hours=h23".into()));
+        let class = AnyClass::get(c"NSLocale").unwrap();
+        // SAFETY: the class has this method, which takes a text and gives an object.
+        let german: Retained<AnyObject> =
+            unsafe { msg_send![class, localeWithLocaleIdentifier: &*NSString::from_str("de_DE")] };
+        let way = read(&in_english(german).unwrap(), 1_767_222_000).unwrap();
+        let june = way.say(0, 1_749_996_000, 1_767_222_000);
+        assert!(june.starts_with("15 Jun 2025"), "{june}");
+        assert!(!june.contains('M'), "a clock of 24 hours: {june}");
+        assert!(
+            way.say(0, 1_767_222_000, 1_767_222_000)
+                .starts_with("Today")
+        );
     }
 }
