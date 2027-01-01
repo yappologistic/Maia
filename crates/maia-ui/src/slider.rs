@@ -109,7 +109,7 @@ impl<'a> Slider<'a> {
             .size(knob_wide, knob_high)
             .radius(look.corner(knob_high / 2.0));
         let knob = if is_mac {
-            look.mac_outlined(knob)
+            look.ringed(look.mac_outlined(knob))
         } else {
             knob.border(1.0, c.edge)
         };
@@ -140,6 +140,11 @@ impl<'a> Slider<'a> {
         } else {
             whole
         };
+        let whole = if is_mac {
+            whole.no_focus_ring()
+        } else {
+            whole.focus_ring(2.0, 0.0, look.ring())
+        };
         whole
             .role("slider")
             .label(self.label)
@@ -147,7 +152,6 @@ impl<'a> Slider<'a> {
             .range_value(f64::from(now), f64::from(least), f64::from(most))
             .range_step(f64::from(step))
             .focusable(true)
-            .focus_ring(2.0, 0.0, look.ring())
             .radius(look.corner(6.0))
             .touch_drag_axis(true)
             .on_step(move |state: &mut S, steps, tx: &mut Tx| {

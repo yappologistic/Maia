@@ -171,7 +171,7 @@ impl Rights {
                 .role("checkbox")
                 .checked(on)
                 .child(check(look, on, will.is_none()));
-            look.told(look.answers(cell, None), does, &[])
+            look.told(look.ticked(cell), does, &[])
                 .label(format!("{who}: {}", right.to_lowercase()))
                 .on_press(move |app: &mut App, _: &mut Tx| turn(app, bit))
         });
@@ -211,7 +211,7 @@ impl Rights {
                 .checked(on)
                 .child(check(look, on, will.is_none()))
                 .child(line(name, style::TEXT, c.ink));
-            look.told(look.answers(mark, None), does, &[])
+            look.told(look.ticked(mark), does, &[])
                 .label(name)
                 .on_press(move |app: &mut App, _: &mut Tx| turn(app, bit))
         });
@@ -304,11 +304,9 @@ impl Rights {
             .checked(self.deep)
             .child(check(look, self.deep, false))
             .child(line(label, style::TEXT, c.ink));
-        let row = look
-            .answers(row, None)
-            .on_press(|app: &mut App, _: &mut Tx| {
-                in_rights(app, |it, _| it.deep = !it.deep);
-            });
+        let row = look.ticked(row).on_press(|app: &mut App, _: &mut Tx| {
+            in_rights(app, |it, _| it.deep = !it.deep);
+        });
         let runs = self.deep && self.change.set & 0o111 != 0;
         let note = "Files in it may be run only where somebody could run them before.";
         rune::col()

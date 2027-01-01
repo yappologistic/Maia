@@ -240,6 +240,22 @@ impl Look {
         self.takes_keys(el.hover_fill(hover).press_fill(press))
     }
 
+    /// `row`, a [`check`](crate::check) and what it is for, as one thing to press. On macOS nothing
+    /// lies under it while the pointer is at it, and the ring of the keyboard is around the box.
+    pub fn ticked(&self, row: El) -> El {
+        if self.is_mac() {
+            self.takes_keys(row).no_focus_ring()
+        } else {
+            self.answers(row, None)
+        }
+    }
+
+    /// The ring of the keyboard in the manner of macOS on `part`, which is what is seen of a control
+    /// that is larger than it looks. That one has none of its own then.
+    pub(crate) fn ringed(&self, part: El) -> El {
+        part.focus_ring(3.0, 0.0, self.ring())
+    }
+
     /// `el` as something that the keyboard can be at and press.
     pub(crate) fn takes_keys(&self, el: El) -> El {
         // That of macOS lies close to what it is around.

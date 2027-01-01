@@ -523,12 +523,11 @@ impl Taken {
                     .shrink()
                     .min_w(0.0),
             );
-        look.answers(row, None)
-            .on_press(|app: &mut App, _: &mut Tx| {
-                if let Some(it) = app.dialog_as::<Self>() {
-                    it.all = !it.all;
-                }
-            })
+        look.ticked(row).on_press(|app: &mut App, _: &mut Tx| {
+            if let Some(it) = app.dialog_as::<Self>() {
+                it.all = !it.all;
+            }
+        })
     }
 }
 

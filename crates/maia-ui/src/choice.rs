@@ -10,14 +10,20 @@ use crate::mac;
 use crate::show::line;
 use crate::style;
 
-/// The box of something that is chosen or not. It does nothing itself: put it in what does.
+/// The box of something that is chosen or not. It does nothing itself: put it in a row that is
+/// [`ticked`](Look::ticked).
 pub fn check(look: &Look, on: bool, some: bool) -> El {
     let side = if look.is_windows() {
         look.seen(20.0)
     } else {
         16.0
     };
-    check_of(look, on, some, side)
+    let check = check_of(look, on, some, side);
+    if look.is_mac() {
+        look.ringed(check)
+    } else {
+        check
+    }
 }
 
 /// The same for a line of a list, where there is one on every line: that of Windows is smaller
@@ -180,8 +186,9 @@ fn mac_switch<S: 'static>(
         .label(label)
         .checked(on);
     look.takes_keys(whole)
+        .no_focus_ring()
         .on_press(move |state: &mut S, tx: &mut Tx| set(state, !on, tx))
-        .child(look.mac_outlined(track))
+        .child(look.ringed(look.mac_outlined(track)))
         .child(look.turns(knob.key("knob")))
 }
 
