@@ -161,6 +161,23 @@ pub fn fit(
     columns
 }
 
+/// The least width of the names in the style of macOS.
+const NAMES_OF_FINDER: f32 = 192.0;
+
+/// The same as Finder does it: no column goes. Names get tighter, and then the list moves sideways.
+pub fn fit_as_finder(mut columns: Vec<(Column, f32)>, wide: f32) -> Vec<(Column, f32)> {
+    let others = columns.iter().filter(|(column, _)| *column != Column::Name);
+    let others: f32 = others.map(|(_, width)| width.max(LEAST)).sum();
+    for (column, width) in &mut columns {
+        *width = if *column == Column::Name {
+            (wide - others).max(NAMES_OF_FINDER)
+        } else {
+            width.max(LEAST)
+        };
+    }
+    columns
+}
+
 /// What `column` says of `item`, as far as it is known.
 pub(super) fn say(app: &App, tab: &Tab, id: u32, item: &Item<'_>, column: Column) -> String {
     say_in(app, tab, id, item, (column, Room::Wide))
@@ -270,6 +287,16 @@ mod tests {
         let chosen = columns(&[(Name, 320.0), (Size, 90.0), (Type, 10.0)]);
         let fitted = fit(chosen, 700.0, NAMES, |_| false);
         assert_eq!(fitted, [(Name, 562.0), (Size, 90.0), (Type, LEAST)]);
+    }
+
+    #[test]
+    fn a_narrow_list_of_macos_keeps_its_columns_in_their_order() {
+        let fitted = fit_as_finder(OF_FINDER.to_vec(), 250.0);
+        assert_eq!(fitted[0], (Name, NAMES_OF_FINDER));
+        assert_eq!(fitted[1..], OF_FINDER[1..]);
+        let fitted = fit_as_finder(OF_FINDER.to_vec(), 800.0);
+        let all: f32 = fitted.iter().map(|(_, width)| width).sum();
+        assert!((all - 800.0).abs() < 0.01, "names have what is left");
     }
 
     #[test]
