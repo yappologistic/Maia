@@ -7,7 +7,7 @@
 //! Anything of this may fail: a program that the card does not take, a picture there is no memory
 //! for, a place whose ground Rune cannot give. What must hold then is that glass that was asked for
 //! is painted, in the plain colour it falls back to. [`Card::begin`] says whether the programs are
-//! there, [`Card::draw`] whether the piece was drawn, and [`Card::plain`] draws it plain.
+//! there, and [`Card::paint`] draws a piece plain wherever the rest did not come about.
 
 mod numbers;
 #[cfg(test)]
@@ -80,6 +80,16 @@ struct Kept {
     format: Option<TextureFormat>,
 }
 
+/// How a piece was drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Painted {
+    Glass,
+    /// In the colour it falls back to.
+    Plain,
+    /// It has no such colour, or can not be seen.
+    Nothing,
+}
+
 /// The programs: what softens the ground, and what draws a piece.
 const SOURCES: [&str; 2] = [include_str!("soften.wgsl"), include_str!("glass.wgsl")];
 
@@ -91,6 +101,8 @@ pub(crate) struct Card {
     failed: Option<String>,
     kept: Vec<Kept>,
     used: usize,
+    /// The longest side a picture can have on this device.
+    most: u32,
     sources: [&'static str; 2],
 }
 
@@ -308,11 +320,13 @@ fn told(errors: ScopeErrors) -> Option<String> {
 }
 
 /// Sees to pictures with room for `size`: those that are there, unless they are too small or far
-/// too large. Nothing is kept where there is no memory for them.
+/// too large. Nothing is kept where there is no memory for them, or where a side would be longer
+/// than `most`, which is what the card can do.
 fn room<const N: usize>(
     kept: &mut Option<[Picture; N]>,
     device: &Device,
     size: [u32; 2],
+    most: u32,
 ) -> Option<()> {
     let fits = kept
         .as_ref()
@@ -322,8 +336,12 @@ fn room<const N: usize>(
             sides.all(|(has, asked)| *has >= asked && *has <= asked * 2 + 64)
         });
     if !fits {
+        if size.iter().any(|side| *side > most) {
+            *kept = None;
+            return None;
+        }
         // Some more than asked, so that a piece that grows does not need new ones every frame
-        let size = size.map(|side| (side + side / 8).next_multiple_of(32).min(8192));
+        let size = size.map(|side| (side + side / 8).next_multiple_of(32).min(most));
         *kept = None;
         let (made, errors) = with_error_scopes(device, || {
             std::array::from_fn(|_| Picture::new(device, size))
@@ -350,7 +368,7 @@ fn buffer(device: &Device, size: u64) -> Buffer {
     reason = "it is brought into the range first"
 )]
 fn cells(count: f32) -> u32 {
-    count.ceil().clamp(1.0, 8192.0) as u32
+    count.ceil().clamp(1.0, 65536.0) as u32
 }
 
 #[expect(clippy::cast_precision_loss, reason = "a picture is not that large")]
@@ -358,7 +376,7 @@ fn px(count: usize) -> f32 {
     count as f32
 }
 
-/// A colour of an instance, which is light, as the screen counts it.
+/// A colour that is light, as the screen counts it.
 fn encoded([r, g, b, a]: [f32; 4]) -> [f32; 4] {
     let [r, g, b] = [r, g, b].map(srgb_encode);
     [r, g, b, a]
@@ -381,6 +399,7 @@ impl Card {
             failed: None,
             kept: Vec::new(),
             used: 0,
+            most: 0,
             sources,
         }
     }
@@ -391,6 +410,7 @@ impl Card {
         if self.device != Some(key) {
             self.clear();
             self.device = Some(key);
+            self.most = device.limits().max_texture_dimension_2d;
         }
         self.used = 0;
         self.ready(device, format)
@@ -450,8 +470,8 @@ impl Card {
         }
         let kept = self.kept.get_mut(self.used)?;
         self.used += 1;
-        kept.index = Some(site.index);
-        kept.format = Some(site.format);
+        // What it holds is for an earlier frame until all of this one is there
+        kept.index = None;
 
         let Placed { piece, behind, .. } = *placed;
         let blur = &piece.material.blur;
@@ -478,7 +498,7 @@ impl Card {
             cells((right - grid_x) / cell),
             cells((foot - grid_y) / cell),
         ];
-        #[expect(clippy::cast_precision_loss, reason = "8192 at most")]
+        #[expect(clippy::cast_precision_loss, reason = "65536 at most")]
         let used = size.map(|side| side as f32);
         let mut small = Small {
             step: cell,
@@ -496,12 +516,12 @@ impl Card {
             small.far_step = px(times);
             small.beyond = px(beyond);
             far_size = used.map(|side| cells((side / px(times)).ceil() + 2.0 * px(beyond)));
-            #[expect(clippy::cast_precision_loss, reason = "8192 at most")]
+            #[expect(clippy::cast_precision_loss, reason = "65536 at most")]
             let as_numbers = far_size.map(|side| side as f32);
             small.far_size = as_numbers;
         }
-        room(&mut kept.small, device, size)?;
-        room(&mut kept.far, device, far_size)?;
+        room(&mut kept.small, device, size, self.most)?;
+        room(&mut kept.far, device, far_size, self.most)?;
         let [soft, softer, between, spare] = kept.small.as_ref()?;
         let [far_soft, far_between] = kept.far.as_ref()?;
         let numbers = |read: [f32; 2], way: [f32; 2], sigma: f32| {
@@ -606,11 +626,30 @@ impl Card {
             &far_soft.view,
         ];
         kept.group = Some(tools.group(device, buffer_of_piece, backdrop, others));
+        kept.format = Some(site.format);
+        kept.index = Some(site.index);
         Some(())
     }
 
+    /// Draws the piece at `site`: as glass where [`Self::soften`] could do its part, else plain.
+    pub(crate) fn paint(
+        &mut self,
+        tools: (&Device, &Queue),
+        pass: &mut RenderPass<'_>,
+        site: &EffectSite<'_>,
+        placed: &Placed,
+    ) -> Painted {
+        if self.draw(pass, site).is_some() {
+            Painted::Glass
+        } else if self.plain(tools, pass, site, placed).is_some() {
+            Painted::Plain
+        } else {
+            Painted::Nothing
+        }
+    }
+
     /// Draws the piece at `site`, whose ground was blurred before.
-    pub(crate) fn draw(&self, pass: &mut RenderPass<'_>, site: &EffectSite<'_>) -> Option<()> {
+    fn draw(&self, pass: &mut RenderPass<'_>, site: &EffectSite<'_>) -> Option<()> {
         let tools = self.tools.as_ref()?;
         let here = |kept: &&Kept| kept.index == Some(site.index);
         let kept = self.kept.iter().take(self.used).find(here)?;
@@ -624,7 +663,7 @@ impl Card {
 
     /// Draws the piece at `site` as the plain colour it falls back to, where its ground is not to be
     /// had. A piece that fades away with what it lies in has none, for one.
-    pub(crate) fn plain(
+    fn plain(
         &mut self,
         (device, queue): (&Device, &Queue),
         pass: &mut RenderPass<'_>,
@@ -636,12 +675,19 @@ impl Card {
         }
         let tools = self.tools.as_ref()?;
         let fallen = site.instance.effect_fallback_rect()?;
-        let material = Material::plain(encoded(fallen.fill), encoded(fallen.border));
+        let place = Place::of(site, placed);
+        // Rune has its colours as it mixes them: as the screen counts, or as light
+        let counted = |color| {
+            if place.linear_light {
+                encoded(color)
+            } else {
+                color
+            }
+        };
         let piece = Piece {
-            material,
+            material: Material::plain(counted(fallen.fill), counted(fallen.border)),
             ..placed.piece
         };
-        let place = Place::of(site, placed);
         let all: Vec<u8> = of_piece(&piece, &place, &Small::NONE).bytes().collect();
         let numbers = buffer(device, PIECE as u64 * 4);
         queue.write_buffer(&numbers, 0, &all);
@@ -729,7 +775,7 @@ fn run(
         multiview_mask: None,
     });
     let [width, height] = step.size;
-    #[expect(clippy::cast_precision_loss, reason = "8192 at most")]
+    #[expect(clippy::cast_precision_loss, reason = "65536 at most")]
     pass.set_viewport(0.0, 0.0, width as f32, height as f32, 0.0, 1.0);
     pass.set_scissor_rect(0, 0, width, height);
     pass.set_pipeline(step.with);

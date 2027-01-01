@@ -64,9 +64,7 @@ impl EffectCompositor for Painting {
                         card.soften((device, queue), encoder, site, &placed);
                     }
                     (EffectPhase::Draw(pass), Some(placed)) => {
-                        if card.draw(pass, site).is_none() {
-                            card.plain((device, queue), pass, site, &placed);
-                        }
+                        card.paint((device, queue), pass, site, &placed);
                     }
                     // It has no size, or lies where no window is
                     (_, None) => {}

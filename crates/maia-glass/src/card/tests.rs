@@ -8,12 +8,12 @@ use rune::gpu::{
     RenderPassDescriptor, StoreOp, TexelCopyBufferLayout, TexelCopyTextureInfo, TextureAspect,
     TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureViewDescriptor,
 };
-use rune::render::{EffectSite, Gpu, Instance, Offscreen};
+use rune::render::{EffectSite, Gpu, Instance, Kind, Offscreen};
 use rune::tooling::HeadlessStepperConfig;
-use rune::{App, AppSpec, Color, Cx, El, el};
+use rune::{App, AppSpec, Color, Cx, El, Env, Runtime, el};
 
-use super::Card;
 use super::numbers::{Place, Small, of_piece};
+use super::{Card, Painted};
 use crate::cpu::{Painter, Piece};
 use crate::glass::State;
 use crate::model::{Look, LookKind};
@@ -34,14 +34,36 @@ fn card() -> Option<(Gpu, DeviceKey)> {
     }
 }
 
-/// The ground with the piece drawn over it by the card: red, green, blue, opacity.
+/// The ground with the piece drawn over it by the card: blue, green, red, opacity.
 fn drawn(
-    (gpu, key): &(Gpu, DeviceKey),
+    on: &(Gpu, DeviceKey),
     card: &mut Card,
     piece: Piece,
     at: [i32; 2],
     ground: &Picture,
 ) -> Vec<u8> {
+    let instance = Instance {
+        clip: [0.0, 0.0, ground.width as f32, ground.height as f32],
+        ..Instance::end_layer()
+    };
+    let placed = Placed {
+        piece,
+        at,
+        behind: 0.5,
+    };
+    let (picture, painted) = drawn_as(on, card, &instance, &placed, ground);
+    assert_eq!(painted, Painted::Glass);
+    picture
+}
+
+/// The same for a piece as `instance` has it, and how it was painted.
+fn drawn_as(
+    (gpu, key): &(Gpu, DeviceKey),
+    card: &mut Card,
+    instance: &Instance,
+    placed: &Placed,
+    ground: &Picture,
+) -> (Vec<u8>, Painted) {
     let size = [ground.width as u32, ground.height as u32];
     let [width, height] = size;
     let extent = Extent3d {
@@ -81,16 +103,12 @@ fn drawn(
     let view = behind.create_view(&TextureViewDescriptor::default());
     let target = make(TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC);
     let target = Offscreen::from_texture(target).with_readback(&gpu.device);
-    let instance = Instance {
-        clip: [0.0, 0.0, width as f32, height as f32],
-        ..Instance::end_layer()
-    };
     let site = EffectSite {
         index: 0,
-        instance: &instance,
+        instance,
         mark: 0,
         data: [0.0; 4],
-        scale: piece.scale,
+        scale: placed.piece.scale,
         opacity: 1.0,
         slant: 0.0,
         format: TextureFormat::Bgra8Unorm,
@@ -102,18 +120,13 @@ fn drawn(
         backdrop: Some(&view),
         fade_stops: [0.0; 2],
     };
-    let placed = Placed {
-        piece,
-        at,
-        behind: 0.5,
-    };
     let mut encoder = gpu
         .device
         .create_command_encoder(&CommandEncoderDescriptor::default());
     assert!(card.begin(&gpu.device, *key, TextureFormat::Bgra8Unorm));
     let tools = (&gpu.device, &gpu.queue);
-    assert!(card.soften(tools, &mut encoder, &site, &placed).is_some());
-    {
+    card.soften(tools, &mut encoder, &site, placed);
+    let painted = {
         let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
             label: None,
             color_attachments: &[Some(RenderPassColorAttachment {
@@ -130,11 +143,11 @@ fn drawn(
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        assert!(card.draw(&mut pass, &site).is_some());
-    }
+        card.paint(tools, &mut pass, &site, placed)
+    };
     target.copy(&mut encoder);
     gpu.queue.submit([encoder.finish()]);
-    target.read(&gpu.device)
+    (target.read(&gpu.device), painted)
 }
 
 /// The same by the processor.
@@ -366,6 +379,42 @@ fn glass_is_plain_where_the_card_refuses_a_program() {
             assert!(far(faded, shown[3].1) > 8, "{faded:?}");
         }
     }
+}
+
+/// What Rune is asked to draw for a piece of this size at this place.
+fn asked(at: f32, size: f32) -> (Instance, Placed) {
+    let view = |(at, size): &(f32, f32), _: &mut Cx<(f32, f32)>| {
+        let glass = Glass::regular().corners([8.0; 4]).without_shadow();
+        let piece = glass.on(el(), Environment::default());
+        el().size(260.0, 190.0)
+            .child(piece.absolute(*at, *at).size(*size, *size))
+    };
+    let mut runtime = Runtime::new((at, size), view, (260.0, 190.0), Env::new(false, 2.0));
+    runtime.frame(0.0);
+    let mut all = runtime.instances.iter().copied();
+    let instance = all.find(|one| one.kind() == Some(Kind::Effect)).unwrap();
+    (instance, Placed::of(&instance, [0.0; 2]).unwrap())
+}
+
+#[test]
+fn glass_is_plain_at_its_new_place_where_there_is_no_room_for_its_pictures() {
+    let Some(on) = card() else { return };
+    let ground = ground(0);
+    let mut card = Card::default();
+    let (instance, placed) = asked(10.0, 40.0);
+    let little = Picture::new(128, 128, |_, _| [90; 3]);
+    let (_, painted) = drawn_as(&on, &mut card, &instance, &placed, &little);
+    assert_eq!(painted, Painted::Glass);
+
+    // The next frame has it somewhere else, over more ground than the card has room for
+    card.most = 16;
+    let (instance, placed) = asked(60.0, 120.0);
+    let (picture, painted) = drawn_as(&on, &mut card, &instance, &placed, &ground);
+    assert_eq!(painted, Painted::Plain);
+    let at = |x: usize, y: usize| picture[(y * ground.width + x) * 4..][..3].to_vec();
+    assert_eq!(at(240, 240), [242; 3]);
+    let old = (30 * ground.width + 30) * 4;
+    assert_eq!(at(30, 30), ground.pixels[old..old + 3]);
 }
 
 #[test]
