@@ -120,15 +120,17 @@ pub(super) struct Said {
 /// What the foot of `panel` says.
 pub(super) fn said_of(app: &App, panel: &Panel) -> Said {
     let (look, tab) = (&app.look, panel.tab());
-    let words = if tab.choice.marks.is_empty() {
-        listed(app, tab)
-    } else {
-        chosen(app, tab)
+    // Of columns Finder tells of the last one.
+    let last = app.last_column(tab);
+    let words = match last {
+        Some(last) => listed(app, last),
+        None if tab.choice.marks.is_empty() => listed(app, tab),
+        None => chosen(app, tab),
     };
     let room = app.room_at(&tab.path).filter(|_| tab.is_real());
     Said {
         words: words.replace(BETWEEN, ", "),
-        free: room.map(|[_, free]| say::size(free)),
+        free: room.map(|[_, free]| app.sized(free)),
         waiting: (panel.id == app.panels.active())
             .then(|| waiting(app))
             .flatten(),
@@ -255,8 +257,8 @@ fn taken<'a>(
     let add = |sum: u64, path: &PathBuf| Some(sum + knowledge.total_by_now(path)?.size);
     let folders = folders.and_then(|mut all| all.try_fold(0, add));
     match folders {
-        Some(folders) => (files + folders > 0).then(|| say::size(files + folders)),
-        None => (files > 0).then(|| format!("{} in files", say::size(files))),
+        Some(folders) => (files + folders > 0).then(|| app.sized(files + folders)),
+        None => (files > 0).then(|| format!("{} in files", app.sized(files))),
     }
 }
 

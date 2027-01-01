@@ -251,3 +251,23 @@ fn a_narrow_list_goes_on_sideways_with_the_columns_of_finder_and_stripes_to_its_
         "{at:?}"
     );
 }
+
+#[test]
+fn of_columns_the_last_one_is_told_of() {
+    let mut stage = styled((1100.0, 560.0), &FILES);
+    stage.run(Command::ViewColumns);
+    let heading = |stage: &mut Stage| {
+        stage.rest();
+        let id = stage.app().panels.active();
+        let within = format!("title%2F{id}");
+        let elements = stage.window.elements();
+        let mut words = elements.iter().filter(|el| el.path.contains(&within));
+        words.find_map(|el| el.text.clone()).expect("a heading")
+    };
+    stage.select(&["a"]);
+    assert_eq!(heading(&mut stage), "a");
+    assert!(stage.shows("1 folder, 1 file"), "what is in the folder");
+    stage.select(&["c.txt"]);
+    assert_ne!(heading(&mut stage), "a");
+    assert!(stage.shows("1 of 6 selected"));
+}

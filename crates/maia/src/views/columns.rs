@@ -201,6 +201,14 @@ impl Strip {
         }
     }
 
+    /// The same in the style of macOS: where not all columns have room the first one that is seen is
+    /// whole, since its signs would be below the sidebar.
+    fn whole_target(&self) -> f32 {
+        let (to, wide) = (self.target(), self.laid.1);
+        let own = self.way.len() as f32 * wide;
+        ((to / wide - 0.01).ceil() * wide).clamp(0.0, own)
+    }
+
     /// How far along the strip goes so that the tab's column is seen, and the one after it when
     /// there is room for both.
     fn target(&self) -> f32 {
@@ -454,9 +462,18 @@ impl App {
             return false;
         }
         strip.due = false;
-        let to = strip.target();
+        let is_whole = look.is_mac() && !strip.held;
+        let to = if is_whole {
+            strip.whole_target()
+        } else {
+            strip.target()
+        };
         let past = (to + strip.wide - count as f32 * wide).max(0.0);
-        let beyond = if strip.held { past } else { 0.0 };
+        let beyond = if strip.held || is_whole && to > 0.0 {
+            past
+        } else {
+            0.0
+        };
         strip.held = false;
         let key = strip_key(number);
         tx.scroll_to_instant(key, to, 0.0);
@@ -489,6 +506,16 @@ impl App {
     /// The strip beside the list of the tab `number`.
     pub fn strip_of(&self, number: u64) -> Option<&Strip> {
         self.views.strips.get(&number)
+    }
+
+    /// The folder in the last column of `tab` in the style of macOS, where that is the one that is
+    /// chosen in it and its list is there.
+    pub fn last_column(&self, tab: &Tab) -> Option<&Tab> {
+        if !self.look.is_mac() || tab.mode() != Mode::Columns {
+            return None;
+        }
+        let strip = self.strip_of(tab.id)?;
+        strip.known(strip.ahead.as_ref()?)
     }
 
     /// Goes to a folder beside the list, with `item` chosen in it. What was pressed stays where
@@ -564,6 +591,23 @@ mod tests {
         assert_eq!(folders("/", "/usr/lib"), ["/", "/usr"]);
         assert_eq!(folders("/h/ada", "/h/ada"), [""; 0]);
         assert_eq!(folders("/", "/"), [""; 0]);
+    }
+
+    #[test]
+    fn in_the_style_of_macos_the_first_column_that_is_seen_is_whole() {
+        let to = |folders: usize, wide: f32| {
+            let strip = Strip {
+                way: vec![PathBuf::new(); folders],
+                laid: (folders + 2, 200.0),
+                wide,
+                ..Strip::default()
+            };
+            strip.whole_target()
+        };
+        assert_eq!(to(0, 500.0), 0.0, "all of it fits");
+        assert_eq!(to(3, 500.0), 600.0, "two of them are seen, and some room");
+        assert_eq!(to(3, 600.0), 400.0, "three have just the room");
+        assert_eq!(to(3, 150.0), 600.0, "the one that is worked in stays");
     }
 
     #[test]
