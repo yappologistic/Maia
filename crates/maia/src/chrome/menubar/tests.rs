@@ -154,6 +154,28 @@ fn nothing_can_be_chosen_behind_a_question() {
     );
 }
 
+/// The system shows an item for a moment as it was before the question.
+#[test]
+fn an_item_that_is_chosen_as_a_question_comes_up_does_nothing() {
+    let mut stage = Stage::new(&["one.txt"]);
+    stage.select(&["one.txt"]);
+    let choose = |stage: &mut Stage, command| {
+        let window = &mut stage.window;
+        window.update(|app, tx| app.run_from_above(command, tx));
+        stage.rest();
+    };
+    stage.run(Command::DeletePermanent);
+    assert!(stage.app().is_asking());
+    choose(&mut stage, Command::ToggleHidden);
+    choose(&mut stage, Command::Trash);
+    assert!(stage.is("one.txt") && stage.app().is_asking());
+    assert_eq!(of(&mut stage, Command::ToggleHidden).on, Some(false));
+    stage.press("escape");
+    stage.rest();
+    choose(&mut stage, Command::ToggleHidden);
+    assert_eq!(of(&mut stage, Command::ToggleHidden).on, Some(true));
+}
+
 #[test]
 fn a_quiet_window_has_nothing_new_to_say() {
     let mut stage = Stage::new(&["one.txt"]);

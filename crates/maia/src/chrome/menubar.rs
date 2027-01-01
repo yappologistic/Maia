@@ -63,10 +63,10 @@ pub fn menus(window: rune::App<App>) -> rune::App<App> {
 /// What stands first in the menu with Maia's name. The system puts a line below the first.
 fn above() -> [MenuItem<App>; 2] {
     let about = MenuItem::about(Command::About.info().title, |app: &mut App, tx| {
-        app.run(Command::About, tx);
+        app.run_from_above(Command::About, tx);
     });
     let settings = MenuItem::new("Settings…", |app: &mut App, tx| {
-        app.run(Command::Options, tx);
+        app.run_from_above(Command::Options, tx);
     });
     [about, settings.id(Command::Options.info().id)]
 }
@@ -95,6 +95,20 @@ impl App {
         }
     }
 
+    /// Whether anything in the menus can be reached: nothing can behind a question or a picture, by
+    /// the keys neither.
+    fn is_free_above(&self) -> bool {
+        !self.is_asking() && !self.is_viewing()
+    }
+
+    /// Does `command` for an item of a menu. The system may still offer what was there before a
+    /// question came up, and then it is not done.
+    fn run_from_above(&mut self, command: Command, tx: &mut Tx) {
+        if self.is_free_above() {
+            self.run(command, tx);
+        }
+    }
+
     /// Every menu with its lines as they are now, the one with Maia's name first.
     fn menus_now(&self) -> Vec<(&'static str, Vec<Line>)> {
         let mut taken = Vec::new();
@@ -107,8 +121,7 @@ impl App {
 
     /// The lines of `entries`. Keys that an item before has are in `taken`.
     fn lines_of(&self, entries: &[Entry], taken: &mut Vec<Shortcut>) -> Vec<Line> {
-        // Behind a question or a picture nothing can be reached, by the keys neither.
-        let is_free = !self.is_asking() && !self.is_viewing();
+        let is_free = self.is_free_above();
         let mut lines = Vec::with_capacity(entries.len());
         for entry in entries {
             let (command, title) = match *entry {
@@ -173,7 +186,8 @@ impl App {
         }) {
             settings = settings.key_equivalent(keys).keys_first();
         }
-        let mut items = vec![about, settings];
+        let is_free = self.is_free_above();
+        let mut items = vec![about.enabled(is_free), settings.enabled(is_free)];
         for (name, lines) in menus {
             let inner = lines.iter().map(made);
             if name.is_empty() {
@@ -199,7 +213,10 @@ fn made(line: &Line) -> MenuItem<App> {
         }
         Does::Run(command) => {
             let id = command.info().id;
-            MenuItem::with_action(&item.title, move |app: &mut App, tx| app.run(command, tx)).id(id)
+            MenuItem::with_action(&item.title, move |app: &mut App, tx| {
+                app.run_from_above(command, tx);
+            })
+            .id(id)
         }
     };
     let made = made.enabled(item.can);
