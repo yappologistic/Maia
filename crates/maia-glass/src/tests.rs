@@ -137,45 +137,54 @@ fn glass_over_greys_is_as_bright_as_that_of_macos() {
 /// The same with colours, on the thickest glass.
 #[test]
 fn glass_over_colours_has_the_colours_of_that_of_macos() {
-    for (ground, color) in [
-        ([255, 0, 0], [255, 159, 159]),
-        ([0, 255, 0], [88, 255, 88]),
-        ([0, 0, 255], [173, 173, 255]),
-        ([0, 128, 255], [134, 227, 255]),
-        ([128, 128, 0], [223, 223, 129]),
-        ([255, 128, 128], [255, 206, 206]),
+    for (ground, light, dark) in [
+        ([255, 0, 0], [255, 159, 159], [183, 0, 0]),
+        ([0, 255, 0], [88, 255, 88], [0, 123, 0]),
+        ([0, 0, 255], [173, 173, 255], [9, 9, 201]),
+        ([0, 128, 255], [134, 227, 255], [0, 67, 156]),
+        ([128, 128, 0], [223, 223, 129], [64, 64, 0]),
+        ([255, 128, 128], [255, 206, 206], [135, 50, 50]),
     ] {
-        let here = middle(look(false), [330, 330], ground);
-        for (here, there) in here.into_iter().zip(color) {
-            assert!(
-                here.abs_diff(there) <= 2,
-                "{ground:?}: {here} and not {there}"
-            );
+        for (is_dark, color) in [(false, light), (true, dark)] {
+            let here = middle(look(is_dark), [330, 330], ground);
+            for (here, there) in here.into_iter().zip(color) {
+                assert!(
+                    here.abs_diff(there) <= 2,
+                    "dark {is_dark}, {ground:?}: {here} and not {there}"
+                );
+            }
         }
+    }
+}
+
+/// The contrast of `ink` on glass of the colour `glass`.
+fn contrast(ink: rune::Color, glass: [u8; 3]) -> f32 {
+    let part = |byte: u8| rune::color::srgb_decode(f32::from(byte) / 255.0);
+    let luminance = |[r, g, b]: [u8; 3]| 0.2126 * part(r) + 0.7152 * part(g) + 0.0722 * part(b);
+    let over = crate::glass::encoded(ink.r) * 255.0;
+    let text = glass.map(|c| (f32::from(c) + (over - f32::from(c)) * ink.a + 0.5) as u8);
+    let (a, b) = (luminance(glass), luminance(text));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+fn around(dark: bool) -> crate::Environment {
+    crate::Environment {
+        dark,
+        ..crate::Environment::default()
     }
 }
 
 /// Text on glass reads over whatever colour lies behind it.
 #[test]
 fn ink_reads_on_glass_over_every_colour() {
-    let part = |byte: u8| rune::color::srgb_decode(f32::from(byte) / 255.0);
-    let luminance = |[r, g, b]: [u8; 3]| 0.2126 * part(r) + 0.7152 * part(g) + 0.0722 * part(b);
     let levels = [0, 128, 255];
     for dark in [false, true] {
-        let around = crate::Environment {
-            dark,
-            ..crate::Environment::default()
-        };
-        let ink = crate::Glass::regular().ink(around).primary;
-        let over = encoded(ink.r) * 255.0;
+        let ink = crate::Glass::regular().ink(around(dark)).primary;
         for (width, height) in [(80, 72), (160, 160), (200, 200)] {
             for color in 0..27 {
                 let ground = [color / 9, color / 3 % 3, color % 3].map(|i: usize| levels[i]);
                 let glass = middle(look(dark), [width, height], ground);
-                let text =
-                    glass.map(|c| (f32::from(c) + (over - f32::from(c)) * ink.a + 0.5) as u8);
-                let (a, b) = (luminance(glass), luminance(text));
-                let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                let contrast = contrast(ink, glass);
                 assert!(
                     contrast >= 4.5,
                     "dark {dark}, {height} high, over {ground:?}: {contrast:.2}"
@@ -185,8 +194,34 @@ fn ink_reads_on_glass_over_every_colour() {
     }
 }
 
-fn encoded(part: f32) -> f32 {
-    crate::glass::encoded(part)
+/// On glass of any colour too, where the ground is as light or dark as the window.
+#[test]
+fn ink_reads_on_glass_of_every_colour() {
+    let part = |byte: u8| rune::color::srgb_decode(f32::from(byte) / 255.0);
+    let levels = [0, 40, 90, 122, 180, 255];
+    for dark in [false, true] {
+        for color in 0..216 {
+            let tint = [color / 36, color / 6 % 6, color % 6].map(|i: usize| levels[i]);
+            let [r, g, b] = tint.map(part);
+            let glass = crate::Glass::tinted(rune::Color { r, g, b, a: 1.0 });
+            let tinted = Look {
+                kind: LookKind::Tinted(tint.map(|c| f32::from(c) / 255.0)),
+                ..look(dark)
+            };
+            let ground = if dark { 30 } else { 255 };
+            // Where no glass is drawn, it is the plain colour
+            let here = if crate::DRAWN {
+                middle(tinted, [80, 72], [ground; 3])
+            } else {
+                tint
+            };
+            let contrast = contrast(glass.ink(around(dark)).primary, here);
+            assert!(
+                contrast >= 4.5,
+                "dark {dark}, {tint:?}: {here:?} {contrast:.2}"
+            );
+        }
+    }
 }
 
 /// Whatever a place asks for, whatever its size and wherever it lies: no panic, and every row is

@@ -123,7 +123,7 @@ pub(crate) struct Material {
 /// How much each colour adds to the brightness.
 pub(crate) const WEIGHTS: Rgb = [0.2126, 0.7152, 0.0722];
 /// Up to this height, in points, glass is as thin as a button or a bar.
-const THIN: f32 = 64.0;
+pub(crate) const THIN: f32 = 64.0;
 /// From this height on it is as thick as it gets.
 const THICK: f32 = 160.0;
 /// Glass higher than this is lit all around, and lower glass from two corners.
@@ -216,11 +216,11 @@ impl Tone {
         let (here, there) = (brightness(ground), brightness(far));
         let ([r, g, b], [near_r, near_g, near_b], [far_r, far_g, far_b]) = (ground, near, far);
         if self.dark {
-            let level = 0.062
-                + (0.146 + 0.078 * here) * here
-                + (0.242 - 0.024 * there - 0.139 * here) * there;
-            let keep = 0.39 + 0.416 * here - 0.37 * there;
-            let keep_far = 0.37 - 0.18 * there;
+            let level = 0.059
+                + (0.153 + 0.076 * here) * here
+                + (0.246 - 0.031 * there - 0.138 * here) * there;
+            let keep = 0.346 - 0.009 * here + 0.157 * there;
+            let keep_far = 0.417 - 0.225 * here - 0.064 * there;
             let one = |near: f32, c: f32, far: f32| {
                 between(
                     near,
@@ -238,7 +238,7 @@ impl Tone {
             (0.146 + 0.217 * here + (0.349 * here - 0.038) * there).clamp(0.0, 1.0) * self.thick;
         let level = 0.828 + 0.141 * there;
         let one = |near: f32, far: f32| {
-            let layer = (level + (far - there) * 1.041).clamp(0.0, 1.0);
+            let layer = (level + (far - there) * 1.041).clamp(0.0, 1.66);
             between(near.clamp(0.0, 1.07), layer, share)
         };
         [one(near_r, far_r), one(near_g, far_g), one(near_b, far_b)]
@@ -343,7 +343,12 @@ impl Look {
             (true, false, false) => Tone::grey(33.0 * B, 66.0 * B, 0.63, -0.05),
             (false, true, false) => Tone {
                 thick,
-                ..Tone::grey(0.681, 0.3185, 0.60, 0.0)
+                ..Tone::grey(
+                    0.681 - 0.0015 * (1.0 - thick),
+                    0.3185 - 0.006 * (1.0 - thick),
+                    0.60,
+                    0.0,
+                )
             },
             (true, true, false) => Tone {
                 thick,
@@ -353,17 +358,26 @@ impl Look {
         }
     }
 
-    /// The tone of glass in `color`, which hides almost all of what is behind it.
+    /// The tone of glass in `color`, which hides almost all of what is behind it: light glass is
+    /// darker than its colour over a dark ground and reaches it over a light one, and dark glass
+    /// gets lighter than it.
     fn tinted(&self, color: Rgb, thin: bool, thick: f32) -> Tone {
+        let [red, _, blue] = color;
         let (level, slope) = if self.dark {
-            (color, color.map(|c| 0.043 * (1.0 - c)))
+            let lifted = |c: f32| c + 0.043 * red * (1.0 - c);
+            let slope = 0.043 * (1.0 + 0.5 * red);
+            (color.map(lifted), color.map(|c| slope * (1.0 - c)))
         } else {
-            let lost = if thin {
-                0.06
+            let share = if thin {
+                0.62
             } else {
-                between(0.12, 0.115, thick)
+                between(1.0, 0.87, thick)
             };
-            (color.map(|c| c * (1.0 - lost)), color.map(|c| c * lost))
+            let l = brightness(color);
+            // What is blue loses more of it
+            let more = 0.094 * (blue - red).max(0.0);
+            let lost = |c: f32| (18.0 * B + more * (c - l)) * share;
+            (color.map(|c| c - lost(c)), color.map(|c| lost(c) - B))
         };
         Tone {
             level,

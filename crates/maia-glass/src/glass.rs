@@ -3,7 +3,7 @@
 use rune::{Color, El, Shadow};
 
 use crate::Environment;
-use crate::model::{AROUND_THICK, AROUND_THIN, Look, LookKind};
+use crate::model::{AROUND_THICK, AROUND_THIN, Look, LookKind, THIN};
 use crate::slot::{MARK, Slot};
 use crate::sys::DRAWN;
 
@@ -157,26 +157,8 @@ impl Glass {
         }
     }
 
-    /// The colours that can be read on it.
-    pub fn ink(&self, around: Environment) -> Ink {
-        let light = match self.kind {
-            Kind::Tinted(color) => color.luminance() < READS_BLACK,
-            Kind::Regular | Kind::Clear => around.dark,
-        };
-        let ink = if light { grey(255) } else { grey(0) };
-        Ink {
-            primary: ink.alpha(0.85),
-            secondary: ink.alpha(if around.increase_contrast { 0.75 } else { 0.6 }),
-        }
-    }
-
-    /// `el` with this glass as its ground. Everything else about `el` stays as it is.
-    pub fn on(&self, el: El, around: Environment) -> El {
-        let el = self.shaped(el);
-        if !DRAWN || around.reduce_transparency || around.increase_contrast {
-            return self.solid(el, around);
-        }
-        let look = Look {
+    fn look(&self, around: Environment) -> Look {
+        Look {
             kind: match self.kind {
                 Kind::Regular => LookKind::Regular,
                 Kind::Clear => LookKind::Clear,
@@ -187,7 +169,45 @@ impl Glass {
             dusk: around.dark,
             active: around.active,
             strength: around.strength,
+        }
+    }
+
+    /// The colour it has where the ground is as light or as dark as the window.
+    fn usual(&self, around: Environment) -> Color {
+        if !drawn(around) {
+            return self.plain(around);
+        }
+        let ground = [if around.dark { 0.12 } else { 1.0 }; 3];
+        let material = self.look(around).material(THIN);
+        let [r, g, b] = material
+            .tone
+            .over(ground, ground)
+            .map(rune::color::srgb_decode);
+        Color { r, g, b, a: 1.0 }
+    }
+
+    /// The colours that can be read on it.
+    pub fn ink(&self, around: Environment) -> Ink {
+        let light = match self.kind {
+            Kind::Tinted(_) => self.usual(around).luminance() < READS_BLACK,
+            Kind::Regular | Kind::Clear => around.dark,
         };
+        let ink = if light { grey(255) } else { grey(0) };
+        // A colour may lie halfway between black and white, where only all of the ink is enough
+        let tinted = matches!(self.kind, Kind::Tinted(_));
+        Ink {
+            primary: ink.alpha(if tinted { 1.0 } else { 0.85 }),
+            secondary: ink.alpha(if around.increase_contrast { 0.75 } else { 0.6 }),
+        }
+    }
+
+    /// `el` with this glass as its ground. Everything else about `el` stays as it is.
+    pub fn on(&self, el: El, around: Environment) -> El {
+        let el = self.shaped(el);
+        if !drawn(around) {
+            return self.solid(el, around);
+        }
+        let look = self.look(around);
         let near = match self.shape {
             Shape::Capsule => AROUND_THIN,
             Shape::Corners(_) => AROUND_THICK,
@@ -267,7 +287,12 @@ impl Glass {
 /// More than half of any element, which is as round as its ends can be.
 const HALF: f32 = 9999.0;
 /// Black is easier to read than white on what is brighter than this.
-const READS_BLACK: f32 = 0.183;
+const READS_BLACK: f32 = 0.179;
+
+/// Whether anything is seen through glass.
+fn drawn(around: Environment) -> bool {
+    DRAWN && !around.reduce_transparency && !around.increase_contrast
+}
 
 /// A part of a colour as the screen counts it.
 pub(crate) fn encoded(part: f32) -> f32 {
