@@ -166,9 +166,10 @@ pub fn system_signs(codes: &[char]) -> Vec<Option<String>> {
     all
 }
 
-/// The signs that the system draws itself for the buttons of its programs: for each of `names` its
-/// outline as [`system_signs`] has them, `None` for those that this system does not have. Blocks.
-pub fn system_symbols(names: &[&str]) -> Vec<Option<String>> {
+/// The signs that the system draws itself for the buttons of its programs: for each of `names`, with
+/// how bold it is, its outline as [`system_signs`] has them, `None` for those that this system does
+/// not have. Blocks.
+pub fn system_symbols(names: &[(&str, u16)]) -> Vec<Option<String>> {
     let outline = |mask: Option<trace::Mask>| trace::outline(&mask?, SIGN);
     sys::symbols(names).into_iter().map(outline).collect()
 }

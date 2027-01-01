@@ -209,7 +209,6 @@ fn search(app: &App, panel: &Panel, wide: Option<f32>, filters: bool) -> El {
     let (id, command) = (panel.id, Command::FocusFilter);
     let tool = Tool {
         name: "Filter".into(),
-        sign: 20.0,
         ..Tool::of(app, id, command, &icons::SEARCH)
     };
     let tool = tool.el().on_press(move |app: &mut App, tx: &mut Tx| {
@@ -267,10 +266,7 @@ fn title(app: &App, panel: &Panel) -> El {
 /// Back or Forward, which says where it leads. Held or pressed with the other button it shows all
 /// places on that way.
 fn way(app: &App, id: Id, command: Command, icon: &'static Icon) -> El {
-    let tool = Tool {
-        sign: 25.0,
-        ..Tool::of(app, id, command, icon)
-    };
+    let tool = Tool::of(app, id, command, icon);
     let Some(to) = app.leads(id, command) else {
         return Tool { off: true, ..tool }.el();
     };

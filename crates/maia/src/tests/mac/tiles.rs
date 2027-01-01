@@ -143,3 +143,37 @@ fn a_photo_is_whole_in_rows_and_in_the_middle_of_its_place() {
         );
     }
 }
+
+/// The sides of the signs that are drawn in the element `key`.
+fn signs(stage: &Stage, key: &str) -> Vec<f32> {
+    let [x, y, w, h] = stage.rect(key);
+    let drawn = stage.window.instances().iter().map(|it| it.rect);
+    let inside = drawn.filter(|[left, top, wide, high]| {
+        let middle = [left + wide / 2.0 - x, top + high / 2.0 - y];
+        (0.0..w).contains(&middle[0]) && (0.0..h).contains(&middle[1]) && (wide - high).abs() < 0.01
+    });
+    inside.map(|[_, _, side, _]| side).collect()
+}
+
+/// They are whole dots here, of which there is one to a point.
+#[test]
+fn signs_are_as_large_as_in_finder() {
+    let mut stage = styled((1100.0, 560.0), &["folder/in.txt", "a.txt"]);
+    stage.run(Command::ViewTree);
+    stage.rest();
+    let id = stage.app().panels.active();
+    let of = |command: Command| format!("{id}/{}", command.info().id);
+    for (key, sides) in [
+        ("arrow".to_owned(), vec![11.0]),
+        ("timeline".into(), vec![21.0]),
+        (of(Command::Back), vec![21.0]),
+        (of(Command::ViewColumns), vec![21.0]),
+        (format!("{id}/view"), vec![21.0, 10.0]),
+    ] {
+        assert_eq!(signs(&stage, &key), sides, "{key}");
+    }
+    stage.run(Command::ViewColumns);
+    stage.rest();
+    let end = signs(&stage, &stage.item("folder"));
+    assert!(end.contains(&9.0), "{end:?}");
+}
