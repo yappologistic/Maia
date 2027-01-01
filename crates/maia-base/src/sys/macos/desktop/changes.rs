@@ -20,12 +20,10 @@ const FROM_OTHERS: [&str; 4] = [
     "AppleAquaColorVariantChanged",
     "AppleSideBarDefaultIconSizeChanged",
 ];
-/// Sent within this program: once the colours of the system are the new ones, and when it comes to
-/// the front. Whoever changed a setting comes back from another program, so a look then makes good
-/// what nobody sent word of.
+/// Sent within this program, once its own colours and region are the new ones.
 const FROM_HERE: [&str; 2] = [
     "NSSystemColorsDidChangeNotification",
-    "NSApplicationDidBecomeActiveNotification",
+    "kCFLocaleCurrentLocaleDidChangeNotification",
 ];
 /// Sent by the workspace: contrast and transparency.
 const FROM_WORKSPACE: &str = "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification";

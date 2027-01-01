@@ -3,8 +3,9 @@
 //!
 //! A check reads what the latest release is. An update downloads its build, compares it with
 //! every checksum the release has for it, tries whether it runs, and puts it where the
-//! installed one is; the next start runs it. On Windows its setup does that, once Maia has closed. The program alone and an AppImage are replaced by
-//! a rename. One that came in a package gets the release's package, handed to the package
+//! installed one is; the next start runs it. On Windows its setup does that, and on macOS the
+//! program of before, once Maia has closed. The program alone and an AppImage are replaced by a
+//! rename. One that came in a package gets the release's package, handed to the package
 //! manager, which asks for the password and goes on knowing what is installed. Nothing is sent
 //! but the requests themselves.
 
@@ -244,7 +245,7 @@ impl Updater {
 
     /// Whether this Maia is replaced by a newer one. Where it is not, the page to get that from opens.
     pub fn replaces_itself(&self) -> bool {
-        can::UPDATE_ITSELF && self.means.replaces_itself()
+        self.means.replaces_itself()
     }
 
     /// Starts the new version as soon as this one has ended, which the caller sees to. Where

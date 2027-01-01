@@ -8,9 +8,10 @@ pub struct Environment {
     pub dark: bool,
     /// Whether the window is the one being worked in. Glass steps back in the others.
     pub active: bool,
-    /// "Reduce transparency": glass is a solid colour, and nothing behind it is seen.
+    /// "Reduce transparency": glass is as bright whatever is behind it, and has a tint of that at
+    /// most.
     pub reduce_transparency: bool,
-    /// "Increase contrast": glass is solid too, and has a line around it.
+    /// "Increase contrast": little of what is behind glass is seen, and it has a line around it.
     pub increase_contrast: bool,
     /// "Reduce motion": glass changes at once when it is pressed or a pointer comes over it.
     pub reduce_motion: bool,

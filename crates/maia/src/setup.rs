@@ -46,6 +46,8 @@ pub struct Setup {
     /// Whether something is being read or changed.
     busy: bool,
     pub(crate) updater: Option<Updater>,
+    /// How far that was when the window was drawn last.
+    seen: Option<State>,
     daily: daily::Daily,
     /// Maia's own sign, once it was read for something that shows it.
     pub mark: Option<Pixels>,
@@ -59,6 +61,15 @@ impl Setup {
     /// How far looking for an update is.
     pub fn update(&self) -> State {
         self.updater.as_ref().map_or(State::Idle, Updater::state)
+    }
+
+    /// Whether looking for an update, or getting one, is further than when this was asked last. The
+    /// window is drawn again only when something says that there is news.
+    fn has_come_further(&mut self) -> bool {
+        let now = self.updater.as_ref().map(Updater::state);
+        let is_new = now != self.seen;
+        self.seen = now;
+        is_new
     }
 
     /// Whether a newer version takes the place of this one.

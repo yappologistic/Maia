@@ -26,7 +26,7 @@ A file manager has your files in its hands. These rules hold everywhere, and tes
 
 | | Windows 10 (1809) and 11 | macOS 13 and newer | Linux |
 | --- | --- | --- | --- |
-| Get | `Maia-VERSION-windows-x86_64-setup.exe`, or the `.zip` to run from any folder | `Maia-VERSION-macos.dmg` for Apple and Intel processors | packages, an AppImage or one file, see the [README](../README.md#install) |
+| Get | `Maia-VERSION-windows-x86_64-setup.exe`, or the `.zip` to run from any folder | `Maia-VERSION-macos-universal.dmg`, one file for Apple silicon and Intel | packages, an AppImage or one file, see the [README](../README.md#install) |
 | It goes to | `%LOCALAPPDATA%\Programs\Maia` | where you drag it, usually Applications | see the README |
 | It writes besides | a shortcut in the start menu, and one entry for “Installed apps”: `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Maia` | nothing | see the README |
 | Remove it | Settings > Apps, or `uninstall.exe` in its folder | drag it to the Trash | your package manager, or `maia --uninstall` |
@@ -58,7 +58,7 @@ Neither program is signed with a paid certificate, so both systems ask at the fi
 
 Before every release the installer is run on a real Windows: it is installed, updated and removed there, and
 the registry, services, tasks and environment have to be the same afterwards as they were before, also when
-folders opened in Maia meanwhile (`tools/try-setup.sh`). The disk image is opened and started on a real Mac (`tools/try-dmg.sh`).
+folders opened in Maia meanwhile (`tools/try-setup.sh`). The disk image is opened and started on a real Mac of each kind, with Apple silicon and with Intel (`tools/try-dmg.sh`).
 
 ## Folders in Maia on Windows
 
@@ -184,7 +184,7 @@ well on a system is not on screen there:
 | A window that lets something through | Mica, Mica Alt and Acrylic, on Windows 11 from 22H2 on | no | blurred, on a Wayland desktop that can do it |
 | Icons, fonts and signs on buttons as the system has them | yes, switched on in Options > Appearance | with the *macOS style* | icons, from the theme of the desktop |
 | The whole window in the manner of the system | *Windows style* in Options > Appearance, which chooses the row above, Mica and a theme in your accent colour | *macOS style* in Options > Appearance, with glass, and a theme in your accent colour | no |
-| Updating itself | yes, when the installer put it there; else it shows where the new version is | it shows where the new version is | yes |
+| Updating itself | yes, when the installer put it there; else it shows where the new version is | yes, in a folder you may write to, such as Applications; else it shows where the new version is | yes |
 
 The window is solid until something else is chosen in Options > Appearance > *Window background*. Lists, menus and
 dialogs stay solid then too. The system can refuse: an older Windows, a computer without a graphics card, a remote
@@ -204,10 +204,25 @@ for the first four tabs otherwise. Keys that you chose yourself stay. What you c
 without it Maia looks as it did before. On macOS 26 the window then also gets an empty toolbar of the system, which shows
 nothing: macOS rounds a window more that has one. A window that fills the screen has none.
 
+The icons and fonts of macOS and its signs on buttons (SF Symbols) are Apple's and never come with Maia either. With
+*macOS style* on, macOS draws them while Maia runs. They are kept in memory only, and nothing of them is written to the
+disk. macOS is asked by the ending of a name, so it does not open the file. Some folders are asked for by their
+place: applications, the folders of macOS itself such as Library, and those that were given an icon or a colour in the
+Finder. A sign that your macOS does not have stays Maia's.
+
 Maia updates itself on Windows when you ask for it in Options. It gets the setup of the release from the page on GitHub,
 compares it with every checksum there, and asks about unsaved work and jobs as on quitting. Then it closes, and a copy of
 it that is left behind runs the setup and starts Maia, which says how it went. If the setup fails or the new Maia does not
 start, the old one stays or comes back, in “Installed apps” too. What this takes is in `%LOCALAPPDATA%\Maia` until then.
+
+On macOS it is you who asks for it too. Maia gets the disk image of the release, compares it with every checksum there,
+opens it without showing it, and copies the application into the folder `.maia-update` beside Maia.app. There it has to be
+Maia of that version, for Apple silicon and Intel, with its signature whole, and it has to start once. When Maia closes,
+both change places in one step, so there is a whole Maia.app at any moment, also when the power fails. The old one goes
+once the window of the new one is there; if it does not come, the old one is put back and says so. What an update leaves
+that was cut off is taken away at the next start. Nothing is changed while Maia runs from the disk image, in a folder you
+may not write to, or from Homebrew: the page of the release opens then. Maia is not signed with a paid certificate, so
+macOS takes every version for another program and may ask again whether it may open your desktop, documents and downloads.
 
 As the administrator, Windows copies, moves, renames, makes or deletes with its own file operation, after its own question.
 Nothing is written over: what would take a name that is used gets another. The dialog *Properties of Windows* runs in a

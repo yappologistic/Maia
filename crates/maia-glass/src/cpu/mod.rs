@@ -21,6 +21,8 @@ pub(crate) struct Piece {
     /// Radii in pixels: top left, top right, bottom right, bottom left.
     pub radii: [f32; 4],
     pub smooth: bool,
+    /// How many pixels at each side are there for a line beyond the edge, which lies inside them.
+    pub grown: f32,
     /// Pixels to a point.
     pub scale: f32,
     pub material: Material,
@@ -152,7 +154,8 @@ impl Shape {
             .radii
             .iter()
             .map(|radius| corner(*radius).reach())
-            .fold(lens.depth, f32::max);
+            .fold(lens.depth, f32::max)
+            + piece.grown;
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
@@ -232,8 +235,9 @@ fn byte(share: f32) -> u8 {
 fn spot(corner: &Corner, lens: &Lens, piece: &Piece, at: [f32; 2], middle: [f32; 2]) -> Spot {
     let ([across, down], [half_width, half_height]) = (at, middle);
     let near = corner.near(across, down);
-    let bend = lens.bend(near.depth.max(0.0));
-    let light = lens.light(near.depth);
+    let depth = near.depth - piece.grown;
+    let bend = lens.bend(depth.max(0.0));
+    let light = lens.light(depth);
     let place = [
         (1.0 - across / half_width).max(0.0),
         (1.0 - down / half_height).max(0.0),
@@ -249,7 +253,7 @@ fn spot(corner: &Corner, lens: &Lens, piece: &Piece, at: [f32; 2], middle: [f32;
     Spot {
         bend: turned(near.out, place, oval).map(part),
         light: facing.map(|facing| byte(light * facing)),
-        cover: byte(cover(near.depth)),
+        cover: byte(cover(depth + piece.material.rim.beyond * piece.scale)),
     }
 }
 
@@ -351,6 +355,22 @@ impl Painter {
         let spots = shape.spots(right, down).iter();
         for ((x, pixel), spot) in self.line.iter_mut().enumerate().rev().zip(spots) {
             paint(pixel, x, spot, false);
+        }
+        if let Some(veil) = &piece.material.veil {
+            let [cover, share] = veil.row(px(y) + 0.5, px(piece.height));
+            let [r, g, b] = veil.ground.map(|c| c * 255.0 * share + 0.5);
+            let cover = byte(cover);
+            for pixel in &mut self.line {
+                let [blue, green, red, _] = pixel.map(|c| f32::from(c) * (1.0 - share));
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "it lies between two bytes"
+                )]
+                let shown = [blue + b, green + g, red + r].map(|c| c as u8);
+                let [blue, green, red] = shown;
+                *pixel = [blue, green, red, cover];
+            }
         }
         &self.line
     }

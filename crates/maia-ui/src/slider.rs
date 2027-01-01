@@ -182,7 +182,10 @@ impl<'a> Slider<'a> {
                     c.faint.mix(c.sheet, 0.45)
                 },
             ))
-            .child(way_of(bar(0.0, at + knob_wide / 2.0), c.lit))
+            .child(way_of(
+                bar(0.0, at + knob_wide / 2.0),
+                if is_mac { look.mac_box() } else { c.lit },
+            ))
             .child(knob)
     }
 }

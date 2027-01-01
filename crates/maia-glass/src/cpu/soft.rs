@@ -14,6 +14,8 @@ pub(crate) struct Ground<'a> {
     pub stride: usize,
     pub width: usize,
     pub height: usize,
+    /// How many columns and rows of `pixels` lie before its first one.
+    pub skip: [usize; 2],
     /// Where in it the piece begins: it may reach further than the piece, and the piece may reach
     /// out of it, where the window ends.
     pub at: [i32; 2],
@@ -31,9 +33,9 @@ impl<'a> Ground<'a> {
         if left >= self.width || top >= self.height {
             return self;
         }
-        let from = top * self.stride + left * 4;
+        let [skipped, above] = self.skip;
         Ground {
-            pixels: self.pixels.get(from..).unwrap_or_default(),
+            skip: [skipped + left, above + top],
             width: self.width - left,
             height: self.height - top,
             at: self.at.map(|at| at - at.rem_euclid(step)),
@@ -41,8 +43,32 @@ impl<'a> Ground<'a> {
         }
     }
 
+    /// Only its first row, or its last one. The first is that before any were left out.
+    fn outermost(self, last: bool) -> Self {
+        let [left, top] = self.skip;
+        Ground {
+            skip: [left, if last { top + self.height - 1 } else { 0 }],
+            height: 1,
+            ..self
+        }
+    }
+
+    /// The outermost pixels of row `y`, the first being that before any were left out.
+    pub(super) fn ends(&self, y: usize) -> [[u8; 4]; 2] {
+        let [left, top] = self.skip;
+        let from = (y + top) * self.stride;
+        [0, left + self.width - 1].map(|x| {
+            let pixel = self
+                .pixels
+                .get(from + x * 4..)
+                .and_then(<[u8]>::first_chunk);
+            pixel.copied().unwrap_or_default()
+        })
+    }
+
     pub(super) fn row(&self, y: usize) -> &'a [u8] {
-        let from = y * self.stride;
+        let [left, top] = self.skip;
+        let from = (y + top) * self.stride + left * 4;
         self.pixels
             .get(from..from + self.width * 4)
             .unwrap_or_default()
@@ -85,7 +111,8 @@ struct Near {
 }
 
 /// The cells of `step` pixels that a piece covers which is `long` pixels long and begins `from`
-/// pixels into the ground, and `more` at both ends. There are `count` cells.
+/// pixels into the ground, and `more` at both ends. There are `count` cells. A piece that lies
+/// beyond all of them sees the nearest one.
 fn under(from: i32, long: f32, step: usize, more: usize, count: usize) -> Range<usize> {
     let (from, step, more) = (offset(from), px(step), px(more));
     #[expect(
@@ -94,7 +121,9 @@ fn under(from: i32, long: f32, step: usize, more: usize, count: usize) -> Range<
         reason = "it is brought into the range first"
     )]
     let whole = |place: f32| place.clamp(0.0, px(count)) as usize;
-    whole((from / step).floor() - more)..whole(((from + long) / step).ceil() + more)
+    let first = whole((from / step).floor() - more).min(count.saturating_sub(1));
+    let end = whole(((from + long) / step).ceil() + more);
+    first..end.max(first + 1).min(count)
 }
 
 /// Rows that are made one after the other in the same memory.
@@ -108,19 +137,6 @@ struct Rows {
     which: [Option<usize>; 2],
     /// What lies between the two, the ground itself, and the brightness that is added to it.
     mixed: Vec<f32>,
-}
-
-impl Rows {
-    /// The outermost cells on the left and on the right of `rows` of the ground, averaged. They
-    /// are `step` pixels wide.
-    fn ends(&mut self, seen: &Seen<'_>, rows: Range<usize>, step: usize) -> [Cell; 2] {
-        let last = seen.ground.width.div_ceil(step).saturating_sub(1);
-        [0..1, last..last + 1].map(|cells| {
-            self.line.clear();
-            seen.shrunk(rows.clone(), step, cells, &mut self.sums, &mut self.line);
-            one(&self.line, 0)
-        })
-    }
 }
 
 /// The piece that is looked through, which decides how much is blurred where.
@@ -203,7 +219,7 @@ impl Soft {
             1
         };
         let middle = sigma(blurs.middle);
-        let times = (step_for(middle * 0.8) / self.step).max(1);
+        let times = (step_for(middle * material.coarse()) / self.step).max(1);
         let step = self.step * times;
         let ground = ground.aligned(step);
         let seen = Seen { ground, behind };
@@ -246,9 +262,11 @@ impl Soft {
         let rows = self.middle.chunks_exact_mut(width).zip(wide);
         for (y, rows) in near.lines.clone().zip(rows) {
             let down = (px(y) + 0.5) * px(step) - from_y;
+            let veil = material.veil.as_ref();
+            let under = veil.map(|veil| veil.shares(down, through.size[1]));
             for (x, (cell, wide)) in near.columns.clone().zip(rows.0.iter_mut().zip(rows.1)) {
                 let inside = through.inside((px(x) + 0.5) * px(step) - from_x, down);
-                let [sharp, share] = blurs.shares(inside);
+                let [sharp, share] = under.unwrap_or_else(|| blurs.shares(inside));
                 *cell = toward(*cell, *wide, share / (1.0 - sharp).max(0.01));
                 let [.., last] = cell;
                 *last = sharp;
@@ -334,15 +352,15 @@ impl Soft {
         let wide = small + 2 * margin;
         self.halo.clear();
         self.halo.reserve(wide * (rows + 2 * margin));
-        self.beyond(seen, 0, fine, margin);
+        self.beyond(seen, false, fine, margin);
         for y in 0..rows {
             let rows = y * fine..(y + 1) * fine;
-            let [first, last] = self.rows.ends(seen, rows.clone(), self.step);
+            let [first, last] = seen.ends(rows.clone());
             self.halo.extend(std::iter::repeat_n(first, margin));
             seen.shrunk(rows, fine, 0..small, &mut self.rows.sums, &mut self.halo);
             self.halo.extend(std::iter::repeat_n(last, margin));
         }
-        self.beyond(seen, self.height - 1, fine, margin);
+        self.beyond(seen, true, fine, margin);
         let Rows { line: cells, .. } = &mut self.rows;
         blur(&mut self.halo, &mut self.spare, cells, wide, sigma);
         let beyond = px(margin * times);
@@ -362,16 +380,19 @@ impl Soft {
         }
     }
 
-    /// Adds `margin` rows to the halo that repeat row `y` of the small picture. A cell of the halo
-    /// stands for `fine` pixels.
-    fn beyond(&mut self, seen: &Seen<'_>, y: usize, fine: usize, margin: usize) {
-        let rows = y * self.step..(y + 1) * self.step;
-        let [first, last] = self.rows.ends(seen, rows.clone(), self.step);
+    /// Adds `margin` rows to the halo that repeat the first or the `last` row of the ground. A cell
+    /// of the halo stands for `fine` pixels.
+    fn beyond(&mut self, seen: &Seen<'_>, last: bool, fine: usize, margin: usize) {
+        let seen = Seen {
+            ground: seen.ground.outermost(last),
+            ..*seen
+        };
+        let [first, last] = seen.ends(0..1);
         let Rows { line, sums, .. } = &mut self.rows;
         line.clear();
         line.extend(std::iter::repeat_n(first, margin));
         let count = seen.ground.width.div_ceil(fine);
-        seen.shrunk(rows, fine, 0..count, sums, line);
+        seen.shrunk(0..1, fine, 0..count, sums, line);
         line.extend(std::iter::repeat_n(last, margin));
         for _ in 0..margin {
             self.halo.extend_from_slice(line);

@@ -307,7 +307,7 @@ pub fn places(folders: &Folders, trash: &Path) -> Vec<Place> {
         place("Home", folders.home.clone(), &icons::HOUSE),
     ];
     for (name, known, icon) in [
-        ("Desktop", Known::Desktop, &icons::APP_WINDOW),
+        ("Desktop", Known::Desktop, &icons::DESKTOP),
         ("Downloads", Known::Downloads, &icons::DOWNLOAD),
         ("Documents", Known::Documents, &icons::FILE_TEXT),
         ("Music", Known::Music, &icons::MUSIC),

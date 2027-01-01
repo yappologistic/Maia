@@ -3,6 +3,7 @@
 
 use crate::glass::State;
 use crate::model::{Look, LookKind};
+use crate::scroll_edge::Side;
 
 /// The places that hold glass, told from those of other painters.
 pub(crate) const MARK: u32 = 0x6c_61_73;
@@ -12,8 +13,13 @@ pub(crate) const MARK: u32 = 0x6c_61_73;
 pub(crate) enum Slot {
     /// A piece of glass.
     Piece(Look),
-    /// The ground of a bar that content goes under: its colour, and how much of it there is.
-    Edge { ground: [f32; 3], share: f32 },
+    /// What lies over the content that goes under a bar at `side`: the colour of its ground, and
+    /// whether it ends at a line.
+    Edge {
+        ground: [f32; 3],
+        side: Side,
+        hard: bool,
+    },
 }
 
 const EDGE: u32 = 4;
@@ -57,11 +63,17 @@ impl Slot {
                     State::Hovered => 1,
                     State::Pressed => 2,
                 };
-                let flags = u32::from(look.dark) | u32::from(look.active) << 1;
+                let flags =
+                    u32::from(look.dark) | u32::from(look.active) << 1 | u32::from(look.bar) << 2;
                 let strength = u32::from(byte(look.strength));
-                (kind | state << 3 | flags << 5 | strength << 8, tint)
+                let wishes = u32::from(look.flat) | u32::from(look.strong) << 1;
+                let all = kind | state << 3 | flags << 5 | strength << 8 | wishes << 16;
+                (all, tint)
             }
-            Self::Edge { ground, share } => (EDGE | u32::from(byte(share)) << 8, bytes(ground)),
+            Self::Edge { ground, side, hard } => {
+                let foot = u32::from(side == Side::Bottom);
+                (EDGE | foot << 3 | u32::from(hard) << 4, bytes(ground))
+            }
         };
         [f32::from_bits(first), f32::from_bits(second), 0.0, 0.0]
     }
@@ -78,7 +90,12 @@ impl Slot {
             _ => {
                 return Self::Edge {
                     ground: color(second),
-                    share: strength,
+                    side: if first >> 3 & 1 == 1 {
+                        Side::Bottom
+                    } else {
+                        Side::Top
+                    },
+                    hard: first >> 4 & 1 == 1,
                 };
             }
         };
@@ -92,6 +109,9 @@ impl Slot {
             dark: first >> 5 & 1 == 1,
             dusk: first >> 5 & 1 == 1,
             active: first >> 6 & 1 == 1,
+            bar: first >> 7 & 1 == 1,
+            flat: first >> 16 & 1 == 1,
+            strong: first >> 17 & 1 == 1,
             strength,
         })
     }

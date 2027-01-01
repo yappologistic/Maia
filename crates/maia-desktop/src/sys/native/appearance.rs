@@ -9,6 +9,10 @@ pub(crate) fn follow(watch: &Watch, _: Option<String>, _: &Folders, wake: &Wake)
     let mut changes = Changes::default();
     while watch.put(now(), wake) {
         changes.wait();
+        // What is set of dates comes with the same word.
+        if maia_base::time::read_way() {
+            wake.wake();
+        }
     }
 }
 

@@ -12,7 +12,7 @@ use maia_media::thumbnail::Thumbnail;
 use maia_ui::{Look, file_sign, folder_sign, icons, style};
 use rune::{El, Pixels, SurfaceFit};
 
-use super::pictures::time_of;
+use super::pictures::{Wears, time_of};
 use crate::app::App;
 use crate::list::label_color;
 use crate::place;
@@ -49,18 +49,30 @@ fn sign_on(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32, on_accent:
     }
     let pictures = &app.engines.pictures;
     let path = tab.path_of(id).unwrap_or_default();
-    let themed = || {
-        let on = app.settings.system_icons;
+    let wears = app.wears();
+    let themed = |label| {
         let room = icon_room(look, size);
-        on.then(|| pictures.icon_of(&app.engines.catalogue, item, &path, room))
-            .flatten()
-            .map(|icon| icon_in(&icon, size, room, pictures.density()))
+        let size_and_label = (room, label);
+        let icon = pictures.icon_of(wears, &app.engines.catalogue, item, &path, size_and_label)?;
+        Some(icon_in(&icon, size, room, pictures.density()))
     };
+    let thumbnail = (!item.is_folder())
+        .then(|| small_picture(app, tab, item, &path, size))
+        .flatten();
+    if thumbnail.is_none() {
+        let room = icon_room(look, size);
+        if let Some(icon) = pictures.icon_of_link(wears, item, &path, room) {
+            return icon_in(&icon, size, room, pictures.density()).a11y_hidden();
+        }
+    }
     let sign = if item.is_folder() {
-        let tint = app.engines.tags.leading(&path);
-        let tint = tint.and_then(|tag| label_color(look, &tag));
-        // A folder that was given a colour shows it, which no icon of a theme can.
-        if let Some(icon) = themed().filter(|_| tint.is_none()) {
+        let tag = app.engines.tags.leading(&path);
+        let tint = tag.as_ref().and_then(|tag| label_color(look, tag));
+        let label = tag.and_then(|tag| maia_fs::tags::label(&tag));
+        // A folder that was given a colour shows it, which no icon of a theme can. The Finder has
+        // its own way.
+        let can_show = tint.is_none() || matches!(wears, Wears::Finder { .. });
+        if let Some(icon) = can_show.then(|| themed(label)).flatten() {
             icon
         } else {
             // The usual one is in the accent, and would not be seen on it.
@@ -68,9 +80,9 @@ fn sign_on(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32, on_accent:
             folder_sign(look, size, tint, folder_icon(app, tab, &path))
         }
     } else {
-        match small_picture(app, tab, item, &path, size) {
+        match thumbnail {
             Some(thumbnail) => picture(app, &thumbnail, item.kind(), size),
-            _ => themed().unwrap_or_else(|| {
+            _ => themed(None).unwrap_or_else(|| {
                 if on_accent {
                     let sign = rune::icon(signs::of_kind(item.kind()).icon, size);
                     return sign.color(look.colors.on_selected);
@@ -79,10 +91,16 @@ fn sign_on(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32, on_accent:
             }),
         }
     };
-    let sign = if item.is_link() && size > ROW {
-        sign.child(link_badge(look, size, item.is_broken()))
-    } else {
-        sign
+    let badge = (item.is_link() && matches!(wears, Wears::Finder { .. }))
+        .then(|| app.system_sign(&SystemIcon::Link, size))
+        .flatten();
+    let sign = match badge {
+        // It is as large as the icon and lies over it.
+        Some(badge) => sign.child(badge.pin(Some(0.0), None, None, Some(0.0))),
+        None if item.is_link() && size > ROW => {
+            sign.child(link_badge(look, size, item.is_broken()))
+        }
+        None => sign,
     };
     // What it says is in the name and the type.
     sign.a11y_hidden()
@@ -253,12 +271,16 @@ impl App {
         can::OWN_LOOK && self.settings.system_icons
     }
 
+    /// Whose icons files, folders and drives have in the window as it is.
+    pub fn wears(&self) -> Wears {
+        Wears::of(&self.settings, self.look.colors.dark)
+    }
+
     /// The icon that the system has for `asked`, where those are wanted and it is there.
     fn system_sign(&self, asked: &SystemIcon, size: f32) -> Option<El> {
         let pictures = &self.engines.pictures;
-        let on = self.has_system_signs();
         let room = icon_room(&self.look, size);
-        let icon = on.then(|| pictures.system_icon(asked, room)).flatten()?;
+        let icon = pictures.icon_worn(self.wears(), asked, room)?;
         Some(icon_in(&icon, size, room, pictures.density()).a11y_hidden())
     }
 

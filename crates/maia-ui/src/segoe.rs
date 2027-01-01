@@ -150,7 +150,7 @@ const SIGNS: &[(&Icon, char)] = &[
 ];
 
 /// What was read out of the font, by the names of Maia's signs. It is kept until Maia ends.
-static READ: OnceLock<HashMap<&'static str, Icon>> = OnceLock::new();
+static READ: OnceLock<Kept> = OnceLock::new();
 
 /// The places in the font to read, in the order in which [`keep`] takes the outlines.
 pub fn codes() -> Vec<char> {
@@ -170,20 +170,29 @@ pub fn is_read() -> bool {
 /// Takes the outlines of [`codes`], each as the `d` of a path in a square of `side` units. Only
 /// the first ones are kept: what is drawn lives as long as Maia.
 pub fn keep(outlines: Vec<Option<String>>, side: f32) {
-    READ.get_or_init(|| {
-        let known = SIGNS.iter().zip(outlines);
-        known
-            .filter_map(|((ours, _), outline)| {
-                let body = format!(r#"<path fill="currentColor" d="{}"/>"#, outline?);
-                let sign = Icon {
-                    name: ours.name,
-                    view: side,
-                    body: body.leak(),
-                };
-                Some((ours.name, sign))
-            })
-            .collect()
-    });
+    READ.get_or_init(|| kept(SIGNS.iter().map(|(ours, _)| *ours), outlines, side));
+}
+
+/// Signs of a system by the names of those of Maia.
+pub(crate) type Kept = HashMap<&'static str, Icon>;
+
+/// Each of `ours` that has an outline, drawn as that says in a square of `side` units.
+pub(crate) fn kept(
+    ours: impl Iterator<Item = &'static Icon>,
+    outlines: Vec<Option<String>>,
+    side: f32,
+) -> Kept {
+    ours.zip(outlines)
+        .filter_map(|(ours, outline)| {
+            let body = format!(r#"<path fill="currentColor" d="{}"/>"#, outline?);
+            let sign = Icon {
+                name: ours.name,
+                view: side,
+                body: body.leak(),
+            };
+            Some((ours.name, sign))
+        })
+        .collect()
 }
 
 /// Shows them in place of Maia's, or Maia's again.

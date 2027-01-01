@@ -13,16 +13,18 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use maia_base::paths::Known;
 use maia_base::{Wake, can};
+use maia_config::Settings;
 use maia_desktop::mime::{Catalogue, Shape};
 use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
 use maia_media::icons::{
-    GenericNames, Icon, IconFolders, IconNames, Icons, SystemIcon, configured_theme, pixels_for,
+    self, GenericNames, IconFolders, IconNames, Icons, SystemIcon, configured_theme, pixels_for,
     special_folders,
 };
 use maia_media::thumbnail::{
     Maker, Sources, Thumbnail, Thumbnails, USUAL_BUDGET, Wanted, side_for,
 };
+use maia_ui::Style;
 use rune::Pixels;
 
 use super::signs::ROW;
@@ -30,6 +32,7 @@ use super::textures::Textures;
 use crate::app::App;
 use crate::engines::Surroundings;
 use crate::list::Mode;
+use crate::manner;
 use crate::panels::Id;
 use crate::views::stack;
 
@@ -115,6 +118,48 @@ pub struct Pictures {
     generation: u64,
 }
 
+/// Whose icons files, folders and drives have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wears {
+    /// Maia's signs.
+    Ours,
+    /// Those of the theme of the desktop.
+    Theme,
+    /// Those of the system, in Maia's own style and in that of Windows.
+    System,
+    /// Those of the Finder, for a dark window or a light one.
+    Finder { dark: bool },
+}
+
+impl Wears {
+    /// What `settings` ask for in a window that is `dark` or not.
+    pub fn of(settings: &Settings, dark: bool) -> Self {
+        match manner::worn(settings) {
+            Style::Mac if settings.mac_icons => Self::Finder { dark },
+            Style::Mac => Self::Ours,
+            _ if !settings.system_icons => Self::Ours,
+            _ if can::OWN_LOOK => Self::System,
+            _ => Self::Theme,
+        }
+    }
+}
+
+/// Letters of the ending of a name that says of what kind something is, at most.
+const ENDING: usize = 24;
+
+/// The ending of `name` in small letters, without the dot; empty when there is none that could say
+/// a kind.
+fn ending(name: &str) -> String {
+    let end = name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty());
+    let end = end.map_or("", |(_, end)| end);
+    let is_one = end.len() <= ENDING && !end.contains(char::is_whitespace);
+    if is_one {
+        end.to_lowercase()
+    } else {
+        String::new()
+    }
+}
+
 /// Marks the pictures of the page of a tab, apart from those of its list.
 const COVERS: u64 = 1 << 62;
 /// Marks those of the dialog that is open.
@@ -182,17 +227,32 @@ impl Pictures {
         side_for(size * self.density)
     }
 
-    /// The icon of the theme or of the system for an item at `path`, `None` as long as it is not there.
+    /// The icon that an item at `path` has in the set that is worn, `None` as long as there is none
+    /// and Maia's sign stands for it. `label` is the place of its colour label, which only the
+    /// folders of the Finder show.
     pub fn icon_of(
+        &self,
+        wears: Wears,
+        catalogue: &Catalogue,
+        item: &Item<'_>,
+        path: &Path,
+        (size, label): (f32, Option<usize>),
+    ) -> Option<Pixels> {
+        match wears {
+            Wears::Ours => None,
+            Wears::Theme => self.icon_of_theme(catalogue, item, path, size),
+            Wears::System => self.icon_of_system(item, path, size),
+            Wears::Finder { dark } => self.icon_of_finder(item, path, (size, label), dark),
+        }
+    }
+
+    fn icon_of_theme(
         &self,
         catalogue: &Catalogue,
         item: &Item<'_>,
         path: &Path,
         size: f32,
     ) -> Option<Pixels> {
-        if can::OWN_LOOK {
-            return self.icon_of_system(item, path, size);
-        }
         let names = self.names.as_ref()?;
         let names = if item.is_folder() {
             IconNames::of_folder(path, item.is_link(), &names.special)
@@ -209,18 +269,82 @@ impl Pictures {
     fn icon_of_system(&self, item: &Item<'_>, path: &Path, size: f32) -> Option<Pixels> {
         if item.is_folder() {
             let place = self.known_at(path).map(SystemIcon::Place);
-            return self.system_icon(&place.unwrap_or(SystemIcon::Folder), size);
+            return self.icon_worn(Wears::System, &place.unwrap_or(SystemIcon::Folder), size);
         }
         let name = item.text();
         let end = name.rsplit_once('.').map_or("", |(_, end)| end);
         let end = end.to_lowercase();
         let own = matches!(end.as_str(), "exe" | "lnk").then(|| {
             let icon = SystemIcon::Own(path.to_owned(), time_of(item.modified()));
-            self.system_icon(&icon, size)
+            self.icon_worn(Wears::System, &icon, size)
         });
         // What brings its own shows that of its kind until it is there.
         own.flatten()
-            .or_else(|| self.system_icon(&SystemIcon::Kind(end), size))
+            .or_else(|| self.icon_worn(Wears::System, &SystemIcon::Kind(end), size))
+    }
+
+    /// The icon that the Finder shows for an item at `path`. Until the one of this very thing is
+    /// drawn there is the one that all of its kind have.
+    fn icon_of_finder(
+        &self,
+        item: &Item<'_>,
+        path: &Path,
+        (size, label): (f32, Option<usize>),
+        dark: bool,
+    ) -> Option<Pixels> {
+        let wears = Wears::Finder { dark };
+        let of = |asked: SystemIcon| self.icon_worn(wears, &asked, size);
+        let end = ending(&item.text());
+        if !item.is_folder() {
+            let is_program = end.is_empty() && item.is_program();
+            let own = of(if is_program {
+                SystemIcon::Program
+            } else {
+                SystemIcon::Kind(end)
+            });
+            return own.or_else(|| of(SystemIcon::Kind(String::new())));
+        }
+        let own = SystemIcon::Own(path.to_owned(), time_of(item.modified()));
+        let own = of(own);
+        if let Some(known) = self.known_at(path) {
+            let own = own.or_else(|| of(SystemIcon::Place(known)));
+            return own.or_else(|| of(SystemIcon::Folder));
+        }
+        // An application is no plain folder, not even for a moment.
+        let is_application = end == "app";
+        let own = own.or_else(|| {
+            let label = label.filter(|_| !is_application);
+            let labelled = label.and_then(|label| of(SystemIcon::Labelled(end.clone(), label)));
+            labelled.or_else(|| of(SystemIcon::Package(end)))
+        });
+        own.or_else(|| (!is_application).then(|| of(SystemIcon::Folder))?)
+    }
+
+    /// The icon that the Finder shows for `item` at `path` when that leads elsewhere, with the arrow
+    /// on it. `None` for anything else, and until it is drawn.
+    pub fn icon_of_link(
+        &self,
+        wears: Wears,
+        item: &Item<'_>,
+        path: &Path,
+        size: f32,
+    ) -> Option<Pixels> {
+        (item.is_link() && matches!(wears, Wears::Finder { .. })).then_some(())?;
+        let own = SystemIcon::Own(path.to_owned(), time_of(item.modified()));
+        self.icon_worn(wears, &own, size)
+    }
+
+    /// The icon that the system has for `asked`, in the set that is worn. `None` as long as it is
+    /// not there, and where that set is not of the system.
+    pub fn icon_worn(&self, wears: Wears, asked: &SystemIcon, size: f32) -> Option<Pixels> {
+        let side = pixels_for(size * self.density);
+        let icon = match wears {
+            Wears::Ours | Wears::Theme => None,
+            Wears::System => self.icons.of_system(asked, side),
+            Wears::Finder { dark } => self.icons.of_system_soon(asked, side, dark),
+        };
+        let icons::Icon { id, pixels } = icon?;
+        Some(self.textures.of(id, &pixels))
     }
 
     /// Which of the folders that everybody has the person has at `path`, as far as that is read.
@@ -229,17 +353,10 @@ impl Pictures {
         known.find(|(folder, _)| folder == path).map(|(_, it)| *it)
     }
 
-    /// The icon that the system has for `asked`, `None` as long as it is not there.
-    pub fn system_icon(&self, asked: &SystemIcon, size: f32) -> Option<Pixels> {
-        let side = pixels_for(size * self.density);
-        let Icon { id, pixels } = self.icons.of_system(asked, side)?;
-        Some(self.textures.of(id, &pixels))
-    }
-
     /// The icon with one of `names`, such as an application has, `None` as long as it is not
     /// there.
     pub fn icon(&self, names: &IconNames, size: f32) -> Option<Pixels> {
-        let Icon { id, pixels } = self.icons.get(names, pixels_for(size * self.density))?;
+        let icons::Icon { id, pixels } = self.icons.get(names, pixels_for(size * self.density))?;
         Some(self.textures.of(id, &pixels))
     }
 
@@ -459,7 +576,8 @@ impl App {
         for seen in pictures.seen.values_mut() {
             seen.asked = None;
         }
-        if !self.settings.system_icons || pictures.names.is_some() || pictures.reading.is_some() {
+        let is_ours = Wears::of(&self.settings, false) == Wears::Ours;
+        if is_ours || pictures.names.is_some() || pictures.reading.is_some() {
             return;
         }
         let folders = self.engines.around.folders.clone();
@@ -478,7 +596,9 @@ impl App {
                 generic: GenericNames::read(&data),
                 special: special_folders(&folders.home, &folders.config, trash),
                 known: known.collect(),
-                theme: configured_theme(&tools, &folders.config),
+                theme: can::ICON_THEMES
+                    .then(|| configured_theme(&tools, &folders.config))
+                    .flatten(),
             }
         });
         self.engines.pictures.reading = Some(reading);
@@ -488,6 +608,63 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::Stage;
+
+    #[test]
+    fn icons_of_the_finder_come_with_the_style_of_macos_alone() {
+        let usual = Settings::default();
+        let mut other = Settings::default();
+        other.system_icons = true;
+        let of_others = if can::OWN_LOOK {
+            Wears::System
+        } else {
+            Wears::Theme
+        };
+        for played in [None, Some(Style::Windows), Some(Style::Mac)] {
+            manner::play(played);
+            assert_eq!(Wears::of(&usual, true), Wears::Ours, "{played:?}");
+            assert_eq!(Wears::of(&other, true), of_others, "{played:?}");
+        }
+        for dark in [true, false] {
+            let mut style = other.clone();
+            style.mac_style = true;
+            assert_eq!(Wears::of(&style, dark), Wears::Finder { dark });
+            style.mac_icons = false;
+            assert_eq!(Wears::of(&style, dark), Wears::Ours);
+            manner::play(Some(Style::Windows));
+            assert_eq!(Wears::of(&style, dark), of_others, "it has no such style");
+            manner::play(Some(Style::Mac));
+        }
+        manner::play(None);
+    }
+
+    /// On macOS no desktop could answer, and a program that starts while Maia itself does may crash,
+    /// which macOS then says of Maia.
+    #[test]
+    fn a_desktop_is_asked_for_its_icon_theme_only_where_it_has_one() {
+        let mut stage = Stage::new(&["a.txt"]);
+        let (_, asked) = stage.noting("gsettings");
+        stage.app().settings.system_icons = true;
+        stage.app().settings_changed();
+        stage.rest();
+        assert!(stage.app().engines.pictures.names.is_some());
+        assert_eq!(asked.exists(), can::ICON_THEMES);
+    }
+
+    #[test]
+    fn an_ending_is_what_can_say_a_kind() {
+        for (name, end) in [
+            ("a.TXT", "txt"),
+            ("a.tar.gz", "gz"),
+            (".profile", ""),
+            ("Makefile", ""),
+            ("a.", ""),
+            ("1. What to do", ""),
+            ("a.a-very-long-ending-of-nothing", ""),
+        ] {
+            assert_eq!(ending(name), end, "{name}");
+        }
+    }
 
     #[test]
     fn times_before_1970_are_times_too() {

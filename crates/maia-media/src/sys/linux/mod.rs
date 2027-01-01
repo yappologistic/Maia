@@ -5,7 +5,8 @@ mod trust;
 
 use std::path::{Path, PathBuf};
 
-use crate::icons::SystemIcon;
+use crate::font::trace::Mask;
+use crate::icons::{SystemIcon, Without};
 use crate::pixels::Pixels;
 
 #[expect(
@@ -77,8 +78,17 @@ pub(crate) mod facts {
 }
 
 /// The desktop has a theme for them.
-pub(crate) fn icon(_: &SystemIcon, _: u32) -> Option<Pixels> {
-    None
+pub(crate) fn icon(asked: &SystemIcon, _: u32, _: bool) -> Result<Pixels, Without> {
+    match asked {
+        // No desktop has one that goes over others.
+        SystemIcon::Link => Err(Without::Plain),
+        _ => Err(Without::Later),
+    }
+}
+
+/// The desktop has a theme for those too.
+pub(crate) fn symbols(_: &[&str]) -> Vec<Option<Mask>> {
+    vec![]
 }
 
 pub(crate) fn sign_fonts() -> Vec<PathBuf> {

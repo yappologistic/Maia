@@ -2,7 +2,7 @@
 
 use std::f32::consts::{FRAC_1_SQRT_2, FRAC_2_PI};
 
-use crate::model::{Material, RIM, RIM_EDGE, RIM_FALL};
+use crate::model::{Material, Rim};
 
 /// A corner that is smooth begins this many radii away from where its sides would meet.
 const SMOOTH: f32 = 1.528_664_8;
@@ -77,9 +77,7 @@ pub(crate) struct Lens {
     pub depth: f32,
     pub reach: f32,
     pub scale: f32,
-    pub light: f32,
-    /// Whether light lies all around.
-    pub around: bool,
+    pub rim: Rim,
 }
 
 impl Lens {
@@ -88,8 +86,7 @@ impl Lens {
             depth: material.lens_depth * scale,
             reach: material.lens_reach * scale,
             scale,
-            light: material.rim.share,
-            around: material.rim.around,
+            rim: material.rim,
         }
     }
 
@@ -104,15 +101,22 @@ impl Lens {
 
     /// How much light lies on a straight rim at `depth`, from 0 to 1.
     pub(crate) fn light(&self, depth: f32) -> f32 {
+        let Rim {
+            share,
+            width,
+            edge,
+            fall,
+            ..
+        } = self.rim;
         let points = depth / self.scale;
-        let inside = ((RIM - points) * self.scale + 0.5).clamp(0.0, 1.0);
-        self.light * inside * (RIM_EDGE - RIM_FALL * points.max(0.0)).max(0.0)
+        let inside = ((width - points) * self.scale + 0.5).clamp(0.0, 1.0);
+        share * inside * (edge - fall * points.max(0.0)).max(0.0)
     }
 
     /// How much of it there is where the rim faces `out`: in the corners that light falls on, and
     /// in the other two.
     pub(crate) fn facing(&self, [across, down]: [f32; 2]) -> [f32; 2] {
-        if self.around {
+        if self.rim.around {
             return [1.0; 2];
         }
         [across + down, across - down].map(|toward| {

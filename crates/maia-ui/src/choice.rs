@@ -165,7 +165,7 @@ fn mac_switch<S: 'static>(
     let [long, high] = KNOB;
     // A little higher than it looks, so that it is hit.
     let over = (mac::REGULAR - height) / 2.0;
-    let ground = if on { c.lit } else { look.mac_track() };
+    let ground = if on { look.mac_box() } else { look.mac_track() };
     let track = rune::el()
         .pin(Some(0.0), Some(over), None, None)
         .size(width, height)
@@ -176,7 +176,9 @@ fn mac_switch<S: 'static>(
         .pin(Some(from), Some(over + INSET), None, None)
         .size(long, high)
         .radius(look.within(height / 2.0, INSET))
-        .fill(look.mac_knob())
+        .fill(look.mac_knob());
+    let knob = look
+        .mac_outlined(knob, look.mac_pulled())
         .shadow(1.0, 4.0, c.shadow.alpha(0.2));
     let whole = rune::el()
         .key(key)

@@ -1,5 +1,4 @@
-//! The files of a release and the sums that they must have, for the systems where Maia updates
-//! itself.
+//! The files of a release and the sums that they must have.
 
 use serde::Deserialize;
 
@@ -85,6 +84,14 @@ pub(crate) fn wanted(release: &Release, file: &Download, fetch: &Fetch) -> Resul
 pub(crate) fn sum(text: &str) -> Option<String> {
     let fits = text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit());
     fits.then(|| text.to_ascii_lowercase())
+}
+
+/// The bytes of a sum as the releases write it.
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    let digit = |half: u8| char::from_digit(half.into(), 16).unwrap_or_default();
+    let digits = bytes.iter().flat_map(|byte| [byte >> 4, byte & 15]);
+    digits.map(digit).collect()
 }
 
 /// The sum that a list as `sha256sum` writes it has for the file called `name`.

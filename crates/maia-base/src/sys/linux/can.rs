@@ -28,8 +28,6 @@ pub const MAIL_FILES: bool = true;
 pub const PRINTERS: bool = true;
 /// Maia may choose which program always opens a kind of file.
 pub const SET_PROGRAMS: bool = true;
-/// Maia puts a newer version in its own place. Elsewhere it shows where to get it.
-pub const UPDATE_ITSELF: bool = true;
 /// The system has a list of programs of its own to open a file with.
 pub const LIST_OF_PROGRAMS: bool = false;
 /// The desktop has a set of icons for files that programs take theirs from.
@@ -64,6 +62,9 @@ pub const SYSTEM_PROPERTIES: bool = false;
 pub const RUN_AS_ADMINISTRATOR: bool = false;
 /// The newer version is put in place only when Maia has closed.
 pub const UPDATE_ON_LEAVING: bool = false;
+/// The system takes every version of Maia for another program, and can ask again for what the one
+/// before was allowed.
+pub const ASKS_AFTER_UPDATE: bool = false;
 /// The window can be changed with the keys in the midst of a drag, which only one of the system's
 /// own outlives.
 pub const SWITCH_IN_DRAG: bool = false;

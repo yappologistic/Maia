@@ -4,6 +4,7 @@
 mod draw;
 #[cfg(test)]
 mod tests;
+pub(crate) mod trace;
 mod unpack;
 
 use std::borrow::Cow;
@@ -165,7 +166,14 @@ pub fn system_signs(codes: &[char]) -> Vec<Option<String>> {
     all
 }
 
-/// The square that [`system_signs`] are in.
+/// The signs that the system draws itself for the buttons of its programs: for each of `names` its
+/// outline as [`system_signs`] has them, `None` for those that this system does not have. Blocks.
+pub fn system_symbols(names: &[&str]) -> Vec<Option<String>> {
+    let outline = |mask: Option<trace::Mask>| trace::outline(&mask?, SIGN);
+    sys::symbols(names).into_iter().map(outline).collect()
+}
+
+/// The square that [`system_signs`] and [`system_symbols`] are in.
 pub const SIGN: f32 = 1000.0;
 
 fn signs(path: &Path, codes: &[char]) -> Option<Vec<Option<String>>> {

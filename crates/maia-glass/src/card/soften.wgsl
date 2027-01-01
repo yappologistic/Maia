@@ -78,7 +78,11 @@ fn shrink_again(@builtin(position) at: vec4f) -> @location(0) vec4f {
             let cell = first + (vec2f(f32(x), f32(y)) + 0.5) * wide;
             let place = pass_.grid + cell * pass_.step;
             if any(place < pass_.known.xy) || any(place > pass_.known.zw) {
-                sum += ground_at(place);
+                // Four looks along the edge, as one would miss what repeats there
+                for (var k = 0; k < 4; k++) {
+                    let along = (f32(k) - 1.5) * wide * pass_.step / 4.0;
+                    sum += ground_at(place + along) / 4.0;
+                }
             } else {
                 sum += picture_at(cell).rgb;
             }
@@ -93,6 +97,12 @@ fn blur(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let sigma = max(pass_.sigma, 0.01);
     let weight = -0.5 / (sigma * sigma);
     var sum = picture_at(at.xy).rgb;
+    if sigma < 0.6 {
+        // A bell curve read at so few cells is too narrow: both neighbours count as much as it takes
+        let side = sigma * sigma / (2.0 - 2.0 * sigma * sigma);
+        let both = picture_at(at.xy + pass_.way).rgb + picture_at(at.xy - pass_.way).rgb;
+        return vec4f((sum + both * side) / (1.0 + 2.0 * side), 1.0);
+    }
     var all = 1.0;
     let far = min(ceil(sigma * 3.0), 32.0);
     for (var k = 1.0; k <= far; k += 2.0) {
