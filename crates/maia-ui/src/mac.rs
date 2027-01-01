@@ -382,7 +382,7 @@ impl Look {
             reduce_transparency: self.glass <= 0.0,
             reduce_motion: self.still,
             strength: self.glass,
-            ..Environment::default()
+            active: self.active,
         }
     }
 

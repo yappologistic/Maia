@@ -29,6 +29,9 @@ pub struct Look {
     pub grounded: bool,
     /// How strong the glass is in the manner of macOS, from 0, where nothing is seen through it, to 1.
     pub glass: f32,
+    /// Whether the window is the one being worked in. Only the manner of macOS draws the others in
+    /// another way.
+    pub active: bool,
     /// Room in rows, as a multiple of the usual.
     pub room: f32,
 }
@@ -45,6 +48,7 @@ impl Look {
             tooltips: true,
             grounded: false,
             glass: 0.0,
+            active: true,
             room: 1.0,
         }
     }

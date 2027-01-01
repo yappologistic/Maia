@@ -28,6 +28,9 @@ pub struct Ground {
     through: bool,
     /// Whether the window has the keyboard.
     front: bool,
+    /// Whether a picture shows it behind another, whatever the window it is drawn in says.
+    #[cfg(any(test, feature = "pictures"))]
+    pub posed_behind: bool,
     /// Whether the system rounds the window as one with a toolbar.
     round: bool,
 }
@@ -40,6 +43,8 @@ impl Default for Ground {
             there: Cell::new(false),
             through: false,
             front: true,
+            #[cfg(any(test, feature = "pictures"))]
+            posed_behind: false,
             round: false,
         }
     }
@@ -64,6 +69,11 @@ impl Ground {
             _ => Behind::Material,
         };
         self.through.then_some((behind, settings.window_colour))
+    }
+
+    /// Whether the window has the keyboard.
+    pub fn is_in_front(&self) -> bool {
+        self.front
     }
 
     /// Whether a material was chosen and there is none.
@@ -97,7 +107,12 @@ impl App {
 
     /// The window has the keyboard, or lost it.
     pub fn in_front(&mut self, front: bool) {
-        self.ground.front = front;
+        #[cfg(any(test, feature = "pictures"))]
+        let front = front && !self.ground.posed_behind;
+        let is_new = std::mem::replace(&mut self.ground.front, front) != front;
+        if is_new && self.look.is_mac() {
+            self.look = Rc::new(self.dressed(self.theme()));
+        }
     }
 
     /// The ink of the name of what the window shows, and of the system's own buttons. In the manner

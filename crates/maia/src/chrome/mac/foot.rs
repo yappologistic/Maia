@@ -3,7 +3,7 @@
 use maia_ui::{Slider, line};
 use rune::{El, Tx};
 
-use super::{SMALL, rule};
+use super::{SMALL, rule, said_ink};
 use crate::app::App;
 use crate::chrome::foot::{Said, said_of};
 use crate::chrome::path;
@@ -52,7 +52,7 @@ pub fn foot(app: &App, panel: &Panel, wide: f32) -> El {
             .items_center()
     };
     let words = waiting.unwrap_or_else(|| {
-        line(words, SMALL, c.quiet)
+        line(words, SMALL, said_ink(look, c.quiet))
             .truncate()
             .shrink()
             .min_w(0.0)
