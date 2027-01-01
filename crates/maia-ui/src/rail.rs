@@ -3,6 +3,7 @@
 use rune::{El, FocusGroupAxis, Icon, ScrollSpec};
 
 use crate::look::Look;
+use crate::mac;
 use crate::show::line;
 use crate::style;
 
@@ -29,6 +30,9 @@ impl Part {
     /// The element; `wide` with its name.
     pub fn el(self, look: &Look, wide: bool) -> El {
         let c = &look.colors;
+        if look.is_mac() {
+            return self.mac_el(look, wide);
+        }
         let ink = match (self.on, self.faint) {
             (true, _) => c.ink,
             (false, true) => c.faint,
@@ -67,6 +71,41 @@ impl Part {
     }
 }
 
+impl Part {
+    /// The same as a row of a sidebar of macOS.
+    fn mac_el(self, look: &Look, wide: bool) -> El {
+        let there = look.resting();
+        let (on, c) = (self.on, &there.colors);
+        let ink = match (on, self.faint) {
+            (true, _) => c.on_selected,
+            (false, true) => c.faint,
+            (false, false) => c.ink,
+        };
+        let sign = rune::icon(self.icon, 15.0).color(ink);
+        let sign = rune::row().size(16.0, 16.0).center().child(sign);
+        let row = rune::row()
+            .key(self.key)
+            .w_full()
+            .h(mac::SIDE)
+            .gap(9.0)
+            .items_center()
+            .role("tab")
+            .a11y_selected(on)
+            .focus_selected(on)
+            .radius(look.within(mac::SELECTION, 0.0));
+        let row = look.takes_keys(if on { row.fill(c.selected) } else { row });
+        if !wide {
+            return look.told(row.justify_center().child(sign), &self.name, &[]);
+        }
+        row.pl(11.0)
+            .pr(10.0)
+            .label(self.name.clone())
+            .child(sign)
+            .child(line(self.name, look.label(), ink).grow(1.0).min_w(0.0))
+            .child(line(self.end, look.caption(), if on { ink } else { c.quiet }).a11y_hidden())
+    }
+}
+
 /// The rail that `parts` are in, `wide` points wide. Tab goes to the one that is shown and then past the rail; the
 /// arrows go from part to part.
 pub fn rail(look: &Look, key: &str, label: &str, wide: f32, parts: Vec<El>) -> El {
@@ -74,8 +113,8 @@ pub fn rail(look: &Look, key: &str, label: &str, wide: f32, parts: Vec<El>) -> E
         .key(key.to_owned())
         .w(wide)
         .h_full()
-        .padding(8.0)
-        .gap(2.0)
+        .padding(if look.is_mac() { mac::AROUND } else { 8.0 })
+        .gap(if look.is_mac() { 0.0 } else { 2.0 })
         .role("tablist")
         .label(label)
         .focus_group()
@@ -83,6 +122,8 @@ pub fn rail(look: &Look, key: &str, label: &str, wide: f32, parts: Vec<El>) -> E
         .scroll(ScrollSpec::default())
         .children(parts);
     // In the manner of Windows the parts stand on the same ground as what they are of.
-    let edge = (!look.is_windows()).then(|| rune::el().w(1.0).h_full().fill(look.colors.line));
+    // So they do in that of macOS, on glass.
+    let edge = (!look.is_windows() && !look.is_mac())
+        .then(|| rune::el().w(1.0).h_full().fill(look.colors.line));
     rune::row().h_full().child(parts).children(edge)
 }

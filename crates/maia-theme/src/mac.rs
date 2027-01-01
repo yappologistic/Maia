@@ -128,6 +128,14 @@ fn moved(color: Color, times: f32, more: f32) -> Color {
     Color::srgb_u8(part(red), part(green), part(blue))
 }
 
+/// The button that closes a window, where its window is in front.
+const CLOSES: Tone = Tone([0xff5c5f, 0xff5c5f, 0xe9152d, 0xff6165]);
+
+/// The colour of the button that closes a window of macOS, in a window with these `colors`.
+pub fn closing_light(colors: &Colors) -> Color {
+    CLOSES.at(usize::from(colors.dark) + 2 * usize::from(colors.strong))
+}
+
 /// `ground` as little darker as it takes for white text on it.
 fn under_white(ground: Color) -> Color {
     // A step is less than anybody sees.

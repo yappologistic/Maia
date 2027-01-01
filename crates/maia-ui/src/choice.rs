@@ -338,6 +338,8 @@ pub const LISTS: &str = "lists";
 
 /// How high a choice in such a list is.
 const CHOICE: f32 = 28.0;
+/// The ground of the arrows of a list on a card of macOS.
+const ROUND: f32 = 20.0;
 
 /// One of many, in a list that opens under the field.
 pub struct Select<'a> {
@@ -348,6 +350,7 @@ pub struct Select<'a> {
     at: Option<usize>,
     open: bool,
     width: f32,
+    on_card: bool,
 }
 
 impl<'a> Select<'a> {
@@ -369,6 +372,7 @@ impl<'a> Select<'a> {
             at,
             open: false,
             width: 180.0,
+            on_card: false,
         }
     }
 
@@ -383,6 +387,13 @@ impl<'a> Select<'a> {
     #[must_use]
     pub fn width(mut self, points: f32) -> Self {
         self.width = points;
+        self
+    }
+
+    /// It stands at the end of a row on a card. On macOS only its arrows have a ground there.
+    #[must_use]
+    pub fn on_card(mut self) -> Self {
+        self.on_card = true;
         self
     }
 
@@ -442,6 +453,9 @@ impl<'a> Select<'a> {
         let c = &look.colors;
         let now = self.at.and_then(|at| self.names.get(at));
         let now = now.cloned().unwrap_or_default();
+        if self.on_card && look.is_mac() {
+            return self.mac_field_on_card(now);
+        }
         // On macOS two arrows say that a list opens over it, and not under it.
         let (sign, ink, beside) = if look.is_mac() {
             (rune::icon(&icons::CHEVRONS_UP_DOWN, 13.0), c.ink, 12.0)
@@ -466,6 +480,33 @@ impl<'a> Select<'a> {
             return look.pushes(field, look.mac_control());
         }
         look.standing(look.answers(field, Some(look.standard())))
+    }
+
+    /// The choice `now` on a card of macOS: its name, and the arrows on a round ground.
+    fn mac_field_on_card(&self, now: String) -> El {
+        let look = self.look;
+        let (c, ground) = (&look.colors, look.mac_control());
+        let arrows = rune::row()
+            .size(ROUND, ROUND)
+            .center()
+            .radius(look.within(ROUND / 2.0, 0.0))
+            .fill(ground.rest)
+            .child(rune::icon(&icons::CHEVRONS_UP_DOWN, 13.0).color(c.ink));
+        let field = rune::row()
+            .key(self.key.clone())
+            .h(look.high())
+            .max_w(self.width.max(200.0))
+            .pl(6.0)
+            .pr(3.0)
+            .gap(12.0)
+            .items_center()
+            .radius(look.corner(style::CONTROL))
+            .role("combobox")
+            .label(format!("{}: {now}", self.label))
+            .expanded(self.open)
+            .child(line(now, look.label(), c.ink).shrink().min_w(0.0))
+            .child(look.mac_outlined(arrows));
+        look.takes_keys(field.press_fill(ground.off))
     }
 
     /// The same in the manner of macOS: what the pointer or the keyboard is at has the ground of what

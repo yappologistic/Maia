@@ -3,10 +3,11 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use rune::{El, Icon, SecretInput, Span, TextEdit, Tx};
+use rune::{Color, El, Icon, SecretInput, Span, TextEdit, Tx};
 
 use crate::icons;
 use crate::look::Look;
+use crate::mac;
 use crate::show::{line, turns};
 use crate::style;
 
@@ -224,8 +225,14 @@ impl<'a> TextField<'a> {
             };
             let field = look.typing(field.pl(9.0).pr(5.0), &self.key, self.wrong, ground);
             if self.on_window && look.is_mac() {
-                // In the sidebar it is round at its ends, and its ground says that it is one.
-                field.radius(look.within(look.high() / 2.0, 0.0))
+                // In the sidebar it is larger and round at its ends, and its ground says that it is
+                // one.
+                let field = field.h(mac::BIG).radius(look.within(mac::BIG / 2.0, 0.0));
+                if c.strong {
+                    field
+                } else {
+                    field.border(0.0, Color::TRANSPARENT)
+                }
             } else {
                 field
             }

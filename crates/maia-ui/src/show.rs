@@ -116,6 +116,9 @@ pub fn chord(keys: &str) -> String {
 
 /// `keys` as they are on a keyboard.
 pub fn key_caps(look: &Look, keys: &[String]) -> El {
+    if look.is_mac() {
+        return keys_at_end(look, keys);
+    }
     let c = &look.colors;
     let cap = |key: &String| {
         rune::row()

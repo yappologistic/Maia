@@ -60,12 +60,13 @@ impl Look {
             rune::el()
                 .pin(Some(INSET), None, Some(INSET), Some(0.0))
                 .h(self.hair())
-                .fill(self.colors.line)
+                .fill(self.mac_parts())
                 .inert()
                 .a11y_hidden()
         });
         row.fill(self.mac_card())
             .corners([top, top, bottom, bottom])
+            .continuous_corners()
             .children(below)
     }
 

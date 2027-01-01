@@ -11,6 +11,7 @@ mod table;
 use rune_core::Color;
 
 pub use accent::{OF_MAC, OF_WINDOWS};
+pub use mac::closing_light;
 pub use table::{Shade, THEMES, Theme};
 
 /// The contrast text has to have, as WCAG AA asks for it.

@@ -2,6 +2,7 @@
 
 pub mod actions;
 pub mod keys;
+mod mac;
 mod own;
 mod signs;
 mod table;

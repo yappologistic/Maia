@@ -341,6 +341,9 @@ impl Look {
     /// it there: what shines through that shines through the field, which would else be a hole.
     pub fn field_on_window(&self) -> Color {
         let c = &self.colors;
+        if self.is_mac() {
+            return self.mac_control().rest;
+        }
         match (c.ground.a < 1.0 && self.is_windows(), c.dark) {
             (false, _) => self.standard(),
             (true, true) => c.ink.alpha(0.07),
