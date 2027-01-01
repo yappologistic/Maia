@@ -36,46 +36,11 @@ pub enum State {
     Pressed,
 }
 
-/// Pieces of glass that belong together. They take one look at what is behind them, which costs
-/// less than one each, and those that come close to each other flow into one.
-#[derive(Clone, Copy, Debug, PartialEq)]
-#[must_use]
-pub struct Group {
-    number: u8,
-    spacing: f32,
-}
-
-impl Group {
-    /// The group with this `number`, which no other group in the window has at the same time.
-    pub const fn new(number: u8) -> Self {
-        Self {
-            number,
-            spacing: 0.0,
-        }
-    }
-
-    /// Pieces nearer to each other than `points` begin to flow into one.
-    pub const fn spacing(self, points: f32) -> Self {
-        Self {
-            spacing: points,
-            ..self
-        }
-    }
-
-    /// `el` as the element that all pieces of the group are in. It says so itself: the pieces name
-    /// the group with [`Glass::within`].
-    pub fn around(self, el: El, _around: Environment) -> El {
-        el
-    }
-}
-
 /// The colours that can be read on a piece of glass, whatever is behind it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ink {
     /// Text and signs.
     pub primary: Color,
-    /// What is said beside them.
-    pub secondary: Color,
 }
 
 /// A piece of glass that has not been put on an element yet.
@@ -85,7 +50,6 @@ pub struct Glass {
     kind: Kind,
     shape: Shape,
     state: State,
-    group: Option<Group>,
     shadow: bool,
     bar: bool,
 }
@@ -96,7 +60,6 @@ impl Glass {
             kind,
             shape: Shape::Capsule,
             state: State::Rest,
-            group: None,
             shadow: true,
             bar: false,
         }
@@ -150,14 +113,6 @@ impl Glass {
     /// As it looks while `state` lasts.
     pub const fn state(self, state: State) -> Self {
         Self { state, ..self }
-    }
-
-    /// As one of the pieces of `group`.
-    pub const fn within(self, group: Group) -> Self {
-        Self {
-            group: Some(group),
-            ..self
-        }
     }
 
     /// Without the shadow it throws on what is behind it.
@@ -219,7 +174,6 @@ impl Glass {
         };
         Ink {
             primary: ink.alpha(primary),
-            secondary: ink.alpha(if around.increase_contrast { 0.75 } else { 0.6 }),
         }
     }
 

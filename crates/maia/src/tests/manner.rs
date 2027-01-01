@@ -58,6 +58,16 @@ fn a_picture_is_as_dark_as_was_asked_whatever_the_settings_follow() {
 }
 
 #[test]
+fn a_picture_has_the_usual_size_when_none_is_asked_for() {
+    let mut stage = Stage::new(&[]);
+    let usual = stage.app().settings.font_size;
+    crate::scenes::manner::wear(stage.app(), "mac 70%");
+    assert!(stage.app().settings.font_size < usual);
+    crate::scenes::manner::wear(stage.app(), "mac dark");
+    assert_eq!(stage.app().settings.font_size, usual);
+}
+
+#[test]
 fn while_it_is_off_nothing_is_different_whatever_the_desktop_says() {
     let mut stage = Stage::new(&["a.txt", "b/"]);
     let (own, elements) = (look(&mut stage), drawn(&stage));

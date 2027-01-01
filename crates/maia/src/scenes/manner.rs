@@ -1,6 +1,7 @@
 //! The window in the manner of Windows 11 and of macOS 26, as on a computer that has it: the accent
 //! colour is made up, and Maia's own letters and signs stand in for those of the system.
 
+use maia_config::settings::Settings;
 use maia_desktop::appearance::{Appearance, Scheme, Watch};
 use maia_fs::kind::Kind;
 use maia_fs::look::GroupBy;
@@ -165,14 +166,20 @@ fn dark(app: &mut App, scene: &str) {
     play(app, scene);
 }
 
-/// Puts a style on for every scene, as the environment variable `MAIA_MANNER` asks: `mac` for that
+/// Puts a style on for every scene, as the environment variable `MAIA_MANNER` asks.
+pub fn as_asked(app: &mut App) {
+    if let Ok(asked) = std::env::var("MAIA_MANNER") {
+        wear(app, &asked);
+    }
+}
+
+/// Puts the style on that is `asked` for: `mac` for that
 /// of macOS, else it is that of Windows, `light` or `dark`, and after that `strong` for the strongest
 /// contrast, `flat` for no transparency, `behind` for a window behind another one, `70%` for the size
 /// of everything or an accent like `ffb900`.
-pub fn as_asked(app: &mut App) {
-    let Ok(asked) = std::env::var("MAIA_MANNER") else {
-        return;
-    };
+pub fn wear(app: &mut App, asked: &str) {
+    // The settings may be those of the picture before, which had a size of its own.
+    app.settings.font_size = Settings::default().font_size;
     let is_mac = asked.split_whitespace().any(|word| word == "mac");
     let (style, accent) = if is_mac {
         (Style::Mac, MAC_BLUE)

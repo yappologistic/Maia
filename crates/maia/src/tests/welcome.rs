@@ -759,3 +759,17 @@ fn about_says_which_version_this_is() {
     press(&mut stage, "button", "What’s New");
     assert!(tells_news(&mut stage));
 }
+
+/// The pictures of What's New are made from these.
+#[test]
+fn every_version_that_is_told_of_has_a_scene_with_its_number() {
+    for version in VERSIONS.iter().skip(1) {
+        let name = format!("cmd-news-{}", version.number.replace('.', ""));
+        let scene = crate::scenes::ALL.iter().find(|(known, _)| *known == name);
+        let (_, scene) = scene.unwrap_or_else(|| panic!("no {name}"));
+        let mut stage = Stage::sized((1180.0, 760.0), &[]);
+        stage.window.update(|app, _| scene(app));
+        stage.rest();
+        assert!(stage.shows(&format!("Maia {}", version.number)), "{name}");
+    }
+}

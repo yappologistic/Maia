@@ -181,6 +181,11 @@ fn a_quiet_window_has_nothing_new_to_say() {
     let mut stage = Stage::new(&["one.txt"]);
     stage.pause();
     let first = stage.app().menus_now();
+    // The pointer and the keyboard come by and nothing is done.
+    stage.hover(&stage.item("one.txt"), 1.0);
+    stage.run(Command::ToggleHidden);
+    assert_ne!(stage.app().menus_now(), first);
+    stage.run(Command::ToggleHidden);
     stage.pause();
     assert_eq!(stage.app().menus_now(), first);
 }

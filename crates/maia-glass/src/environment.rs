@@ -13,8 +13,6 @@ pub struct Environment {
     pub reduce_transparency: bool,
     /// "Increase contrast": little of what is behind glass is seen, and it has a line around it.
     pub increase_contrast: bool,
-    /// "Reduce motion": glass changes at once when it is pressed or a pointer comes over it.
-    pub reduce_motion: bool,
     /// How strong the glass is, from 0, where it is a solid colour, to 1, as macOS has it.
     /// Where less transparency is wanted it does not count.
     pub strength: f32,
@@ -27,7 +25,6 @@ impl Default for Environment {
             active: true,
             reduce_transparency: false,
             increase_contrast: false,
-            reduce_motion: false,
             strength: 1.0,
         }
     }

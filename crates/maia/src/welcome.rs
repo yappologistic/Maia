@@ -20,7 +20,7 @@ use rune::Tx;
 use crate::app::App;
 use crate::start::VERSION;
 use about::About;
-#[cfg(test)]
+#[cfg(any(test, feature = "pictures"))]
 pub use news::VERSIONS;
 pub use parts::stamp;
 #[cfg(test)]

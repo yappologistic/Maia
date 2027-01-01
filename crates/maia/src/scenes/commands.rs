@@ -8,7 +8,7 @@ use super::{Scene, go};
 use crate::app::App;
 use crate::options::{Options, Part};
 use crate::tab::{Moment, Reach, Step};
-use crate::welcome::{Step as TourStep, Tour, WhatsNew};
+use crate::welcome::{Step as TourStep, Tour, VERSIONS, WhatsNew};
 
 pub(super) const ALL: &[Scene] = &[
     ("cmd-menu", |app| {
@@ -320,13 +320,14 @@ pub(super) const ALL: &[Scene] = &[
         app.desktop_is(true);
         news(app, 0);
     }),
-    ("cmd-news-086", |app| news(app, 1)),
-    ("cmd-news-085", |app| news(app, 2)),
-    ("cmd-news-084", |app| news(app, 3)),
-    ("cmd-news-083", |app| news(app, 4)),
-    ("cmd-news-082", |app| news(app, 5)),
-    ("cmd-news-081", |app| news(app, 6)),
-    ("cmd-news-080", |app| news(app, 7)),
+    ("cmd-news-087", |app| news_of(app, "0.8.7")),
+    ("cmd-news-086", |app| news_of(app, "0.8.6")),
+    ("cmd-news-085", |app| news_of(app, "0.8.5")),
+    ("cmd-news-084", |app| news_of(app, "0.8.4")),
+    ("cmd-news-083", |app| news_of(app, "0.8.3")),
+    ("cmd-news-082", |app| news_of(app, "0.8.2")),
+    ("cmd-news-081", |app| news_of(app, "0.8.1")),
+    ("cmd-news-080", |app| news_of(app, "0.8.0")),
     ("cmd-notice-updated", |app| app.say_updated("0.8.7")),
     ("cmd-about", |app| {
         app.soon(|app, tx| app.run(Command::About, tx));
@@ -414,6 +415,12 @@ fn tried(app: &mut App, commands: &'static [Command], typed: &'static str) {
 fn news(app: &mut App, at: usize) {
     app.look_at_mark();
     app.soon(move |app, _| app.show(WhatsNew::at(at)));
+}
+
+/// What is told of the version with this `number`.
+fn news_of(app: &mut App, number: &str) {
+    let at = VERSIONS.iter().position(|version| version.number == number);
+    news(app, at.unwrap_or_default());
 }
 
 /// One of each kind of thing that is said at the foot.
