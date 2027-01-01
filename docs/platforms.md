@@ -179,8 +179,8 @@ well on a system is not on screen there:
 | Choosing which program always opens a kind of file | in the settings of Windows | in Finder | in Maia |
 | Opening folders for other programs | when you turn it on | when you turn it on; from macOS 26 on only the files that other programs show in Finder | when you turn it on |
 | A window that lets something through | Mica, Mica Alt and Acrylic, on Windows 11 from 22H2 on | no | blurred, on a Wayland desktop that can do it |
-| Icons, fonts and signs on buttons as the system has them | yes, switched on in Options > Appearance | no | icons, from the theme of the desktop |
-| The whole window in the manner of the system | *Windows style* in Options > Appearance, which chooses the row above, Mica and a theme in your accent colour | no | no |
+| Icons, fonts and signs on buttons as the system has them | yes, switched on in Options > Appearance | with *macOS style* | icons, from the theme of the desktop |
+| The whole window in the manner of the system | *Windows style* in Options > Appearance, which chooses the row above, Mica and a theme in your accent colour | *macOS style* in Options > Appearance | no |
 | Updating itself | yes, when the installer put it there; else it shows where the new version is | it shows where the new version is | yes |
 
 The window is solid until something else is chosen in Options > Appearance > *Window background*. Lists, menus and
@@ -193,6 +193,13 @@ for by the end of a name, so Windows never looks into the file. Only a program a
 a disk of this computer: a shortcut that names an icon on another computer gets a plain one, or opening a folder would
 sign the person in there. A sign that the fonts of Windows do not have stays Maia's. Which folders are Documents,
 Pictures and the like, and their icons, comes from the list Windows keeps of them; the folders are not looked at.
+
+The icons and fonts of macOS and its signs on buttons (SF Symbols) are Apple's and never come with Maia either. With
+*macOS style* on, macOS draws them while Maia runs. They are kept in memory only, and nothing of them is written to the
+disk. macOS is asked by the ending of a name, so it does not open the file. Some folders are asked for by their
+place: applications, the folders of macOS itself such as Library, and those that were given an icon or a colour in the
+Finder. A sign that your macOS does not
+have stays Maia's.
 
 Maia updates itself on Windows when you ask for it in Options. It gets the setup of the release from the page on GitHub,
 compares it with every checksum there, and asks about unsaved work and jobs as on quitting. Then it closes, and a copy of

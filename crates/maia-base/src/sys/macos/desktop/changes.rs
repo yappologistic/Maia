@@ -23,9 +23,10 @@ const FROM_OTHERS: [&str; 4] = [
 /// Sent within this program: once the colours of the system are the new ones, and when it comes to
 /// the front. Whoever changed a setting comes back from another program, so a look then makes good
 /// what nobody sent word of.
-const FROM_HERE: [&str; 2] = [
+const FROM_HERE: [&str; 3] = [
     "NSSystemColorsDidChangeNotification",
     "NSApplicationDidBecomeActiveNotification",
+    "kCFLocaleCurrentLocaleDidChangeNotification",
 ];
 /// Sent by the workspace: contrast and transparency.
 const FROM_WORKSPACE: &str = "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification";

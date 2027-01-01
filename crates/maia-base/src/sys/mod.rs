@@ -7,10 +7,11 @@
 //! - `clock`: the person's time zone and the names of their months and days
 //! - `cloud`: files whose content a service keeps
 //! - `confine`: takes from a program what it has no use for
+//! - `dates`: how programs of the system write dates
 //! - `disk`: opening, locking, moving and naming files where the systems differ
 //! - `extents`: where a file lies on its disk
 //! - `folder`: an open folder, and what is done in it
-//! - `icons` (Windows only): what the system shows for files, folders and drives
+//! - `icons` (not on Linux): what the system shows for files, folders and drives
 //! - `internet`: the mark of what came from there
 //! - `known`: the folders everybody has
 //! - `listeners` (Windows only): what listens on the network
@@ -36,6 +37,8 @@
 )]
 
 #[cfg(not(target_os = "linux"))]
+mod aside;
+#[cfg(not(target_os = "linux"))]
 mod desktop;
 pub(crate) mod log;
 #[cfg(unix)]
@@ -55,6 +58,7 @@ pub use system::can;
 pub(crate) use system::clock;
 pub(crate) use system::cloud;
 pub(crate) use system::confine;
+pub(crate) use system::dates;
 pub(crate) use system::disk;
 pub use system::extents;
 pub(crate) use system::folder;
@@ -84,6 +88,7 @@ pub(crate) use system::watch;
 ///   asked over D-Bus
 /// - `digest`: checksums, which elsewhere are what programs are for
 /// - `door`: a named pipe for one person, where sockets do not say who is there
+/// - `icons`: the icons that the system shows for files
 /// - `peer`: who is at the other end of a socket
 /// - `registry`: the few settings of the system that Maia writes when the person asks for it
 /// - `streams`: small notes that a disk keeps beside the content of a file
@@ -98,7 +103,7 @@ pub mod own {
     pub use super::system::digest;
     #[cfg(windows)]
     pub use super::system::door;
-    #[cfg(windows)]
+    #[cfg(not(target_os = "linux"))]
     pub use super::system::icons;
     #[cfg(windows)]
     pub use super::system::listeners;

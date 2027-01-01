@@ -9,6 +9,7 @@ pub(crate) mod clock;
 pub(crate) mod cloud;
 pub(crate) mod confine;
 mod copying;
+pub(crate) mod dates;
 pub mod desktop;
 pub mod digest;
 pub(crate) mod disk;

@@ -12,7 +12,7 @@ use maia_media::thumbnail::Thumbnail;
 use maia_ui::{Look, file_sign, folder_sign, icons, style};
 use rune::{El, Pixels, SurfaceFit};
 
-use super::pictures::time_of;
+use super::pictures::{Wears, time_of};
 use crate::app::App;
 use crate::list::label_color;
 use crate::place;
@@ -39,12 +39,11 @@ pub fn sign_of(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> El 
     }
     let pictures = &app.engines.pictures;
     let path = tab.path_of(id).unwrap_or_default();
+    let wears = app.wears();
     let themed = || {
-        let on = app.settings.system_icons;
         let room = icon_room(look, size);
-        on.then(|| pictures.icon_of(&app.engines.catalogue, item, &path, room))
-            .flatten()
-            .map(|icon| icon_in(&icon, size, room, pictures.density()))
+        let icon = pictures.icon_of(wears, &app.engines.catalogue, item, &path, room)?;
+        Some(icon_in(&icon, size, room, pictures.density()))
     };
     let sign = if item.is_folder() {
         let tint = app.engines.tags.leading(&path);
@@ -62,10 +61,16 @@ pub fn sign_of(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> El 
             }),
         }
     };
-    let sign = if item.is_link() && size > ROW {
-        sign.child(link_badge(look, size, item.is_broken()))
-    } else {
-        sign
+    let badge = (item.is_link() && matches!(wears, Wears::Finder { .. }))
+        .then(|| app.system_sign(&SystemIcon::Link, size))
+        .flatten();
+    let sign = match badge {
+        // It is as large as the icon and lies over it.
+        Some(badge) => sign.child(badge.pin(Some(0.0), None, None, Some(0.0))),
+        None if item.is_link() && size > ROW => {
+            sign.child(link_badge(look, size, item.is_broken()))
+        }
+        None => sign,
     };
     // What it says is in the name and the type.
     sign.a11y_hidden()
@@ -227,12 +232,16 @@ impl App {
         can::OWN_LOOK && self.settings.system_icons
     }
 
+    /// Whose icons files, folders and drives have in the window as it is.
+    pub fn wears(&self) -> Wears {
+        Wears::of(&self.settings, self.look.colors.dark)
+    }
+
     /// The icon that the system has for `asked`, where those are wanted and it is there.
     fn system_sign(&self, asked: &SystemIcon, size: f32) -> Option<El> {
         let pictures = &self.engines.pictures;
-        let on = self.has_system_signs();
         let room = icon_room(&self.look, size);
-        let icon = on.then(|| pictures.system_icon(asked, room)).flatten()?;
+        let icon = pictures.icon_worn(self.wears(), asked, room)?;
         Some(icon_in(&icon, size, room, pictures.density()).a11y_hidden())
     }
 

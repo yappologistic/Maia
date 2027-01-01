@@ -1,9 +1,15 @@
 //! Times on the person's clock. The system's own time zone data and locale are used, so none
 //! are in the program.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use crate::sys::clock;
+use crate::sys::{clock, dates};
+
+mod way;
+
+pub use way::{Form, Names, Near, Way};
 
 /// A moment on the local calendar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,6 +136,50 @@ pub fn ago(seconds: i64, now: i64) -> String {
         _ => (past / 31_536_000, "year"),
     };
     format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" })
+}
+
+/// How the system writes dates, while that is followed and was read.
+static WAY: RwLock<Option<Arc<Way>>> = RwLock::new(None);
+/// How often that became another one.
+static TURNS: AtomicU64 = AtomicU64::new(0);
+/// Whether it is followed.
+static FOLLOWED: Mutex<bool> = Mutex::new(false);
+
+/// Whether [`way`] is wanted, from the next [`read_way`] on. Without that it is `None` at once.
+pub fn follow_way(on: bool) {
+    let mut followed = FOLLOWED.lock().unwrap_or_else(PoisonError::into_inner);
+    *followed = on;
+    if !on {
+        take_way(None);
+    }
+}
+
+/// Reads anew how the system writes dates, where that is followed. True when it is another way now.
+/// Blocks. Where the system has none, or one that Maia cannot write, it is `None`.
+pub fn read_way() -> bool {
+    let followed = FOLLOWED.lock().unwrap_or_else(PoisonError::into_inner);
+    *followed && take_way(dates::way())
+}
+
+fn take_way(new: Option<Way>) -> bool {
+    let mut way = WAY.write().unwrap_or_else(PoisonError::into_inner);
+    if way.as_deref() == new.as_ref() {
+        return false;
+    }
+    *way = new.map(Arc::new);
+    TURNS.fetch_add(1, Ordering::Release);
+    true
+}
+
+/// Another number whenever dates are written another way than before.
+pub fn way_turns() -> u64 {
+    TURNS.load(Ordering::Acquire)
+}
+
+/// How the system writes dates, where that is followed and known. It costs no call to the system, so
+/// every row of a list can ask.
+pub fn way() -> Option<Arc<Way>> {
+    WAY.read().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
 /// A date by the chosen pattern, or against today when there is none.

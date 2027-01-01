@@ -11,7 +11,7 @@ use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2_foundation::{NSArray, NSDictionary, NSError, NSNumber, NSString, NSUserDefaults};
 
-use super::{url_of, workspace};
+use super::{drawn_for, url_of, workspace};
 use crate::sys::desktop::Look;
 
 /// How macOS is set to look now. Takes well under a millisecond.
@@ -53,30 +53,15 @@ fn sidebar(size: i64) -> i8 {
 /// The accent colour as programs of macOS show it, in a `dark` window or a light one. Who has
 /// chosen "Multicolour" lets each program have its own, and gets the usual blue here.
 fn accent(dark: bool) -> Option<[f32; 3]> {
-    let name = if dark {
-        "NSAppearanceNameDarkAqua"
-    } else {
-        "NSAppearanceNameAqua"
-    };
-    let (looks, colours) = (AnyClass::get(c"NSAppearance")?, AnyClass::get(c"NSColor")?);
-    let spaces = AnyClass::get(c"NSColorSpace")?;
+    let (colours, spaces) = (AnyClass::get(c"NSColor")?, AnyClass::get(c"NSColorSpace")?);
     // SAFETY: the classes have these methods since macOS 10.14, with the types that are written
-    // here; what they give is an object or nil. The appearance is one of this thread alone, and it
-    // gets back the one that it had. Only a colour that was made one of red, green and blue is
-    // asked for these.
-    unsafe {
-        let look: Option<Retained<AnyObject>> =
-            msg_send![looks, appearanceNamed: &*NSString::from_str(name)];
-        let before: Option<Retained<AnyObject>> = msg_send![looks, currentAppearance];
-        let _: () = msg_send![looks, setCurrentAppearance: look.as_deref()];
+    // here; what they give is an object or nil. Only a colour that was made one of red, green and
+    // blue is asked for these.
+    drawn_for(dark, || unsafe {
         let accent: Option<Retained<AnyObject>> = msg_send![colours, controlAccentColor];
         let space: Option<Retained<AnyObject>> = msg_send![spaces, sRGBColorSpace];
-        let accent = accent.zip(space).and_then(|(accent, space)| {
-            let plain: Option<Retained<AnyObject>> =
-                msg_send![&*accent, colorUsingColorSpace: &*space];
-            plain
-        });
-        let _: () = msg_send![looks, setCurrentAppearance: before.as_deref()];
+        let accent: Option<Retained<AnyObject>> =
+            msg_send![&*accent?, colorUsingColorSpace: &*space?];
         let accent = accent?;
         let parts: [f64; 3] = [
             msg_send![&*accent, redComponent],
@@ -84,7 +69,7 @@ fn accent(dark: bool) -> Option<[f32; 3]> {
             msg_send![&*accent, blueComponent],
         ];
         Some(parts.map(|part| part.clamp(0.0, 1.0) as f32))
-    }
+    })
 }
 
 unsafe extern "C" {
