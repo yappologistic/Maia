@@ -173,11 +173,17 @@ pub(super) fn whole_kind(app: &App, item: &Item<'_>, wide: f32) -> Option<String
     (name.chars().count() as f32 * LETTER <= wide).then_some(name)
 }
 
-/// The room that a column `wide` points wide has for a date.
-pub(super) fn room_for_date(wide: f32) -> Room {
-    if wide >= 176.0 {
+/// The room that a column `wide` points wide has for a date. In the style of macOS a date is
+/// shortened at the same widths as in Finder of macOS 26.
+pub fn room_for_date(look: &Look, wide: f32) -> Room {
+    let [narrow, whole] = if look.is_mac() {
+        [136.0, 171.0]
+    } else {
+        [128.0, 176.0]
+    };
+    if wide >= whole {
         Room::Wide
-    } else if wide >= 128.0 {
+    } else if wide >= narrow {
         Room::Narrow
     } else {
         Room::Day

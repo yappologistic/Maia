@@ -12,6 +12,7 @@ use crate::app::App;
 use crate::chrome;
 use crate::early::Early;
 use crate::list::{MAC_USUAL, Mode, STOPS};
+use crate::manner;
 use crate::panels::Id;
 use crate::popup::Lines;
 use crate::size;
@@ -120,7 +121,11 @@ impl App {
             Command::ToggleHidden => self.change(|settings| &mut settings.show_hidden),
             Command::ToggleSystem => self.change(|settings| &mut settings.show_system),
             Command::ToggleExtensions => self.change(|settings| &mut settings.show_ext),
-            Command::ToggleFoldersFirst => self.change(|settings| &mut settings.folders_first),
+            Command::ToggleFoldersFirst => {
+                let on = !manner::has_folders_first(&self.settings);
+                manner::set_folders_first(&mut self.settings, on);
+                self.keep_settings();
+            }
             Command::ToggleRecentsOnTop => self.change(|settings| &mut settings.recents_on_top),
             Command::ToggleReadme => self.toggle_readme(),
             Command::ToggleAnimations => self.change(|settings| &mut settings.animations),
@@ -161,7 +166,7 @@ impl App {
             Command::ToggleHidden => settings.show_hidden,
             Command::ToggleSystem => settings.show_system,
             Command::ToggleExtensions => settings.show_ext,
-            Command::ToggleFoldersFirst => settings.folders_first,
+            Command::ToggleFoldersFirst => manner::has_folders_first(settings),
             Command::ToggleRecentsOnTop => settings.recents_on_top,
             Command::ToggleReadme => settings.show_readme,
             Command::ToggleAnimations => settings.animations,

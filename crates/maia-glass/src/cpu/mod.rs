@@ -5,7 +5,8 @@
 //! rim further in, as the rim bends light. Where that is and how the light falls is kept in a
 //! table from one frame to the next.
 
-mod soft;
+mod rows;
+pub(crate) mod soft;
 
 use crate::model::{Material, RIM_OVAL, Rim};
 use crate::outline::{Corner, Lens, cover, turned};
@@ -58,8 +59,6 @@ struct Shape {
     /// The rim of one quarter of the piece, or of all four where the corners differ: the whole
     /// row above `band`, and as many pixels as that below.
     spots: Vec<Spot>,
-    /// Where each column looks straight through.
-    straight: Vec<Look>,
     used: u64,
 }
 
@@ -68,7 +67,16 @@ struct Shape {
 struct Look {
     first: u16,
     second: u16,
-    share: i32,
+    share: u16,
+}
+
+/// A row of pixels that is made of cells twice as large, and what it is made in.
+#[derive(Default)]
+struct Doubled {
+    mixed: Vec<u16>,
+    /// The left and the right pixel of each cell.
+    halves: [Vec<Px>; 2],
+    pixels: Vec<Px>,
 }
 
 /// Paints pieces of glass and keeps what the next frame can use again.
@@ -76,7 +84,7 @@ struct Look {
 pub(crate) struct Painter {
     soft: Soft,
     shapes: Vec<Shape>,
-    row: Vec<Fine>,
+    row: Doubled,
     line: Vec<Px>,
     clock: u64,
 }
@@ -92,6 +100,26 @@ fn px(count: usize) -> f32 {
 }
 
 impl Look {
+    /// The same for the middle of pixel `at`, or as many 32nds of a pixel from there as light is
+    /// `bent`. Whole numbers do, as `step` is 1 or 2.
+    #[inline]
+    fn bent(at: i32, bent: i16, step: usize, count: usize) -> Self {
+        let last = whole(count.saturating_sub(1)) * 256;
+        let place = at * 256 + 128 + i32::from(bent) * 8;
+        let cell = (if step == 2 { place >> 1 } else { place } - 128).clamp(0, last);
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "it lies between nothing and the last cell"
+        )]
+        let (first, share) = ((cell >> 8) as u16, (cell & 255) as u16);
+        Self {
+            first,
+            second: if cell >= last { first } else { first + 1 },
+            share,
+        }
+    }
+
     /// At `place` pixels, in a small picture of `count` cells that stand for `step` pixels each.
     fn at(place: f32, step: usize, count: usize) -> Self {
         let last = count.saturating_sub(1);
@@ -101,7 +129,7 @@ impl Look {
             clippy::cast_sign_loss,
             reason = "it lies between nothing and the last cell"
         )]
-        let (first, share) = (cell as usize, (cell.fract() * 256.0) as i32);
+        let (first, share) = (cell as usize, (cell.fract() * 256.0) as u16);
         let short = |i: usize| u16::try_from(i.min(last)).unwrap_or(u16::MAX);
         Self {
             first: short(first),
@@ -138,9 +166,6 @@ impl Shape {
             half,
             band: band.min(half_width),
             spots: Vec::new(),
-            straight: (0..piece.width)
-                .map(|x| Look::at(px(x) + 0.5 + offset(small.from), small.step, small.width))
-                .collect(),
             used: 0,
         };
         shape.spots.reserve_exact(shape.start(half_height) * kinds);
@@ -170,7 +195,7 @@ impl Shape {
     }
 
     fn bytes(&self) -> usize {
-        self.spots.capacity() * size_of::<Spot>() + self.straight.capacity() * size_of::<Look>()
+        self.spots.capacity() * size_of::<Spot>()
     }
 
     /// What is known of row `y` as seen from corner `corner`.
@@ -276,36 +301,47 @@ impl Painter {
         let Some(shape) = self.shapes.get(shape) else {
             return &self.line;
         };
-        let Some((piece, _)) = shape.of else {
+        let Some((piece, small)) = shape.of else {
             return &self.line;
         };
-        let height = piece.height;
-        let from_top = y * 2 < height;
-        let down = if from_top { y } else { height - 1 - y };
+        let from_top = y * 2 < piece.height;
+        let down = if from_top { y } else { piece.height - 1 - y };
         let soft = &self.soft;
-        let middle = soft.down(px(y) + 0.5);
+        let middle = soft.down(y);
         let above = line(&soft.cells, middle.first.into(), soft.width);
         let below = line(&soft.cells, middle.second.into(), soft.width);
-        self.row.clear();
-        let between = above.iter().zip(below);
-        self.row
-            .extend(between.map(|(a, b)| mix(*a, *b, middle.share)));
-        let row = &self.row[..];
-        self.line.extend(shape.straight.iter().map(|look| {
-            let (a, b) = (one(row, look.first.into()), one(row, look.second.into()));
-            shown(mix(a, b, look.share), 255)
-        }));
+        let from = usize::try_from(small.from).unwrap_or_default();
+        if small.from >= 0 && small.step == 2 {
+            doubled(above, below, middle.share, &mut self.row);
+            let halves = self.row.pixels.get(from / 2 * 2..).unwrap_or_default();
+            let seen = piece.width.min(halves.len());
+            self.line
+                .extend_from_slice(halves.get(..seen).unwrap_or_default());
+        } else if small.from >= 0 && small.step == 1 && middle.share == 0 {
+            let all = above.get(from..).unwrap_or_default();
+            self.line.resize(piece.width.min(all.len()), [0; 4]);
+            let to = self.line.as_flattened_mut().iter_mut();
+            for (to, c) in to.zip(all.as_flattened()) {
+                *to = shown(*c);
+            }
+        }
+        // What lies beyond the window is like its last column
+        for x in self.line.len()..piece.width {
+            self.line
+                .push(soft.cell([whole(x), whole(y)], [0; 2]).map(shown));
+        }
         let rim = &piece.material.rim;
         let paint = |pixel: &mut Px, x: usize, spot: &Spot, left: bool| {
-            let [across, down] = spot.bend.map(|bend| f32::from(bend) / PARTS);
+            let [across, down] = spot.bend;
             let across = if left { across } else { -across };
             let down = if from_top { down } else { -down };
-            *pixel = shown(
-                soft.cell(px(x) + 0.5 + across, px(y) + 0.5 + down),
-                spot.cover,
-            );
+            if (across, down) != (0, 0) {
+                *pixel = soft.cell([whole(x), whole(y)], [across, down]).map(shown);
+            }
             let [falls, passes] = spot.light;
             lit(pixel, rim, if left == from_top { falls } else { passes });
+            let [.., cover] = pixel;
+            *cover = spot.cover;
         };
         let (left, right) = if from_top { (0, 1) } else { (3, 2) };
         let spots = shape.spots(left, down).iter();
@@ -328,52 +364,110 @@ impl Painter {
     pub(crate) fn bytes(&self) -> usize {
         self.soft.bytes()
             + self.shapes.iter().map(Shape::bytes).sum::<usize>()
-            + self.row.capacity() * size_of::<Fine>()
+            + self.row.bytes()
             + self.line.capacity() * size_of::<Px>()
     }
 }
 
-impl Soft {
-    /// Where to look for what is `place` pixels below the top of the piece.
-    fn down(&self, place: f32) -> Look {
-        let [_, top] = self.at;
-        Look::at(place + offset(top), self.step, self.height)
-    }
-
-    /// The colour at a place in the piece, in pixels.
-    fn cell(&self, across: f32, down: f32) -> Fine {
-        let [left, _] = self.at;
-        let x = Look::at(across + offset(left), self.step, self.width);
-        let y = self.down(down);
-        let at = |y: u16| {
-            let row = line(&self.cells, y.into(), self.width);
-            mix(one(row, x.first.into()), one(row, x.second.into()), x.share)
-        };
-        mix(at(y.first), at(y.second), y.share)
+impl Doubled {
+    fn bytes(&self) -> usize {
+        let pixels = self.halves.iter().chain([&self.pixels]);
+        self.mixed.capacity() * size_of::<u16>()
+            + pixels.map(Vec::capacity).sum::<usize>() * size_of::<Px>()
     }
 }
 
-/// `share` 256ths of the way from `a` to `b`.
+impl Soft {
+    /// Where to look for what is in row `y` of the piece.
+    fn down(&self, y: usize) -> Look {
+        let [_, top] = self.at;
+        Look::bent(whole(y) + top, 0, self.step, self.height)
+    }
+
+    /// The colour at a pixel of the piece, or as far from it as light is `bent` there.
+    #[inline]
+    fn cell(&self, [x, y]: [i32; 2], [across, down]: [i16; 2]) -> Fine {
+        let [left, top] = self.at;
+        let x = Look::bent(x + left, across, self.step, self.width);
+        let y = Look::bent(y + top, down, self.step, self.height);
+        let row = |y: u16| usize::from(y) * self.width;
+        let at = |y: usize, x: u16| {
+            let [blue, green, red, all] = one(&self.cells, y + usize::from(x)).map(u64::from);
+            // Two of the four numbers fit into 64 bits with room for what they are multiplied with
+            [blue | red << 32, green | all << 32]
+        };
+        let (above, below) = (row(y.first), row(y.second));
+        let (across, down) = (u64::from(x.share), u64::from(y.share));
+        let all = [
+            (at(above, x.first), (256 - down) * (256 - across)),
+            (at(above, x.second), (256 - down) * across),
+            (at(below, x.first), down * (256 - across)),
+            (at(below, x.second), down * across),
+        ];
+        let sums = all
+            .iter()
+            .fold([0; 2], |[sum, other], ([one, two], share)| {
+                [sum + one * share, other + two * share]
+            });
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "an average of such numbers"
+        )]
+        let [[blue, red], [green, all]] = sums.map(|sum| [(sum >> 16) as u16, (sum >> 48) as u16]);
+        [blue, green, red, all]
+    }
+}
+
+/// A number of pixels, which is never so large that it does not fit.
 #[inline]
-fn mix(a: Fine, b: Fine, share: i32) -> Fine {
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "it lies between two that fit"
-    )]
-    let one = |a: i16, b: i16| {
-        let (from, to) = (i32::from(a), i32::from(b));
-        (from + (((to - from) * share) >> 8)) as i16
-    };
-    let ([a0, a1, a2, a3], [b0, b1, b2, b3]) = (a, b);
-    [one(a0, b0), one(a1, b1), one(a2, b2), one(a3, b3)]
+fn whole(side: usize) -> i32 {
+    i32::try_from(side).unwrap_or(i32::MAX / 1024)
+}
+
+/// Makes a row of pixels out of two rows of cells, each of which stands for two by two. `share`,
+/// in 256ths, says how near the second row is.
+fn doubled(above: &[Fine], below: &[Fine], share: u16, to: &mut Doubled) {
+    let Doubled {
+        mixed,
+        halves,
+        pixels,
+    } = to;
+    let count = above.len();
+    mixed.resize((count + 2) * 4, 0);
+    for half in &mut *halves {
+        half.resize(count, [0; 4]);
+    }
+    pixels.resize(count * 2, [0; 4]);
+    let of_below = (share / 64).min(4);
+    let of_above = 4 - of_below;
+    let both = above.as_flattened().iter().zip(below.as_flattened());
+    for (mixed, (above, below)) in mixed.iter_mut().skip(4).zip(both) {
+        *mixed = (above * of_above + below * of_below + 2) / 4;
+    }
+    // The first and the last cell go on beyond the row
+    mixed.copy_within(4..8, 0);
+    mixed.copy_within(count * 4..count * 4 + 4, count * 4 + 4);
+    let from = |at: usize| mixed.get(at..).unwrap_or_default().iter();
+    let [left, right] = halves;
+    for (half, others) in [(left, from(0)), (right, from(8))] {
+        // The middle of a pixel is a quarter of a cell from the middle of its cell
+        let to = half.as_flattened_mut().iter_mut();
+        for (to, (here, other)) in to.zip(from(4).zip(others)) {
+            *to = shown((here * 3 + other + 2) / 4);
+        }
+    }
+    let [left, right] = halves;
+    let halves = left.iter().zip(right.iter());
+    for (to, (left, right)) in pixels.as_chunks_mut::<2>().0.iter_mut().zip(halves) {
+        *to = [*left, *right];
+    }
 }
 
 /// A colour of glass as the screen shows it.
+#[expect(clippy::cast_possible_truncation, reason = "a byte is 32 of them")]
 #[inline]
-fn shown([r, g, b, _]: Fine, cover: u8) -> Px {
-    #[expect(clippy::cast_sign_loss, reason = "it is brought into the range first")]
-    let one = |c: i16| ((i32::from(c) + 32) >> 6).clamp(0, 255) as u8;
-    [one(b), one(g), one(r), cover]
+fn shown(c: u16) -> u8 {
+    ((c + 16) >> 5) as u8
 }
 
 /// Lays `light` 255ths of the light on the rim over a pixel.

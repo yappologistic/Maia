@@ -55,7 +55,15 @@ pub fn stand_in(app: &App) -> Option<El> {
         return None;
     }
     let [x, side] = LIGHTS;
-    let light = |ink| rune::el().size(side, side).radius(side).fill(ink);
+    let c = &app.look.colors;
+    let light = |ink| {
+        let ink = if app.look.active {
+            ink
+        } else {
+            c.ink.alpha(0.2)
+        };
+        rune::el().size(side, side).radius(side).fill(ink)
+    };
     let lights = rune::row()
         .key("lights")
         .pin(Some(x), Some((BAR - side) / 2.0), None, None)
@@ -86,6 +94,8 @@ pub(super) fn bar_inks(look: &Look) -> [Color; 2] {
     let c = &look.colors;
     match (c.strong, c.dark) {
         (true, _) => [c.ink, c.quiet],
+        (false, true) if is_behind(look) => [Color::WHITE.alpha(0.3), Color::WHITE.alpha(0.16)],
+        (false, false) if is_behind(look) => [Color::BLACK.alpha(0.26), Color::BLACK.alpha(0.1)],
         (false, true) => [Color::WHITE.alpha(0.9), Color::WHITE.alpha(0.31)],
         (false, false) => [Color::BLACK.alpha(0.7), Color::BLACK.alpha(0.255)],
     }
@@ -93,9 +103,34 @@ pub(super) fn bar_inks(look: &Look) -> [Color; 2] {
 
 /// The ground of a button that is on.
 fn lit(look: &Look) -> Color {
-    look.colors
-        .ink
-        .alpha(if look.colors.dark { 0.18 } else { 0.115 })
+    let share = match (is_behind(look), look.colors.dark) {
+        (false, true) => 0.18,
+        (false, false) => 0.115,
+        (true, true) => 0.16,
+        (true, false) => 0.1,
+    };
+    look.colors.ink.alpha(share)
+}
+
+/// Whether another window is the one being worked in. All that is around the list is pale then, as
+/// in Finder, and what is in the list stays as it is. Who wants more contrast keeps it.
+fn is_behind(look: &Look) -> bool {
+    look.is_mac() && !look.active && !look.colors.strong
+}
+
+/// How much is left of the sidebar where this window is behind another.
+pub(super) fn faded(look: &Look) -> f32 {
+    if is_behind(look) { 0.5 } else { 1.0 }
+}
+
+/// What the name of the window is written in, and the line at its foot with its usual ink in
+/// `front`.
+fn said_ink(look: &Look, front: Color) -> Color {
+    match (is_behind(look), look.colors.dark) {
+        (false, _) => front,
+        (true, true) => Color::WHITE.alpha(0.25),
+        (true, false) => Color::BLACK.alpha(0.28),
+    }
 }
 
 /// A button of the toolbar. It has no ground of its own until the pointer is on it.

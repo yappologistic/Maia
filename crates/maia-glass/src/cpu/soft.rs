@@ -1,7 +1,10 @@
 //! The blurred ground of a piece of glass, made small so that it is made fast.
 
-use super::{Look, offset, px};
-use crate::model::Material;
+use std::ops::Range;
+
+use super::rows::{Cell, Seen, between, blur, spread};
+use super::{Look, offset, px, whole};
+use crate::model::{Material, Tone};
 
 /// Pixels that glass looks at: rows of blue, green, red and opacity, multiplied with the opacity.
 #[derive(Clone, Copy)]
@@ -38,7 +41,7 @@ impl<'a> Ground<'a> {
         }
     }
 
-    fn row(&self, y: usize) -> &'a [u8] {
+    pub(super) fn row(&self, y: usize) -> &'a [u8] {
         let from = y * self.stride;
         self.pixels
             .get(from..from + self.width * 4)
@@ -46,12 +49,11 @@ impl<'a> Ground<'a> {
     }
 }
 
-/// A colour in the small picture: red, green, blue, and one that is not used. While it is
-/// blurred it is counted from 0 to 1, afterwards in 64ths of a byte.
-type Cell = [f32; 4];
-pub(crate) type Fine = [i16; 4];
+/// A colour of glass in the order of the screen: blue, green, red, and an opacity that is always
+/// whole. They are counted in 32nds of a byte, so that four of them fit into 16 bits.
+pub(crate) type Fine = [u16; 4];
 /// What a byte is worth in [`Fine`].
-pub(crate) const FINE: f32 = 64.0;
+const FINE: f32 = 32.0;
 
 /// The small picture, and the memory it is made in.
 #[derive(Default)]
@@ -63,19 +65,62 @@ pub(crate) struct Soft {
     /// Where in the ground it was made of the piece begins, in pixels.
     pub at: [i32; 2],
     pub cells: Vec<Fine>,
-    work: Vec<Cell>,
-    spare: Vec<Cell>,
-    sums: Vec<[u32; 4]>,
-    line: Vec<Cell>,
-    /// The blurred picture, smaller than `work`. The fourth of each cell is the share of the
-    /// ground itself.
+    /// The ground, as many times smaller as its blur allows, and blurred. The fourth of each cell
+    /// is then the share of the ground itself.
     middle: Vec<Cell>,
     wide: Vec<Cell>,
     /// The ground far around, for each cell of `middle`.
     far: Vec<Cell>,
-    fars: Vec<Cell>,
-    around: Vec<Cell>,
     halo: Vec<Cell>,
+    spare: Vec<Cell>,
+    rows: Rows,
+}
+
+/// The cells of `middle`, counted from the left top corner of the ground.
+struct Near {
+    columns: Range<usize>,
+    lines: Range<usize>,
+    /// How many pixels a cell is wide and high.
+    step: usize,
+}
+
+/// The cells of `step` pixels that a piece covers which is `long` pixels long and begins `from`
+/// pixels into the ground, and `more` at both ends. There are `count` cells.
+fn under(from: i32, long: f32, step: usize, more: usize, count: usize) -> Range<usize> {
+    let (from, step, more) = (offset(from), px(step), px(more));
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "it is brought into the range first"
+    )]
+    let whole = |place: f32| place.clamp(0.0, px(count)) as usize;
+    whole((from / step).floor() - more)..whole(((from + long) / step).ceil() + more)
+}
+
+/// Rows that are made one after the other in the same memory.
+#[derive(Default)]
+struct Rows {
+    line: Vec<Cell>,
+    sums: Vec<u16>,
+    /// Two rows of `middle` and `far`, as wide as the ground, and which ones. A colour lies there
+    /// in one piece: all reds, all greens, all blues, the shares, and the three of `far`.
+    wide: [Vec<f32>; 2],
+    which: [Option<usize>; 2],
+    /// What lies between the two, the ground itself, and the brightness that is added to it.
+    mixed: Vec<f32>,
+}
+
+impl Rows {
+    /// The outermost cells on the left and on the right of `rows` of the ground, averaged. They
+    /// are `step` pixels wide.
+    fn ends(&mut self, seen: &Seen<'_>, rows: Range<usize>, step: usize) -> [Cell; 2] {
+        let last = seen.ground.width.div_ceil(step).saturating_sub(1);
+        [0..1, last..last + 1].map(|cells| {
+            self.line.clear();
+            seen.shrunk(rows.clone(), step, cells, &mut self.sums, &mut self.line);
+            one(&self.line, 0)
+        })
+    }
 }
 
 /// The piece that is looked through, which decides how much is blurred where.
@@ -102,7 +147,7 @@ impl Through {
 }
 
 /// How many times smaller the picture for a blur of `sigma` pixels can be.
-fn step_for(sigma: f32) -> usize {
+pub(crate) fn step_for(sigma: f32) -> usize {
     [(32.0, 16), (12.0, 8), (8.0, 6), (5.0, 4), (2.5, 2)]
         .into_iter()
         .find_map(|(least, step)| (sigma >= least).then_some(step))
@@ -111,7 +156,7 @@ fn step_for(sigma: f32) -> usize {
 
 /// What is left to blur of `sigma` pixels in a picture `step` times smaller, counted in its
 /// pixels: making it small and large again blurs too.
-fn remains(sigma: f32, step: usize) -> f32 {
+pub(crate) fn remains(sigma: f32, step: usize) -> f32 {
     let step = px(step);
     let already = if step > 1.0 {
         (step * step - 1.0) / 12.0 + step * step / 6.0
@@ -122,7 +167,7 @@ fn remains(sigma: f32, step: usize) -> f32 {
 }
 
 /// How many cells beyond the picture a blur of `sigma` cells sees.
-fn margin(sigma: f32) -> usize {
+pub(crate) fn margin(sigma: f32) -> usize {
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
@@ -142,7 +187,7 @@ impl Soft {
         material: &Material,
         behind: f32,
     ) {
-        let (blur, tone) = (&material.blur, &material.tone);
+        let (blurs, tone) = (&material.blur, &material.tone);
         let sigma = |points: f32| {
             let sigma = points * through.scale;
             if sigma.is_finite() {
@@ -152,373 +197,252 @@ impl Soft {
             }
         };
         // Where glass is thick what is not blurred is faint, and need not be sharper than a point
-        self.step = if blur.far > 0.0 && through.scale >= 1.5 {
+        self.step = if blurs.far > 0.0 && through.scale >= 1.5 {
             2
         } else {
             1
         };
-        let middle = sigma(blur.middle);
+        let middle = sigma(blurs.middle);
         let times = (step_for(middle * 0.8) / self.step).max(1);
         let step = self.step * times;
         let ground = ground.aligned(step);
+        let seen = Seen { ground, behind };
         self.at = ground.at;
         self.width = ground.width.div_ceil(self.step);
         self.height = ground.height.div_ceil(self.step);
-        self.shrink(ground, behind);
-        let width = self.width.div_ceil(times);
-        less(
-            &self.work,
-            self.width,
-            times,
-            &mut self.middle,
-            &mut self.line,
-        );
-        self.surroundings(sigma(blur.far), step, width);
+        // Around the piece only as much is made as a blur brings into it
+        let margin = margin(remains(sigma(blurs.wide).max(middle), step));
+        let [left, top] = self.at;
+        let [wide, high] = through.size;
+        let columns = under(left, wide, step, margin, ground.width.div_ceil(step));
+        let lines = under(top, high, step, margin, ground.height.div_ceil(step));
+        let width = columns.len();
+        if width == 0 || lines.is_empty() {
+            self.cells.clear();
+            return;
+        }
+        self.middle.clear();
+        for y in lines.clone() {
+            let (sums, to) = (&mut self.rows.sums, &mut self.middle);
+            let rows = y * step..(y + 1) * step;
+            seen.shrunk(rows, step, columns.clone(), sums, to);
+        }
+        let near = Near {
+            columns,
+            lines,
+            step,
+        };
+        self.surroundings(&seen, sigma(blurs.far), &near);
         self.wide.clear();
         self.wide.extend_from_slice(&self.middle);
-        let mut run = |cells: &mut [Cell], sigma| {
-            run(
-                cells,
-                &mut self.spare,
-                &mut self.line,
-                width,
-                remains(sigma, step),
-            );
+        let mut run = |cells: &mut Vec<Cell>, sigma| {
+            let line = &mut self.rows.line;
+            blur(cells, &mut self.spare, line, width, remains(sigma, step));
         };
         run(&mut self.middle, middle);
-        run(&mut self.wide, sigma(blur.wide));
+        run(&mut self.wide, sigma(blurs.wide));
         let [from_x, from_y] = self.at.map(offset);
-        for (y, rows) in self
-            .middle
-            .chunks_exact_mut(width.max(1))
-            .zip(self.wide.chunks_exact(width.max(1)))
-            .enumerate()
-        {
+        let wide = self.wide.chunks_exact(width);
+        let rows = self.middle.chunks_exact_mut(width).zip(wide);
+        for (y, rows) in near.lines.clone().zip(rows) {
             let down = (px(y) + 0.5) * px(step) - from_y;
-            for (x, (cell, wide)) in rows.0.iter_mut().zip(rows.1).enumerate() {
+            for (x, (cell, wide)) in near.columns.clone().zip(rows.0.iter_mut().zip(rows.1)) {
                 let inside = through.inside((px(x) + 0.5) * px(step) - from_x, down);
-                let [sharp, share] = blur.shares(inside);
+                let [sharp, share] = blurs.shares(inside);
                 *cell = toward(*cell, *wide, share / (1.0 - sharp).max(0.01));
                 let [.., last] = cell;
                 *last = sharp;
             }
         }
-        let height = self.middle.len() / width.max(1);
-        let looks: Vec<Look> = (0..self.width)
-            .map(|x| Look::at(px(x) + 0.5, times, width))
-            .collect();
+        self.colored(&seen, through, tone, &near);
+    }
+
+    /// Lays the ground over its blurred self, as much of it as is left, and gives all of it the
+    /// colours of glass.
+    fn colored(&mut self, seen: &Seen<'_>, through: Through, tone: &Tone, near: &Near) {
         // Only what lies under the piece is ever looked at
-        let [(left, right), (top, foot)] = {
-            let [wide, high] = through.size;
-            [(from_x, wide), (from_y, high)].map(|(from, long)| {
-                let cell = px(self.step);
-                (from / cell - 2.0, (from + long) / cell + 2.0)
-            })
+        let ([left, top], [wide, high]) = (self.at, through.size);
+        let columns = under(left, wide, self.step, 2, self.width);
+        let lines = under(top, high, self.step, 2, self.height);
+        let (times, width) = (near.step / self.step, near.columns.len());
+        let look = |at: usize, near: &Range<usize>| {
+            let from = offset(whole(near.start * times));
+            Look::at(px(at) + 0.5 - from, times, near.len())
         };
-        self.cells.clear();
-        self.cells.reserve(self.work.len());
-        for (y, row) in self.work.chunks_exact(self.width.max(1)).enumerate() {
-            if px(y) < top || px(y) > foot {
-                self.cells.resize(self.cells.len() + self.width, [0; 4]);
-                continue;
+        let looks: Vec<Look> = columns.clone().map(|x| look(x, &near.columns)).collect();
+        let count = columns.len().max(1);
+        let Rows {
+            sums,
+            wide,
+            which,
+            mixed,
+            ..
+        } = &mut self.rows;
+        *which = [None; 2];
+        for row in &mut *wide {
+            row.resize(count * 7, 0.0);
+        }
+        mixed.resize(count * 11, 0.0);
+        // What is left of an earlier piece lies where nobody looks
+        self.cells.resize(self.width * self.height, [0; 4]);
+        let rows = self.cells.chunks_exact_mut(self.width.max(1)).enumerate();
+        for (y, row) in rows.take(lines.end).skip(lines.start) {
+            let down = look(y, &near.lines);
+            let both = [down.first, down.second].map(|y| Some(usize::from(y)));
+            if which.last() == both.first() {
+                wide.reverse();
+                which.reverse();
             }
-            let down = Look::at(px(y) + 0.5, times, height);
-            let (first, second) = (down.first.into(), down.second.into());
-            let share = part(down.share);
-            self.line.clear();
-            let above = line(&self.middle, first, width).iter();
-            let below = line(&self.middle, second, width);
-            self.line
-                .extend(above.zip(below).map(|(a, b)| toward(*a, *b, share)));
-            let above = line(&self.far, first, width).iter();
-            let below = line(&self.far, second, width);
-            self.fars.clear();
-            self.fars
-                .extend(above.zip(below).map(|(a, b)| toward(*a, *b, share)));
-            for (x, (look, cell)) in looks.iter().zip(row).enumerate() {
-                if px(x) < left || px(x) > right {
-                    self.cells.push([0; 4]);
-                    continue;
+            for ((row, which), y) in wide.iter_mut().zip(&mut *which).zip(both) {
+                if let (Some(at), true) = (y, *which != y) {
+                    let (soft, far) = row.split_at_mut(count * 4);
+                    spread(line(&self.middle, at, width), &looks, soft);
+                    spread(line(&self.far, at, width), &looks, far);
+                    *which = y;
                 }
-                let (a, b, share) = (look.first.into(), look.second.into(), part(look.share));
-                let soft = toward(one(&self.line, a), one(&self.line, b), share);
-                let [.., sharp] = soft;
-                let far = toward(one(&self.fars, a), one(&self.fars, b), share);
-                let [r, g, b, _] = toward(soft, *cell, sharp);
-                let [far_r, far_g, far_b, _] = far;
-                let color = tone.over([r, g, b], [far_r, far_g, far_b]);
-                let [r, g, b] = color.map(|c| to_fine(c * 255.0));
-                self.cells.push([r, g, b, 0]);
             }
+            let (now, rest) = mixed.split_at_mut(count * 7);
+            let [above, below] = &*wide;
+            between(above, below, part(down.share), now);
+            let Some(row) = row.get_mut(columns.clone()) else {
+                continue;
+            };
+            let [r, g, b, lit] = parts(rest, count);
+            seen.sharp(y, self.step, &columns, sums, [&mut *r, &mut *g, &mut *b]);
+            colors(tone, parts(now, count), [r, g, b, lit], row);
         }
     }
 
-    /// What the ground is far around each cell of `middle`, which stand for `step` pixels and lie
-    /// in rows of `width`.
+    /// What the ground is far around each cell of `middle`.
     ///
     /// So wide a blur sees much that lies beyond the window. macOS shows it the outermost pixels
     /// there, so the small picture gets a margin of those.
-    fn surroundings(&mut self, sigma: f32, step: usize, width: usize) {
+    fn surroundings(&mut self, seen: &Seen<'_>, sigma: f32, near: &Near) {
         self.far.clear();
         if sigma <= 0.0 {
             self.far.resize(self.middle.len(), [0.0; 4]);
             return;
         }
+        let step = near.step;
         let sigma = sigma / px(step);
         let times = step_for(sigma);
-        let small = width.div_ceil(times);
-        less(&self.middle, width, times, &mut self.around, &mut self.line);
         let sigma = remains(sigma, times);
         let margin = margin(sigma);
+        let fine = times * step;
+        let small = seen.ground.width.div_ceil(fine);
+        let rows = seen.ground.height.div_ceil(fine);
         let wide = small + 2 * margin;
-        let fine = times * step / self.step;
-        let rows = self.around.len() / small.max(1);
         self.halo.clear();
         self.halo.reserve(wide * (rows + 2 * margin));
-        self.beyond(0, fine, margin);
-        for (y, row) in self.around.chunks_exact(small.max(1)).enumerate() {
-            let (mut first, mut last) = ([0.0; 4], [0.0; 4]);
-            let (from, to) = (y * fine, ((y + 1) * fine).min(self.height));
-            let share = 1.0 / px((to - from).max(1));
-            for y in from..to {
-                let row = line(&self.work, y, self.width);
-                add(&mut first, &one(row, 0), share);
-                add(&mut last, &one(row, self.width - 1), share);
-            }
+        self.beyond(seen, 0, fine, margin);
+        for y in 0..rows {
+            let rows = y * fine..(y + 1) * fine;
+            let [first, last] = self.rows.ends(seen, rows.clone(), self.step);
             self.halo.extend(std::iter::repeat_n(first, margin));
-            self.halo.extend_from_slice(row);
+            seen.shrunk(rows, fine, 0..small, &mut self.rows.sums, &mut self.halo);
             self.halo.extend(std::iter::repeat_n(last, margin));
         }
-        self.beyond(self.height - 1, fine, margin);
-        run(&mut self.halo, &mut self.spare, &mut self.line, wide, sigma);
-        let all = self.middle.len() / width.max(1);
+        self.beyond(seen, self.height - 1, fine, margin);
+        let Rows { line: cells, .. } = &mut self.rows;
+        blur(&mut self.halo, &mut self.spare, cells, wide, sigma);
         let beyond = px(margin * times);
-        for y in 0..all {
-            let down = Look::at(px(y) + 0.5 + beyond, times, rows + 2 * margin);
+        let look = |at, count| Look::at(px(at) + 0.5 + beyond, times, count);
+        let across: Vec<Look> = near.columns.clone().map(|x| look(x, wide)).collect();
+        for y in near.lines.clone() {
+            let down = look(y, rows + 2 * margin);
             let above = line(&self.halo, down.first.into(), wide);
             let below = line(&self.halo, down.second.into(), wide);
-            for x in 0..width {
-                let across = Look::at(px(x) + 0.5 + beyond, times, wide);
+            self.far.extend(across.iter().map(|across| {
                 let (a, b) = (across.first.into(), across.second.into());
                 let right = part(across.share);
                 let top = toward(one(above, a), one(above, b), right);
                 let foot = toward(one(below, a), one(below, b), right);
-                self.far.push(toward(top, foot, part(down.share)));
-            }
+                toward(top, foot, part(down.share))
+            }));
         }
     }
 
-    /// Adds `margin` rows to the halo that repeat row `y` of the ground, of which `fine` cells
-    /// make one of the halo.
-    fn beyond(&mut self, y: usize, fine: usize, margin: usize) {
-        let row = line(&self.work, y, self.width);
-        let (first, last) = (one(row, 0), one(row, self.width - 1));
-        self.line.clear();
-        self.line.extend(std::iter::repeat_n(first, margin));
-        self.line.extend(row.chunks(fine).map(|cells| {
-            let mut sum = [0.0; 4];
-            let share = 1.0 / px(cells.len());
-            for cell in cells {
-                add(&mut sum, cell, share);
-            }
-            sum
-        }));
-        self.line.extend(std::iter::repeat_n(last, margin));
+    /// Adds `margin` rows to the halo that repeat row `y` of the small picture. A cell of the halo
+    /// stands for `fine` pixels.
+    fn beyond(&mut self, seen: &Seen<'_>, y: usize, fine: usize, margin: usize) {
+        let rows = y * self.step..(y + 1) * self.step;
+        let [first, last] = self.rows.ends(seen, rows.clone(), self.step);
+        let Rows { line, sums, .. } = &mut self.rows;
+        line.clear();
+        line.extend(std::iter::repeat_n(first, margin));
+        let count = seen.ground.width.div_ceil(fine);
+        seen.shrunk(rows, fine, 0..count, sums, line);
+        line.extend(std::iter::repeat_n(last, margin));
         for _ in 0..margin {
-            self.halo.extend_from_slice(&self.line);
-        }
-    }
-
-    fn shrink(&mut self, ground: Ground<'_>, behind: f32) {
-        self.work.clear();
-        self.work.reserve(self.width * self.height);
-        self.sums.clear();
-        self.sums.resize(self.width, [0; 4]);
-        for first in (0..ground.height).step_by(self.step) {
-            self.sums.fill([0; 4]);
-            let rows = self.step.min(ground.height - first);
-            for y in first..first + rows {
-                add_row(&mut self.sums, ground.row(y), self.step);
-            }
-            for (x, sum) in self.sums.iter().enumerate() {
-                let columns = self.step.min(ground.width - x * self.step);
-                #[expect(clippy::cast_precision_loss, reason = "64 bytes at most")]
-                let cell = {
-                    let all = 1.0 / ((rows * columns * 255) as f32);
-                    let [b, g, r, a] = sum.map(|c| c as f32 * all);
-                    let through = (1.0 - a).max(0.0) * behind;
-                    [r + through, g + through, b + through, 0.0]
-                };
-                self.work.push(cell);
-            }
+            self.halo.extend_from_slice(line);
         }
     }
 
     /// How much memory it holds.
     pub(crate) fn bytes(&self) -> usize {
+        let rows = &self.rows;
+        let cells = [
+            &self.middle,
+            &self.wide,
+            &self.far,
+            &self.halo,
+            &self.spare,
+            &rows.line,
+        ];
+        let numbers = rows.wide.iter().chain([&rows.mixed]);
         self.cells.capacity() * size_of::<Fine>()
-            + (self.work.capacity()
-                + self.spare.capacity()
-                + self.line.capacity()
-                + self.middle.capacity()
-                + self.wide.capacity()
-                + self.halo.capacity()
-                + self.far.capacity()
-                + self.fars.capacity()
-                + self.around.capacity())
-                * size_of::<Cell>()
-            + self.sums.capacity() * size_of::<[u32; 4]>()
-    }
-}
-
-/// Makes a picture that lies in rows of `width` smaller: one cell for `times` by `times`.
-fn less(from: &[Cell], width: usize, times: usize, to: &mut Vec<Cell>, sums: &mut Vec<Cell>) {
-    to.clear();
-    let width = width.max(1);
-    for rows in from.chunks(width * times) {
-        sums.clear();
-        sums.resize(width.div_ceil(times), [0.0; 4]);
-        for row in rows.chunks_exact(width) {
-            for (sum, cells) in sums.iter_mut().zip(row.chunks(times)) {
-                for cell in cells {
-                    add(sum, cell, 1.0);
-                }
-            }
-        }
-        let high = rows.len() / width;
-        for (x, sum) in sums.iter().enumerate() {
-            let all = 1.0 / px(high * times.min(width - x * times));
-            to.push(sum.map(|c| c * all));
-        }
-    }
-}
-
-/// Blurs a picture by `sigma` of its pixels: three averages in a row, which is as good as a bell
-/// curve.
-fn run(cells: &mut [Cell], spare: &mut Vec<Cell>, line: &mut Vec<Cell>, width: usize, sigma: f32) {
-    if sigma < 0.1 || cells.is_empty() || width == 0 {
-        return;
-    }
-    let window = Window::of(sigma);
-    spare.clear();
-    spare.resize(cells.len(), [0.0; 4]);
-    for _ in 0..3 {
-        let rows = cells.chunks_exact(width);
-        for (from, to) in rows.zip(spare.chunks_exact_mut(width)) {
-            window.along(from, to);
-        }
-        window.down(spare, cells, line, width);
+            + cells.iter().map(|cells| cells.capacity()).sum::<usize>() * size_of::<Cell>()
+            + numbers.map(Vec::capacity).sum::<usize>() * size_of::<f32>()
+            + rows.sums.capacity() * size_of::<u16>()
     }
 }
 
 /// 256ths as a share from 0 to 1.
-#[expect(clippy::cast_precision_loss, reason = "it is below 256")]
-fn part(share: i32) -> f32 {
-    share as f32 / 256.0
+pub(super) fn part(share: u16) -> f32 {
+    f32::from(share) / 256.0
 }
 
-fn add_row(sums: &mut [[u32; 4]], row: &[u8], step: usize) {
-    for (sum, pixels) in sums.iter_mut().zip(row.chunks(step * 4)) {
-        for pixel in pixels.as_chunks::<4>().0 {
-            for (sum, byte) in sum.iter_mut().zip(pixel) {
-                *sum += u32::from(*byte);
-            }
+/// Cuts a row into `N` parts that are `count` long.
+fn parts<const N: usize>(row: &mut [f32], count: usize) -> [&mut [f32]; N] {
+    let mut all = row.chunks_exact_mut(count);
+    std::array::from_fn(|_| all.next().unwrap_or_default())
+}
+
+/// Lays as much of the ground itself as is left over its blurred self, `soft`, and writes the
+/// colours of glass over that to `to`. `sharp` has the ground, and room for one number more.
+fn colors(tone: &Tone, soft: [&mut [f32]; 7], sharp: [&mut [f32]; 4], to: &mut [Fine]) {
+    let [soft_r, soft_g, soft_b, share, far_r, far_g, far_b] = soft;
+    let [r, g, b, lit] = sharp;
+    for (sharp, soft) in [(&mut *r, soft_r), (&mut *g, soft_g), (&mut *b, soft_b)] {
+        for ((sharp, soft), share) in sharp.iter_mut().zip(soft).zip(&*share) {
+            *sharp = *soft + (*sharp - *soft) * share;
         }
+    }
+    let here = || r.iter().zip(&*g).zip(&*b);
+    if tone.curve.is_some() {
+        for (lit, ((r, g), b)) in lit.iter_mut().zip(here()) {
+            *lit = tone.lit([*r, *g, *b]);
+        }
+    } else {
+        lit.fill(0.0);
+    }
+    let far = far_r.iter().zip(far_g).zip(far_b);
+    let all = here().zip(far).zip(&*lit);
+    for (to, ((((r, g), b), ((far_r, far_g), far_b)), lit)) in to.iter_mut().zip(all) {
+        let [r, g, b] = tone.over_lit([*r, *g, *b], [*far_r, *far_g, *far_b], *lit);
+        *to = [fine(b), fine(g), fine(r), fine(1.0)];
     }
 }
 
-/// A number of bytes in 64ths, with room for what no screen can show.
+/// A share from 0 to 1 as [`Fine`] has it.
 #[expect(
     clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
     reason = "it is brought into the range first"
 )]
-pub(crate) fn to_fine(byte: f32) -> i16 {
-    (byte * FINE).clamp(-32000.0, 32000.0) as i16
-}
-
-/// An average over a stretch whose ends count only in part, so that it can have any width.
-#[derive(Clone, Copy)]
-struct Window {
-    whole: usize,
-    part: f32,
-    share: f32,
-}
-
-impl Window {
-    /// Three of these in a row blur by `sigma`.
-    fn of(sigma: f32) -> Self {
-        let want = sigma * sigma / 3.0;
-        let mut whole = 0_u16;
-        // The spread of an average over `whole` cells on both sides is `n (n + 1) / 3`
-        while whole < 200 && f32::from((whole + 1) * (whole + 2)) / 3.0 <= want {
-            whole += 1;
-        }
-        let n = f32::from(whole);
-        let count = 2.0 * n + 1.0;
-        let spread = n * (n + 1.0) * count / 3.0;
-        let part = (want * count - spread) / (2.0 * ((n + 1.0) * (n + 1.0) - want));
-        let part = part.clamp(0.0, 1.0);
-        Self {
-            whole: usize::from(whole),
-            part,
-            share: 1.0 / (count + 2.0 * part),
-        }
-    }
-
-    fn along(&self, from: &[Cell], to: &mut [Cell]) {
-        let last = from.len().saturating_sub(1);
-        let at = |i: usize| one(from, i.min(last));
-        let n = self.whole;
-        let mut sum = [0.0; 4];
-        for i in 0..=2 * n {
-            add(&mut sum, &at(i.saturating_sub(n)), 1.0);
-        }
-        for (x, out) in to.iter_mut().enumerate() {
-            let after = at(x + n + 1);
-            *out = self.mean(&sum, &at(x.saturating_sub(n + 1)), &after);
-            add(&mut sum, &after, 1.0);
-            add(&mut sum, &at(x.saturating_sub(n)), -1.0);
-        }
-    }
-
-    fn down(&self, from: &[Cell], to: &mut [Cell], sum: &mut Vec<Cell>, width: usize) {
-        let last = (from.len() / width).saturating_sub(1);
-        let row = |y: usize| line(from, y.min(last), width);
-        let n = self.whole;
-        sum.clear();
-        sum.resize(width, [0.0; 4]);
-        for i in 0..=2 * n {
-            for (sum, cell) in sum.iter_mut().zip(row(i.saturating_sub(n))) {
-                add(sum, cell, 1.0);
-            }
-        }
-        for (y, out) in to.chunks_exact_mut(width).enumerate() {
-            let before = row(y.saturating_sub(n + 1));
-            let after = row(y + n + 1);
-            let leaves = row(y.saturating_sub(n));
-            let ends = before.iter().zip(after).zip(leaves);
-            for ((sum, out), ((before, after), leaves)) in sum.iter_mut().zip(out).zip(ends) {
-                *out = self.mean(sum, before, after);
-                add(sum, after, 1.0);
-                add(sum, leaves, -1.0);
-            }
-        }
-    }
-
-    /// The average where `sum` is what counts whole, and the ends count in part.
-    #[inline]
-    fn mean(&self, sum: &Cell, before: &Cell, after: &Cell) -> Cell {
-        let [s0, s1, s2, s3] = *sum;
-        let [b0, b1, b2, b3] = *before;
-        let [a0, a1, a2, a3] = *after;
-        let (part, share) = (self.part, self.share);
-        [
-            (s0 + (b0 + a0) * part) * share,
-            (s1 + (b1 + a1) * part) * share,
-            (s2 + (b2 + a2) * part) * share,
-            (s3 + (b3 + a3) * part) * share,
-        ]
-    }
+#[inline]
+fn fine(c: f32) -> u16 {
+    (c.clamp(0.0, 1.0) * (255.0 * FINE) + 0.5) as i32 as u16
 }
 
 /// Row `y` of a picture `width` wide.
@@ -542,10 +466,4 @@ fn toward(a: Cell, b: Cell, share: f32) -> Cell {
         a2 + (b2 - a2) * share,
         a3 + (b3 - a3) * share,
     ]
-}
-
-fn add(sum: &mut Cell, cell: &Cell, times: f32) {
-    for (sum, c) in sum.iter_mut().zip(cell) {
-        *sum += c * times;
-    }
 }

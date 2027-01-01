@@ -141,6 +141,8 @@ struct Shared {
 struct Book {
     /// With whether it still holds: one that changed is shown until the new one is there.
     totals: HashMap<PathBuf, (Total, bool)>,
+    /// Those of them that were not counted here: whoever listed the folder said them.
+    given: HashSet<PathBuf>,
     /// The counts under way, by number.
     counts: HashMap<u64, Count>,
     begun: u64,
@@ -181,6 +183,7 @@ impl Book {
     fn make_room(&mut self, more: usize) {
         if self.totals.len() + more > MOST {
             self.totals.clear();
+            self.given.clear();
         }
     }
 
@@ -263,10 +266,19 @@ impl Known {
         let mut book = self.0.change();
         book.make_room(totals.len());
         for (path, total) in totals {
+            book.given.insert(path.clone());
             book.put(path, total, true);
         }
         drop(book);
         self.0.tell();
+    }
+
+    /// The same as [`holding`](Self::holding), and only if it was [`told`](Self::told) and not
+    /// counted.
+    pub fn given(&self, path: &Path) -> Option<Total> {
+        let book = self.0.book.read().unwrap_or_else(PoisonError::into_inner);
+        let (total, holds) = *book.totals.get(path)?;
+        (holds && book.given.contains(path)).then_some(total)
     }
 
     /// Changes whenever a total came or was forgotten.

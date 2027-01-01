@@ -91,6 +91,8 @@ pub struct Sidebar {
     pub places: Vec<Place>,
     /// Drives, also those that could be mounted.
     pub volumes: Vec<Volume>,
+    /// Whether the disk of the system has the name that it has itself.
+    names_system: bool,
     /// Folders gone to lately, the last one first.
     pub recent: Vec<PathBuf>,
     /// Whether the pointer is over it: letters go to its filter then.
@@ -128,6 +130,7 @@ impl Sidebar {
             filter: None,
             places: Vec::new(),
             volumes: Vec::new(),
+            names_system: false,
             recent: Vec::new(),
             is_pointed: false,
             end: 0.0,
@@ -231,6 +234,17 @@ impl Sidebar {
         is_new
     }
 
+    /// Calls the disk of the system by its own name from now on, or by what it is. True when that
+    /// changes what is shown.
+    pub fn name_system(&mut self, by_its_own: bool) -> bool {
+        self.names_system = by_its_own;
+        let mut is_new = false;
+        for volume in &mut self.volumes {
+            is_new |= volume.name_system(by_its_own);
+        }
+        is_new
+    }
+
     /// Takes in what was found. True when there is something new.
     pub fn poll(&mut self, engines: &Engines) -> bool {
         if engines.rooms.has_news() {
@@ -239,12 +253,15 @@ impl Sidebar {
         let Some(looking) = &self.looking else {
             return false;
         };
-        let Ok(found) = looking.try_recv() else {
+        let Ok(mut found) = looking.try_recv() else {
             return false;
         };
         self.looking = None;
         if std::mem::take(&mut self.again) {
             self.look(engines);
+        }
+        for volume in &mut found.volumes {
+            volume.name_system(self.names_system);
         }
         let at = |places: &[Place]| -> Vec<PathBuf> {
             places.iter().map(|place| place.path.clone()).collect()

@@ -32,3 +32,14 @@ mod windows;
 pub(crate) use linux::*;
 #[cfg(not(target_os = "linux"))]
 pub(crate) use native::*;
+
+#[cfg(target_os = "macos")]
+pub(crate) use maia_base::own::desktop::window;
+/// No other system rounds a window by what is in it.
+#[cfg(not(target_os = "macos"))]
+pub(crate) mod window {
+    /// Nothing to do.
+    pub(crate) const fn round(_: bool) -> bool {
+        true
+    }
+}

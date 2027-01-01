@@ -220,7 +220,8 @@ impl Glass {
             .effect_backdrop_bounded(true)
             .effect_backdrop_coalesce(true)
             .effect_applies_opacity(true)
-            .effect_fallback(self.plain(around));
+            .effect_fallback(self.plain(around))
+            .effect_fallback_border(1.0, self.line(around));
         if self.shadow && around.active && self.kind != Kind::Clear {
             el.box_shadow(self.falls(around.dark))
         } else {
@@ -245,7 +246,18 @@ impl Glass {
     fn plain(&self, around: Environment) -> Color {
         match self.kind {
             Kind::Tinted(color) => color,
-            Kind::Regular | Kind::Clear => grey(if around.dark { 20 } else { 250 }),
+            Kind::Regular | Kind::Clear => grey(if around.dark { 20 } else { 242 }),
+        }
+    }
+
+    /// The line around glass of one colour.
+    fn line(&self, around: Environment) -> Color {
+        if around.increase_contrast {
+            self.ink(around).primary
+        } else if around.dark {
+            grey(255).alpha(0.12)
+        } else {
+            grey(0).alpha(0.05)
         }
     }
 
@@ -268,14 +280,7 @@ impl Glass {
             State::Hovered => over(0.05),
             State::Pressed => over(0.12),
         };
-        let line = if around.increase_contrast {
-            self.ink(around).primary
-        } else if around.dark {
-            grey(255).alpha(0.12)
-        } else {
-            grey(0).alpha(0.05)
-        };
-        let el = el.fill(fill).border(1.0, line);
+        let el = el.fill(fill).border(1.0, self.line(around));
         if self.shadow {
             el.box_shadow(Shadow::core_animation(0.0, 2.0, 8.0, grey(0).alpha(0.1)))
         } else {

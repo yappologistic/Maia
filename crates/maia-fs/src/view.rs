@@ -15,7 +15,7 @@ use crate::facts::{ByType, Facts, Nothing, full_type};
 use crate::fuzzy::Scratch;
 use crate::group::Grouping;
 use crate::listing::{Folders, Item, Listing};
-use crate::look::{GroupBy, ViewSettings};
+use crate::look::{self, GroupBy, ViewSettings};
 use crate::marks::Marks;
 use crate::order::Order;
 use crate::query::{Filter, Search, With};
@@ -58,8 +58,8 @@ pub struct Ask {
     pub show_hidden: bool,
     /// What programs leave behind.
     pub show_system: bool,
-    /// Folders before files, or after them.
-    pub folders_first: bool,
+    /// Folders before files, after them or among them.
+    pub folders: look::Folders,
     /// Kept before everything else.
     pub pinned: Arc<HashSet<PathBuf>>,
     /// Put next; empty when recent files have no place of their own.
@@ -100,7 +100,7 @@ impl Ask {
             rank: None,
             show_hidden: false,
             show_system: false,
-            folders_first: true,
+            folders: look::Folders::First,
             pinned: Arc::default(),
             recent: Arc::default(),
             only: None,
@@ -439,7 +439,7 @@ impl<'a> Work<'a> {
             facts: &*self.ask.facts,
             key: self.ask.settings.sort,
             desc: self.ask.settings.desc,
-            folders_first: self.ask.folders_first,
+            folders: self.ask.folders,
             pinned: &self.pinned,
             recent: &self.recent,
         };

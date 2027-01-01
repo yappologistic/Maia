@@ -106,7 +106,7 @@ fn return_held_down_or_pressed_twice_changes_and_opens_nothing() {
         let before = stage.app().tab().path.clone();
         let same = |stage: &mut Stage| {
             assert_eq!(stage.app().tab().path, before);
-            assert_eq!(stage.names(), ["work", "a.txt"]);
+            assert_eq!(stage.names(), ["a.txt", "work"]);
             assert!(stage.app().over.dialog.is_none());
             assert!(stage.is("work/in.txt") && stage.is("a.txt"));
         };

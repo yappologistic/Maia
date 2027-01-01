@@ -106,6 +106,7 @@ impl App {
         let behind = self.ground.behind(&self.settings);
         let mut look = dress_in(&self.settings, theme, behind, self.told);
         look.smooth &= !self.calm.heeded;
+        look.active = !look.is_mac() || self.ground.is_in_front();
         look
     }
 
@@ -145,12 +146,15 @@ impl App {
         true
     }
 
-    /// Takes on the fonts, the signs and the dates of the system, or takes them off, as it is set.
-    /// True when something is drawn anew.
+    /// Follows the system in how it looks, and takes on its fonts, signs and dates or takes them off,
+    /// as it is set. True when something is drawn anew.
     pub(crate) fn poll_worn(&mut self, tx: &mut Tx) -> bool {
-        let has_new_signs = self.poll_signs();
+        let mut is_new = self.poll_appearance();
+        is_new |= self.poll_calm();
+        is_new |= self.poll_ground(tx);
+        is_new |= self.poll_signs();
         self.poll_font(tx);
-        has_new_signs | self.poll_dates()
+        is_new | self.poll_dates()
     }
 
     /// Draws words in the font that is set. Rune copies what has not changed from one frame to the

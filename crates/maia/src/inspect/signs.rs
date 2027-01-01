@@ -33,6 +33,16 @@ pub fn plain_sign(look: &Look, item: &Item<'_>, size: f32) -> El {
 
 /// The sign of `item`, `size` points high.
 pub fn sign_of(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> El {
+    let on_accent = size <= ROW && is_on_accent(app, tab, id);
+    sign_on(app, tab, id, item, size, on_accent)
+}
+
+/// The same for a place outside the list, which has no ground of its own for what is chosen.
+pub fn sign_apart(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> El {
+    sign_on(app, tab, id, item, size, false)
+}
+
+fn sign_on(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32, on_accent: bool) -> El {
     let look = &app.look;
     if let Some(sign) = app.sign_of_drive(tab, id, size) {
         return sign;
@@ -55,7 +65,6 @@ pub fn sign_of(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> El 
             return icon_in(&icon, size, room, pictures.density()).a11y_hidden();
         }
     }
-    let on_accent = size <= ROW && is_on_accent(app, tab, id);
     let sign = if item.is_folder() {
         let tag = app.engines.tags.leading(&path);
         let tint = tag.as_ref().and_then(|tag| label_color(look, tag));

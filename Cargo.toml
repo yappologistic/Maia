@@ -152,6 +152,9 @@ opt-level = 3
 [profile.release.package.maia-git]
 opt-level = 3
 
+[profile.release.package.maia-glass]
+opt-level = 3
+
 [profile.release.package.maia-media]
 opt-level = 3
 

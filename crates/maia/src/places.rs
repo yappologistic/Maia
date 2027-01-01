@@ -110,13 +110,22 @@ impl App {
             .and_then(|drive| drive.room)
     }
 
+    /// The name of the disk of the system at the folder above all, as the style of macOS has it in
+    /// place of "/".
+    pub fn name_of_disk(&self, path: &Path) -> Option<String> {
+        if !self.look.is_mac() || path.parent().is_some() {
+            return None;
+        }
+        self.volume_at(path).map(|volume| volume.name.clone())
+    }
+
     /// What a place is called: "Home", "Downloads", the name of its folder.
     pub fn name_of_path(&self, path: &Path) -> String {
         let place = self.sidebar.places.iter().find(|place| place.path == path);
         if let Some(place) = place {
             return place.name.clone();
         }
-        if let Some(name) = self.name_before(path) {
+        if let Some(name) = self.name_before(path).or_else(|| self.name_of_disk(path)) {
             return name;
         }
         let root = self.begins_at(path).filter(|(root, _)| root == path);

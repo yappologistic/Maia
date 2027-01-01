@@ -9,6 +9,7 @@ mod drives;
 mod look;
 pub mod opening;
 mod programs;
+pub mod window;
 
 pub use changes::Changes;
 pub use drives::{letters, volumes};
