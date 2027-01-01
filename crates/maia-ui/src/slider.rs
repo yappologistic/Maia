@@ -2,9 +2,10 @@
 
 use std::rc::Rc;
 
-use rune::{Drag, El, Phase, Tx};
+use rune::{Color, Drag, El, Phase, Tx};
 
 use crate::look::Look;
+use crate::shape::Style;
 use crate::show::dot;
 
 /// The width of the knob, which is also how high a slider answers.
@@ -74,26 +75,41 @@ impl<'a> Slider<'a> {
     pub fn el<S: 'static>(self, set: impl Fn(&mut S, f32, bool, &mut Tx) + 'static) -> El {
         let look = self.look;
         let c = &look.colors;
+        let is_mac = look.is_mac();
         let [least, most] = self.ends;
         let (step, width, now) = (self.step, self.width, self.now.clamp(least, most));
         let share = (now - least) / (most - least).max(f32::EPSILON);
         // The knob of Windows has the accent in its middle.
-        let knob_wide = if look.is_windows() { 18.0 } else { KNOB };
+        let knob_wide = match look.style {
+            Style::Own => KNOB,
+            Style::Windows => 18.0,
+            Style::Mac => 20.0,
+        };
+        let knob_high = if is_mac { KNOB } else { knob_wide };
+        let way = if is_mac { 6.0 } else { 4.0 };
         let at = share * (width - knob_wide);
-        let middle = (HIGH - 4.0) / 2.0;
+        let middle = (HIGH - way) / 2.0;
         let bar = |from: f32, to: f32| {
             rune::el()
                 .pin(Some(from), Some(middle), None, None)
-                .size((to - from).max(0.0), 4.0)
-                .radius(look.corner(2.0))
+                .size((to - from).max(0.0), way)
+                .radius(look.corner(way / 2.0))
         };
         let knob = rune::el()
-            .pin(Some(at), Some((HIGH - knob_wide) / 2.0), None, None)
-            .size(knob_wide, knob_wide)
-            .radius(look.corner(knob_wide / 2.0))
-            .border(1.0, c.edge)
-            .shadow(1.0, 3.0, c.shadow.alpha(0.3));
+            .pin(Some(at), Some((HIGH - knob_high) / 2.0), None, None)
+            .size(knob_wide, knob_high)
+            .radius(look.corner(knob_high / 2.0));
+        let knob = if is_mac {
+            look.mac_outlined(knob)
+        } else {
+            knob.border(1.0, c.edge)
+        };
+        let knob = knob.shadow(1.0, 3.0, c.shadow.alpha(0.3));
         let knob = match (look.is_windows(), c.dark) {
+            // It lies on its own way, so nothing is seen through it.
+            (_, dark) if is_mac => {
+                knob.fill(Color::WHITE.mix_premul(Color::BLACK, if dark { 0.13 } else { 0.0 }))
+            }
             (true, dark) => {
                 let ground = if dark {
                     maia_theme::between(c.raised, c.ink, 0.1)
@@ -141,8 +157,12 @@ impl<'a> Slider<'a> {
                 let to = ((to / step).round() * step).clamp(least, most);
                 pulled(state, to, drag.phase == Phase::Up, tx);
             })
-            .child(bar(0.0, width).fill(c.faint.mix(c.sheet, 0.45)))
-            .child(bar(0.0, at + knob_wide / 2.0).fill(c.accent))
+            .child(bar(0.0, width).fill(if is_mac {
+                look.mac_track()
+            } else {
+                c.faint.mix(c.sheet, 0.45)
+            }))
+            .child(bar(0.0, at + knob_wide / 2.0).fill(c.tint))
             .child(knob)
     }
 }

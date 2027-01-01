@@ -4,6 +4,7 @@ use maia_theme::Colors;
 pub use maia_theme::Inks;
 use rune::{Color, El, HelpLook, Shadow, TextStyle};
 
+use crate::mac::{self, Pane};
 use crate::shape::Style;
 use crate::show::cap;
 use crate::style;
@@ -26,6 +27,8 @@ pub struct Look {
     pub tooltips: bool,
     /// Buttons with a ground of their own at rest.
     pub grounded: bool,
+    /// How strong the glass is in the manner of macOS, from 0, where nothing is seen through it, to 1.
+    pub glass: f32,
     /// Room in rows, as a multiple of the usual.
     pub room: f32,
 }
@@ -41,15 +44,17 @@ impl Look {
             smooth: false,
             tooltips: true,
             grounded: false,
+            glass: 0.0,
             room: 1.0,
         }
     }
 
     /// The same for what stands in a row, where `is_chosen` says that it has the ground of what is
-    /// selected. Only with the strongest contrast are other colours needed there.
+    /// selected. Other colours are needed there where that is a loud one: with the strongest
+    /// contrast, and in the manner of macOS.
     #[must_use]
     pub fn in_row(&self, is_chosen: bool) -> Self {
-        let colors = if is_chosen && self.colors.strong {
+        let colors = if is_chosen && (self.colors.strong || self.is_mac()) {
             self.colors.on_chosen()
         } else {
             self.colors
@@ -68,7 +73,8 @@ impl Look {
             // The usual there, as it is seen.
             return self.seen((32.0 * self.room).round().max(22.0));
         }
-        (28.0 * self.room).round().max(20.0)
+        let usual = if self.is_mac() { mac::REGULAR } else { 28.0 };
+        (usual * self.room).round().max(20.0)
     }
 
     /// What is drawn as `points` when all of the window is as large as its style has it: sizes
@@ -90,6 +96,8 @@ impl Look {
     pub fn page_title(&self) -> TextStyle {
         if self.is_windows() {
             TextStyle::new(self.seen(28.0), 600.0).lh(self.seen(36.0))
+        } else if self.is_mac() {
+            mac::PAGE
         } else {
             self.title()
         }
@@ -107,6 +115,15 @@ impl Look {
     /// `el` as something that floats over the window: its ground, its edge and its shadow.
     pub fn float(&self, el: El, corner: f32) -> El {
         let c = &self.colors;
+        if self.is_mac() {
+            let corner = self.corner(corner);
+            let pane = if corner > mac::MENU {
+                Pane::Dialog
+            } else {
+                Pane::Menu
+            };
+            return self.glass_ground(el, pane, corner);
+        }
         let el = el.fill(c.raised).radius(self.corner(corner));
         if self.is_windows() {
             return self.lifted(el.border(1.0, c.line));
@@ -120,7 +137,15 @@ impl Look {
     /// it is pressed and when the keyboard is.
     pub fn answers(&self, el: El, ground: Option<Color>) -> El {
         let c = &self.colors;
-        let on = |over: Color| ground.map_or(over, |ground| laid(over, ground));
+        let on = |over: Color| {
+            ground.map_or(over, |ground| {
+                if ground.a < 1.0 && self.is_mac() {
+                    stacked(over, ground)
+                } else {
+                    laid(over, ground)
+                }
+            })
+        };
         let el = match ground {
             Some(ground) => el.fill(ground),
             None => el,
@@ -133,7 +158,13 @@ impl Look {
 
     /// `el` as something that the keyboard can be at and press.
     pub(crate) fn takes_keys(&self, el: El) -> El {
-        el.focus_ring(2.0, 1.0, self.ring())
+        // That of macOS lies close to what it is around.
+        let [wide, apart] = if self.is_mac() {
+            [3.0, 0.0]
+        } else {
+            [2.0, 1.0]
+        };
+        el.focus_ring(wide, apart, self.ring())
             .focusable(true)
             .press_on_return()
     }
@@ -148,7 +179,7 @@ impl Look {
         if !self.tooltips {
             return el;
         }
-        if self.is_windows() {
+        if self.is_windows() || self.is_mac() {
             return el.help(with_keys(more.into(), keys));
         }
         el.help(more).help_keys(keys.iter().map(|key| cap(key)))
@@ -157,6 +188,9 @@ impl Look {
     /// How tooltips look, where the style has a say in it: a small card like the others that float,
     /// with corners as small as those of a button.
     pub fn help_look(&self) -> Option<HelpLook> {
+        if self.is_mac() {
+            return Some(self.mac_help());
+        }
         self.is_windows().then(|| {
             let c = &self.colors;
             HelpLook::system(c.dark)
@@ -176,13 +210,37 @@ impl Look {
         })
     }
 
+    /// A tooltip of macOS: a plain slip with small letters.
+    fn mac_help(&self) -> HelpLook {
+        let c = &self.colors;
+        let ground = if c.dark {
+            maia_theme::between(c.sheet, c.ink, 0.12)
+        } else {
+            maia_theme::between(c.sheet, c.ink, 0.035)
+        };
+        HelpLook::system(c.dark)
+            .fill(ground)
+            .ink(c.ink)
+            .ring(1.0, c.ink.alpha(if c.strong { 0.7 } else { 0.2 }))
+            .radius(self.corner(3.0))
+            .padding(6.0, 2.0)
+            .font(self.caption())
+            .max_width(Some(320.0))
+            .shadows([Shadow {
+                y: 3.0,
+                blur: 8.0,
+                color: c.shadow.alpha(c.shadow.a * 0.6),
+                ..Shadow::default()
+            }])
+    }
+
     /// Text that says what `el` is once the pointer rests on it, and to a screen reader always.
     pub fn told(&self, el: El, what: &str, keys: &[String]) -> El {
         self.helped_with(el.label(what), what, keys)
     }
 }
 
-/// `words` and the keys for the same in brackets, as Windows says them in a tooltip.
+/// `words` and the keys for the same in brackets, as Windows and macOS say them in a tooltip.
 fn with_keys(words: String, keys: &[String]) -> String {
     if keys.is_empty() {
         return words;
@@ -194,6 +252,13 @@ fn with_keys(words: String, keys: &[String]) -> String {
 /// `over`, which may let light through, on `ground`.
 pub(crate) fn laid(over: Color, ground: Color) -> Color {
     ground.mix(over.alpha(1.0), over.a)
+}
+
+/// `over` on `ground`, both of which let light through.
+fn stacked(over: Color, ground: Color) -> Color {
+    let share = 1.0 - (1.0 - over.a) * (1.0 - ground.a);
+    let part = over.a / share.max(f32::EPSILON);
+    ground.alpha(1.0).mix(over.alpha(1.0), part).alpha(share)
 }
 
 #[cfg(test)]
