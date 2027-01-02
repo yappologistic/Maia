@@ -498,3 +498,18 @@ fn what_is_said_stands_in_the_middle_of_the_files() {
     assert!((alone[0] - alone[1]).abs() < 1.0, "{alone:?}");
     assert!(beside[0] > alone[0] + 50.0);
 }
+
+#[test]
+fn news_wait_for_whoever_is_in_another_window() {
+    let mut stage = Stage::new(&["a.txt"]);
+    stage.window.window_focus(false);
+    stage.app().say_updated("9.9.9");
+    stage.rest();
+    stage.window.frame(120.0);
+    assert!(stage.shows("Maia is updated to 9.9.9"));
+    stage.window.window_focus(true);
+    stage.rest();
+    assert!(stage.shows("Maia is updated to 9.9.9"));
+    stage.window.frame(60.0);
+    assert!(!stage.shows("Maia is updated to 9.9.9"));
+}
