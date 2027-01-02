@@ -379,17 +379,21 @@ fn a_dialog_is_complete_in_its_first_picture() {
     // What is back within the moment is there. A busy computer may need longer than that, and then it
     // is tried again.
     let opens = |stage: &mut Stage| {
-        stage.press("escape");
         stage.strike("alt enter");
         let begun = Instant::now();
         stage.window.frame(FRAME);
         (stage.shows("Text ·"), begun.elapsed())
     };
-    assert!((0..20).any(|_| opens(&mut stage).0));
+    assert!((0..20).any(|_| {
+        stage.press("escape");
+        opens(&mut stage).0
+    }));
     for words in ["Permissions", "0644"] {
         assert_eq!(stage.shows(words), can::PERMISSIONS, "{words}");
     }
-    // That it is waited for shows where nothing can come back.
+    // That it is waited for shows where nothing can come back. The window cannot come to rest then,
+    // so the dialog is closed before.
+    stage.press("escape");
     let _stuck = Stuck::on(&stage.app().engines.long);
     let (is_whole, took) = opens(&mut stage);
     assert!(!is_whole && took >= MOMENT, "{took:?}");
