@@ -193,7 +193,7 @@ impl Look {
         let c = &self.colors;
         let stands_out = maia_theme::contrast(ground, c.raised) > STANDS_OUT;
         let ways = match (stands_out, c.dark) {
-            (true, _) => [(c.sheet, 0.1), (c.sheet, 0.2)],
+            (true, _) => [(c.sheet, 0.09), (c.sheet, 0.17)],
             (false, true) => [(c.ink, 0.03), (c.sheet, 0.5)],
             (false, false) => [(c.ink, 0.025); 2],
         };
@@ -234,7 +234,7 @@ impl Look {
     /// still to go: in the manner of Windows it is as strong as it has to be to be found.
     pub(crate) fn to_be_found(&self) -> Color {
         let c = &self.colors;
-        c.ink.alpha(if c.dark { 0.545 } else { 0.45 })
+        c.ink.alpha(if c.dark { 0.545 } else { 0.51 })
     }
 
     /// What is in such a box and such a switch: a little deeper than what they stand on.
