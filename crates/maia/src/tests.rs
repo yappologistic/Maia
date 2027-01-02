@@ -369,6 +369,13 @@ impl Stage {
         self.rest();
     }
 
+    /// Takes away what is said at the foot of the window. It leaves by itself after some seconds, and
+    /// in a test that wants to see nothing move that could be now.
+    pub fn hush(&mut self) {
+        self.window
+            .update(|app, _| app.notices = crate::notice::Notices::default());
+    }
+
     pub fn run(&mut self, command: Command) {
         self.window.update(|app, tx| app.run(command, tx));
         self.rest();

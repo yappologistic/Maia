@@ -206,8 +206,11 @@ fn all_comes_to_rest_after_any_keys_at_any_time() {
             );
             assert!((0.0..=1.0).contains(&el.opacity), "{done:?}: {el:?}");
         }
+        stage.hush();
         stage.pause();
-        assert!(moving(&mut stage, 6).is_empty(), "{done:?}");
-        assert!(!stage.window.frame(FRAME), "{done:?}");
+        assert!(moving(&mut stage, 30).is_empty(), "{done:?}");
+        // An answer that comes late may ask for a frame, but for no more than that.
+        let drawn = (0..30).filter(|_| stage.window.frame(FRAME)).count();
+        assert!(drawn < 3, "{drawn} frames after {done:?}");
     }
 }

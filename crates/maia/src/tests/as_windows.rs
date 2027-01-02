@@ -258,6 +258,7 @@ fn whatever_is_done_comes_to_rest_and_then_nothing_is_drawn() {
                 stage.window.frame(FRAME);
             }
         }
+        stage.hush();
         stage.rest();
         for _ in 0..60 {
             stage.window.frame(FRAME);

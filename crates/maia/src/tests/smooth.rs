@@ -120,6 +120,7 @@ fn nothing_goes_on_for_long_and_then_nothing_is_drawn() {
         });
         let frames = frames.count();
         assert!(frames <= 2 * LONG, "it goes on for long after {key}");
+        stage.hush();
         stage.rest();
         stage.window.frame(FRAME);
         assert!(!stage.window.frame(FRAME), "at rest after {key}");
