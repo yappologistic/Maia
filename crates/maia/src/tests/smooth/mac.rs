@@ -4,7 +4,7 @@ use maia_config::Command;
 use maia_desktop::appearance::Scheme;
 use rune::ElementInfo;
 
-use super::{FRAME, LONG, Stage, glides, moving, put_on_mac, smooth};
+use super::{FRAME, LONG, Stage, moving, put_on_mac, smooth};
 
 fn mac(files: &[&str]) -> Stage {
     put_on(smooth(files))
@@ -27,13 +27,20 @@ fn one(stage: &Stage, part: &str, end: &str) -> Option<ElementInfo> {
 fn what_is_chosen_and_what_a_folder_shows_are_there_at_once() {
     let mut stage = mac(&["one/a.txt", "two/b.txt"]);
     std::thread::sleep(std::time::Duration::from_millis(320));
+    // A folder takes as long as the disk does, and meanwhile a ring turns.
+    let glides = |stage: &mut Stage| {
+        let mut moved = moving(stage, LONG);
+        moved.retain(|path, steps| *steps > 2 && !path.ends_with("/spinner"));
+        moved
+    };
     stage.window.click(&stage.called("link", "Computer"));
-    let moved = moving(&mut stage, LONG);
-    assert!(moved.values().all(|steps| *steps <= 2), "{moved:?}");
+    let moved = glides(&mut stage);
+    assert!(moved.is_empty(), "{moved:?}");
     stage.rest();
     std::thread::sleep(std::time::Duration::from_millis(320));
     does(&mut stage, Command::Back);
-    assert!(!glides(&mut stage, ""));
+    let moved = glides(&mut stage);
+    assert!(moved.is_empty(), "{moved:?}");
 }
 
 /// Where the element at the end of whose path is `end` is in each of `frames` frames, and how strong.
@@ -208,7 +215,8 @@ fn all_comes_to_rest_after_any_keys_at_any_time() {
         }
         stage.hush();
         stage.pause();
-        assert!(moving(&mut stage, 30).is_empty(), "{done:?}");
+        let moved = moving(&mut stage, 30);
+        assert!(moved.is_empty(), "{moved:?} after {done:?}");
         // An answer that comes late may ask for a frame, but for no more than that.
         let drawn = (0..30).filter(|_| stage.window.frame(FRAME)).count();
         assert!(drawn < 3, "{drawn} frames after {done:?}");

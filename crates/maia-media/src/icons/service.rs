@@ -266,6 +266,11 @@ impl Icons {
     pub fn generation(&self) -> u64 {
         lock(&self.shared.state).generation
     }
+
+    /// Whether every icon that was asked for was looked for.
+    pub fn is_idle(&self) -> bool {
+        !lock(&self.shared.state).working
+    }
 }
 
 impl Drop for Icons {

@@ -398,7 +398,7 @@ impl Pictures {
     /// Whether nothing is being made any more.
     #[cfg(any(test, feature = "pictures"))]
     pub fn is_idle(&self) -> bool {
-        self.reading.is_none() && self.thumbnails.is_idle()
+        self.reading.is_none() && self.thumbnails.is_idle() && self.icons.is_idle()
     }
 }
 

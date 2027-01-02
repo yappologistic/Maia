@@ -78,6 +78,8 @@ fn watch_the_bar(stage: &mut Stage, from: &str, to: &str) {
         longest.fold(0.0, f32::max) > 40.0,
         "it reaches out of its row"
     );
+    // The folder that was gone to takes as long as the disk does.
+    stage.rest();
     assert!(moving(stage, 6).is_empty());
 }
 
