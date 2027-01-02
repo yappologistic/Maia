@@ -47,7 +47,7 @@ pub fn read_folder(path: &Path, below: &Path) -> io::Result<Batch> {
     let is_hidden = !below.as_os_str().is_empty() && open.is_hidden();
     builder.folder(below, is_hidden);
     let count = u32::try_from(names.len()).unwrap_or(u32::MAX);
-    let unseen = unseen(path, &open, &names);
+    let unseen = unseen(&open, &names);
     for (index, mut about) in split(count, SHARE, ask).into_iter().flatten() {
         about.hidden |= unseen.contains(names.name(index));
         builder.item(names.name(index), &about);
@@ -257,7 +257,7 @@ fn gather(
         let is_hidden =
             above.is_hidden || folder.depth > 0 && (folder.open.is_hidden() || is_unseen());
         found.builder.folder(folder.below_root(), is_hidden);
-        let unseen = Arc::new(unseen(folder.path, folder.open, folder.names));
+        let unseen = Arc::new(unseen(folder.open, folder.names));
         let here = Above {
             is_hidden,
             unseen: Arc::clone(&unseen),
@@ -438,6 +438,16 @@ mod tests {
         assert_eq!(count(), 3);
         let shown = hidden(dir.path());
         assert!(!shown.contains(&"a".to_owned()), "{shown:?}");
+        #[cfg(unix)]
+        {
+            fs::remove_file(&list).unwrap();
+            let pipe = std::process::Command::new("mkfifo").arg(&list).status();
+            assert!(pipe.unwrap().success());
+            let (tell, told) = std::sync::mpsc::channel();
+            let path = dir.path().to_path_buf();
+            std::thread::spawn(move || tell.send(read_folder(&path, Path::new("")).unwrap().len()));
+            assert_eq!(told.recv_timeout(Duration::from_secs(20)), Ok(3));
+        }
     }
 
     fn tree() -> TempFolder {
