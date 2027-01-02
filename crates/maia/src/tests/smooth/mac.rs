@@ -138,13 +138,18 @@ fn tabs_make_room_for_a_new_one() {
 fn a_sheet_comes_down_and_an_alert_grows() {
     let mut stage = mac(&["a.txt"]);
     let first = |stage: &mut Stage, role: &str| {
+        // What is in folders is counted before it is asked.
+        stage.soon(role, |stage| {
+            let elements = stage.window.elements();
+            elements.iter().any(|el| el.role == role)
+        });
         let mut all = Vec::new();
         for _ in 0..LONG {
-            stage.window.frame(FRAME);
             let elements = stage.window.elements();
             let sheet = elements.iter().find(|el| el.role == role);
             let sheet = sheet.unwrap_or_else(|| panic!("no {role}"));
             all.push((sheet.scale, sheet.rect[1], sheet.opacity));
+            stage.window.frame(FRAME);
         }
         all
     };
@@ -161,11 +166,6 @@ fn a_sheet_comes_down_and_an_alert_grows() {
     stage.pause();
     stage.click(&stage.item("a.txt"));
     does(&mut stage, Command::DeletePermanent);
-    // What is in folders is counted first.
-    while stage.app().over.dialog.is_none() {
-        std::thread::sleep(std::time::Duration::from_millis(1));
-        stage.window.update(|app, _| _ = app.settle());
-    }
     let alert = first(&mut stage, "alertdialog");
     assert!(alert[0].0 < 0.97, "{alert:?}");
     let most = alert.iter().map(|one| one.0).fold(0.0, f32::max);
