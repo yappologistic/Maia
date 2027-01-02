@@ -103,6 +103,7 @@ pub fn view(app: &App, cx: &mut Cx<App>) -> El {
             app.viewer_room(size).unwrap_or(frame.files),
             size,
         ))
+        .children(app.quick_panel([size.0, size.1]))
         .children(app.page_beneath().map(|page| page.view(app, cx)))
         .children(lights(1))
         // Nothing under a dialog hears of a press while it is open.

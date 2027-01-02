@@ -54,6 +54,7 @@ pub fn sign(command: Command) -> &'static Icon {
         C::ToggleHidden | C::ToggleSystem => &icons::EYE,
         C::ToggleSidebar => &icons::PANEL_LEFT,
         C::ToggleInspector => &icons::PANEL_RIGHT,
+        C::QuickLook => &icons::EYE,
         C::ZoomIn => &icons::ZOOM_IN,
         C::ZoomOut => &icons::ZOOM_OUT,
         C::ViewDetails => &icons::LIST,

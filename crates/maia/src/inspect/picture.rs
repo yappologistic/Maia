@@ -66,6 +66,13 @@ impl Picture {
         })
     }
 
+    /// As many points as it has pixels, once it was drawn.
+    pub fn own_size(&self) -> Option<[f32; 2]> {
+        let drawn = self.drawn.borrow();
+        let (_, seen) = drawn.as_ref()?;
+        Some(seen.of.size.map(|side| side.max(1) as f32))
+    }
+
     fn zoom(&mut self, factor: f32, point: [f32; 2]) {
         if let Some((frame, seen)) = &*self.drawn.borrow() {
             self.viewer.borrow_mut().zoom(factor, point, frame, seen.of);
@@ -157,8 +164,10 @@ impl Show for Picture {
         let c = &look.colors;
         let pictures = &app.engines.pictures;
         let textures = &pictures.textures;
-        // A picture lies on its ground as a card does, with a little of that around it.
-        let air = if at.size[0].min(at.size[1]) > 160.0 {
+        // A picture lies on its ground as a card does, with a little of that around it. Quick Look
+        // has it from edge to edge.
+        let is_quick = app.is_quick(at.panel);
+        let air = if !is_quick && at.size[0].min(at.size[1]) > 160.0 {
             AIR
         } else {
             0.0
@@ -192,7 +201,7 @@ impl Show for Picture {
             }
             Sight::Failed => return body.child(canvas::failed(look)),
         };
-        let glow = canvas::glow(textures, &seen, at.size);
+        let glow = (!is_quick).then(|| canvas::glow(textures, &seen, at.size));
         let has_map = app.inspect.options.minimap;
         let map = has_map.then(|| canvas::map(look, textures, &seen, &frame, &camera));
         let mut picture = canvas::picture(look, textures, &seen, &frame, &camera);
@@ -211,11 +220,14 @@ impl Show for Picture {
             .size(room[0], room[1])
             .child(picture)
             .children(map.flatten());
-        let body = body.children(glow).child(place).cursor(if is_whole {
-            Cursor::Default
-        } else {
-            Cursor::Grab
-        });
+        let body = body
+            .children(glow.flatten())
+            .child(place)
+            .cursor(if is_whole {
+                Cursor::Default
+            } else {
+                Cursor::Grab
+            });
         Self::answering(body, at)
     }
 
