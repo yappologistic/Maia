@@ -214,9 +214,9 @@ The icons and fonts of macOS and its signs on buttons (SF Symbols) are Apple's a
 disk. macOS is asked by the ending of a name, so it does not open the file. Only for the first page of a text, which
 stands for its icon where that is larger than in a row, does Quick Look read the file, as it does for a photo. A folder
 with something in it shows that as in Finder: Maia looks whether there is anything, but not in the desktop, documents,
-downloads and the Library, where macOS would ask you. Some folders are asked for by their
-place: applications, the folders of macOS itself such as Library, and those that were given an icon or a colour in the
-Finder. A sign that your macOS does not have stays Maia's.
+downloads, the Library and other drives, where macOS would ask you, nor in a folder whose content is only in iCloud. Some
+folders are asked for by their place: applications, the folders of macOS itself such as Library, and those that were given
+an icon or a colour in the Finder. A sign that your macOS does not have stays Maia's.
 
 Maia updates itself on Windows when you ask for it in Options. It gets the setup of the release from the page on GitHub,
 compares it with every checksum there, and asks about unsaved work and jobs as on quitting. Then it closes, and a copy of
