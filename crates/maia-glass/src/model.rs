@@ -5,6 +5,8 @@
 //! of several lengths for the blur, and their phase for the way light is bent at the rim. Colours
 //! are counted as the screen counts them, from 0 for none to 1 for all.
 
+use std::ops::{Add, Mul, Sub};
+
 use crate::glass::State;
 use crate::scroll_edge::Veil;
 
@@ -207,8 +209,7 @@ const LIGHT_ON_RIM: Rim = Rim {
 
 #[inline]
 pub(crate) fn brightness(color: Rgb) -> f32 {
-    let ([r, g, b], [wr, wg, wb]) = (color, WEIGHTS);
-    r * wr + g * wg + b * wb
+    luminance(color)
 }
 
 #[inline]
@@ -264,72 +265,116 @@ impl Tone {
             .map_or(0.0, |curve| along(curve, brightness(ground)))
     }
 
-    /// The same as [`Self::over`] where `base` is known already, from [`Self::lit`].
+    /// The same as [`Self::over`] where `base` is known already, from [`Self::lit`]. For one place,
+    /// or for some at once.
     #[inline]
-    pub(crate) fn over_lit(&self, ground: Rgb, far: Rgb, base: f32) -> Rgb {
-        let l = brightness(ground);
-        let keep = self.chroma + self.chroma_slope * l;
-        let one = |c: f32, level: f32, slope: f32| level + slope * l + base + (c - l) * keep;
+    pub(crate) fn over_lit<N: Number>(&self, ground: [N; 3], far: [N; 3], base: N) -> [N; 3] {
         let ([r, g, b], [level_r, level_g, level_b]) = (ground, self.level);
+        let l = luminance(ground);
+        let keep = N::of(self.chroma) + N::of(self.chroma_slope) * l;
+        let one =
+            |c: N, level: f32, slope: f32| N::of(level) + N::of(slope) * l + base + (c - l) * keep;
         let [slope_r, slope_g, slope_b] = self.slope;
         let near = [
             one(r, level_r, slope_r),
             one(g, level_g, slope_g),
             one(b, level_b, slope_b),
         ];
-        let [r, g, b] = if self.thick > 0.0 {
-            self.thickened(near, ground, far)
-        } else {
-            near
+        let [r, g, b] = match self.deep {
+            _ if self.thick <= 0.0 => near,
+            Deep::Summed(table) => self.summed(table, near, ground, far),
+            Deep::Layered => self.layered(near, ground, far),
         };
-        let [add_r, add_g, add_b] = self.add;
+        let ([add_r, add_g, add_b], keep) = (self.add, N::of(self.keep));
         [
-            r * self.keep + add_r,
-            g * self.keep + add_g,
-            b * self.keep + add_b,
+            r * keep + N::of(add_r),
+            g * keep + N::of(add_g),
+            b * keep + N::of(add_b),
         ]
     }
 
-    /// The colour `near` of glass with what its thickness does to it.
-    ///
-    /// Light glass has a second, lighter layer under it that shows the ground far around. What of
-    /// either no screen can show is cut off before they are mixed. Dark glass takes the brightness
-    /// and the colour from both grounds without such a limit.
+    /// The colour `near` of dark glass with what its thickness does to it. It takes the brightness
+    /// and the colour from both grounds, and no limit to what a screen can show.
     #[inline]
-    fn thickened(&self, near: Rgb, ground: Rgb, far: Rgb) -> Rgb {
-        let (here, there) = (brightness(ground), brightness(far));
+    fn summed<N: Number>(
+        &self,
+        table: &[[f32; 4]; 4],
+        near: [N; 3],
+        ground: [N; 3],
+        far: [N; 3],
+    ) -> [N; 3] {
+        let (here, there) = (luminance(ground), luminance(far));
         let ([r, g, b], [near_r, near_g, near_b], [far_r, far_g, far_b]) = (ground, near, far);
-        let sum = |[one, by_here, by_there, by_both]: [f32; 4]| {
-            one + by_here * here + (by_there + by_both * here) * there
+        let [level, squares, keep, keep_far] = *table;
+        let [_, _, here_twice, there_twice] = squares.map(N::of);
+        let level =
+            sum(level, here, there) + here_twice * here * here + there_twice * there * there;
+        let (keep, keep_far) = (sum(keep, here, there), sum(keep_far, here, there));
+        let thick = N::of(self.thick);
+        let one = |near: N, c: N, far: N| {
+            let layer = level + (c - here) * keep + (far - there) * keep_far;
+            near + (layer - near) * thick
         };
-        if let Deep::Summed(table) = self.deep {
-            let [level, squares, keep, keep_far] = *table;
-            let [_, _, here_twice, there_twice] = squares;
-            let level = sum(level) + here_twice * here * here + there_twice * there * there;
-            let (keep, keep_far) = (sum(keep), sum(keep_far));
-            let one = |near: f32, c: f32, far: f32| {
-                between(
-                    near,
-                    level + (c - here) * keep + (far - there) * keep_far,
-                    self.thick,
-                )
-            };
-            return [
-                one(near_r, r, far_r),
-                one(near_g, g, far_g),
-                one(near_b, b, far_b),
-            ];
-        }
+        [
+            one(near_r, r, far_r),
+            one(near_g, g, far_g),
+            one(near_b, b, far_b),
+        ]
+    }
+
+    /// The colour `near` of light glass with what its thickness does to it: a second, lighter layer
+    /// under it that shows the ground far around. What of either no screen can show is cut off
+    /// before they are mixed.
+    #[inline]
+    fn layered<N: Number>(&self, near: [N; 3], ground: [N; 3], far: [N; 3]) -> [N; 3] {
+        let (here, there) = (luminance(ground), luminance(far));
+        let ([near_r, near_g, near_b], [far_r, far_g, far_b]) = (near, far);
         let [share, level, keep, tops] = LIGHT_LAYERS;
         let [top, top_far, ..] = tops;
-        let share = sum(share).clamp(0.0, 1.0) * self.thick;
-        let (level, keep) = (sum(level), sum(keep));
-        let one = |near: f32, far: f32| {
-            let layer = (level + (far - there) * keep).clamp(0.0, top_far);
-            between(near.clamp(0.0, top), layer, share)
+        let share = sum(share, here, there).within(0.0, 1.0) * N::of(self.thick);
+        let (level, keep) = (sum(level, here, there), sum(keep, here, there));
+        let one = |near: N, far: N| {
+            let layer = (level + (far - there) * keep).within(0.0, top_far);
+            let near = near.within(0.0, top);
+            near + (layer - near) * share
         };
         [one(near_r, far_r), one(near_g, far_g), one(near_b, far_b)]
     }
+}
+
+/// What the colours of glass are counted in: one number, or the same number of some places.
+pub(crate) trait Number:
+    Copy + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self>
+{
+    /// This number, for each place.
+    fn of(number: f32) -> Self;
+    fn within(self, least: f32, most: f32) -> Self;
+}
+
+impl Number for f32 {
+    #[inline]
+    fn of(number: f32) -> Self {
+        number
+    }
+
+    #[inline]
+    fn within(self, least: f32, most: f32) -> Self {
+        self.clamp(least, most)
+    }
+}
+
+/// How bright a colour is.
+#[inline]
+fn luminance<N: Number>([r, g, b]: [N; 3]) -> N {
+    let [of_r, of_g, of_b] = WEIGHTS.map(N::of);
+    r * of_r + g * of_g + b * of_b
+}
+
+/// One line of the numbers of thick glass over two grounds of these brightnesses.
+#[inline]
+fn sum<N: Number>(line: [f32; 4], here: N, there: N) -> N {
+    let [one, by_here, by_there, by_both] = line.map(N::of);
+    one + by_here * here + (by_there + by_both * here) * there
 }
 
 /// What the thickest light glass is made of. Of each line the first number counts alone, the

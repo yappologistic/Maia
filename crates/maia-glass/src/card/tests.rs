@@ -22,7 +22,7 @@ use crate::paint::Placed;
 use crate::scroll_edge::Side;
 use crate::scroll_edge::tests::bar;
 use crate::sys::{ON_CARD, has_card};
-use crate::tests::{Picture, REST, handed_over, laid, piece};
+use crate::tests::{Dice, Picture, REST, handed_over, laid, piece};
 use crate::{Environment, Glass, Painting};
 
 /// A card to draw with, or nothing where a machine has none.
@@ -236,6 +236,48 @@ fn the_card_and_the_processor_draw_the_same() {
                         wrong.push((kind, dark, size, paper, mean, most, worst));
                     }
                 }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Maia is drawn at 70 to 200 % on screens that count one to two pixels a point, so that a menu,
+/// a button or a sidebar may have any of these sizes.
+#[test]
+fn the_card_and_the_processor_agree_at_every_size() {
+    let Some(gpu) = card() else { return };
+    let mut card = Card::default();
+    let mut dice = Dice(0x6d61_6961);
+    let mut wrong = Vec::new();
+    for scale in [0.7, 0.8, 0.9, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0] {
+        for (least, most, round) in [(18, 64, true), (70, 190, false)] {
+            let mut side = |more: usize| {
+                let points = least + dice.whole(most - least) + more;
+                ((points as f32 * scale) as usize).min(380)
+            };
+            let size = [side(20), side(0)];
+            let dark = dice.whole(2) == 0;
+            let (radius, paper) = (if round { 99.0 } else { 12.0 }, dice.whole(3));
+            let look = Look {
+                dark,
+                dusk: dark,
+                ..REST
+            };
+            let piece = Piece {
+                smooth: !round,
+                ..piece(look, size, radius * scale, scale)
+            };
+            let at = [dice.whole(40) as i32, dice.whole(20) as i32];
+            let ground = ground(paper);
+            let one = laid(piece, at, &ground);
+            let other = drawn(&gpu, &mut card, piece, at, &ground);
+            let (mean, most, worst) = apart(&one, &other, ground.width, piece, at);
+            let what =
+                format!("{scale} {size:?} at {at:?} dark {dark} {paper}: {mean:.2} {most} {worst}");
+            println!("{what}");
+            if mean > 1.0 || most > 3 || worst > 8 {
+                wrong.push(what);
             }
         }
     }
@@ -456,6 +498,26 @@ fn glass_fades_over_the_plain_colour_once_the_programs_are_there() {
     assert_eq!(seen.first(), Some(&20));
     assert!(seen.is_sorted(), "{seen:?}");
     assert!(seen.len() > 5, "it jumped: {seen:?}");
+}
+
+/// A picture of a kind that `begin` was not told of: no frame waits for its program, and the next
+/// one knows that it is missing.
+#[test]
+fn a_kind_of_picture_nobody_spoke_of_is_not_waited_for() {
+    let Some((gpu, key)) = card() else { return };
+    let mut card = Card::default();
+    let (known, other) = (TextureFormat::Bgra8Unorm, TextureFormat::Rgba16Float);
+    assert_eq!(card.begin(&gpu.device, key, [known; 2]), Begun::Ready);
+    assert!(!card.missed());
+    assert!(!card.ready(&gpu.device, other, None));
+    assert!(card.missed());
+    // The frame after it is plain or has glass, and there is an end to it
+    let end = Instant::now() + Duration::from_mins(2);
+    while card.begin(&gpu.device, key, [known; 2]) != Begun::Ready {
+        assert!(Instant::now() < end && card.failed().is_none());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!card.missed() && card.ready(&gpu.device, other, None));
 }
 
 #[test]

@@ -16,13 +16,20 @@ use crate::scenes::manner::put_on_mac;
 use crate::tests::Stage;
 
 /// What the style has a value of its own for.
-const APART: [&str; 5] = [
+const APART: [&str; 6] = [
     "Follow the desktop",
     "Striped rows",
     "Selection boxes",
     "Folders first",
     "Add up folders",
+    "Smooth animations",
 ];
+
+/// Whether the setting `name` counts in the style of macOS and not in Maia's own look. That of the
+/// animations is one for the styles of all systems.
+fn is_of_style(name: &str) -> bool {
+    name.starts_with("mac_") || name == "style_animations"
+}
 
 /// The settings by the names that they have in the file.
 fn fields(of: &Settings) -> Map<String, Value> {
@@ -32,10 +39,10 @@ fn fields(of: &Settings) -> Map<String, Value> {
     }
 }
 
-/// The same without those that are for the style of macOS alone.
+/// The same without those that Maia's own look leaves alone.
 fn shared(of: &Settings) -> Map<String, Value> {
     let mut all = fields(of);
-    all.retain(|name, _| !name.starts_with("mac_"));
+    all.retain(|name, _| !is_of_style(name));
     all
 }
 
@@ -109,7 +116,7 @@ fn a_choice_counts_for_the_style_alone_or_for_every_look_and_never_for_both() {
         choose(&mut off_then, choice);
         choose(&mut on_then, choice);
         let (off, on) = (changed(&off, &off_then), changed(&on, &on_then));
-        let is_own = |names: &BTreeSet<String>| names.iter().all(|it| it.starts_with("mac_"));
+        let is_own = |names: &BTreeSet<String>| names.iter().all(|it| is_of_style(it));
         let is_apart = match choice {
             Choice::Theme(_) => true,
             Choice::Option(at, _) | Choice::Back(at) => {
@@ -118,7 +125,7 @@ fn a_choice_counts_for_the_style_alone_or_for_every_look_and_never_for_both() {
         };
         if is_apart {
             assert!(is_own(&on), "{choice:?} with the style on changes {on:?}");
-            let shared = off.iter().all(|it| !it.starts_with("mac_"));
+            let shared = off.iter().all(|it| !is_of_style(it));
             assert!(shared, "{choice:?} with the style off changes {off:?}");
         } else {
             assert_eq!(off, on, "{choice:?}");
@@ -239,7 +246,7 @@ fn a_file_of_an_older_maia_has_the_style_off_and_ready() {
         assert!(!read.mac_style);
         let own = |of: &Settings| {
             let mut all = fields(of);
-            all.retain(|name, _| name.starts_with("mac_"));
+            all.retain(|name, _| is_of_style(name));
             all
         };
         assert_eq!(own(&read), own(&usual));
