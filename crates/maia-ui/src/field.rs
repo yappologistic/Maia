@@ -14,6 +14,11 @@ use crate::style;
 /// The height of a line of what is typed, whatever its size.
 const LINE: f32 = 20.0;
 
+/// How high a field in a row of Finder is, and how far it goes beyond the name at its sides, as
+/// measured on macOS 26.
+const IN_ROW: f32 = 16.0;
+const BESIDE_NAME: f32 = 1.5;
+
 /// Whether `letter` is not seen in a field although it is there: it does something to the text
 /// around it, such as turning its direction, or it is no letter at all.
 fn unseen(letter: char) -> bool {
@@ -46,6 +51,7 @@ pub struct TextField<'a> {
     large: bool,
     narrow: bool,
     on_window: bool,
+    in_row: bool,
 }
 
 impl<'a> TextField<'a> {
@@ -75,6 +81,7 @@ impl<'a> TextField<'a> {
             large: false,
             narrow: false,
             on_window: false,
+            in_row: false,
         }
     }
 
@@ -148,6 +155,14 @@ impl<'a> TextField<'a> {
         self
     }
 
+    /// It takes the place of a name in a row of a list. In the style of macOS it lies close around
+    /// the text then, which stays where the name was, as in Finder.
+    #[must_use]
+    pub fn in_row(mut self, in_row: bool) -> Self {
+        self.in_row = in_row;
+        self
+    }
+
     /// What it types for: the key of the row of a list below it that Return would choose, for
     /// screen readers to read out while the keyboard stays in the field.
     #[must_use]
@@ -180,10 +195,11 @@ impl<'a> TextField<'a> {
             (false, false) => style::TEXT,
         };
         let searches = self.large && look.is_mac();
-        let (line, high) = if searches {
-            (mac::SEARCH.line_height, mac::SEARCH.line_height)
-        } else {
-            (LINE, look.high())
+        let is_close = self.in_row && look.is_mac();
+        let (line, high) = match (searches, is_close) {
+            (true, _) => (mac::SEARCH.line_height, mac::SEARCH.line_height),
+            (_, true) => (IN_ROW, IN_ROW),
+            _ => (LINE, look.high()),
         };
         let (edit, changed) = (Rc::new(edit), Rc::new(changed));
         let unseen = {
@@ -204,6 +220,7 @@ impl<'a> TextField<'a> {
             .on_input_change(move |state: &mut S, tx: &mut Tx| changed(state, tx))
             .on_submit(done);
         let input = typed(look, input, self.hint).selection_color(c.marked);
+        let input = if is_close { input.py(0.0) } else { input };
         let input = if self.first { input.autofocus() } else { input };
         let input = if self.spans.is_empty() {
             input
@@ -234,13 +251,15 @@ impl<'a> TextField<'a> {
             } else {
                 look.field_ground()
             };
-            let field = look.typing(
-                field.pl(look.beside_text()).pr(5.0),
-                &self.key,
-                self.wrong,
-                ground,
-            );
-            if self.on_window && look.is_mac() {
+            let [before, after] = if is_close {
+                [BESIDE_NAME; 2]
+            } else {
+                [look.beside_text(), 5.0]
+            };
+            let field = look.typing(field.pl(before).pr(after), &self.key, self.wrong, ground);
+            if is_close {
+                field.radius(0.0).ml(-BESIDE_NAME)
+            } else if self.on_window && look.is_mac() {
                 // In the sidebar it is larger and round at its ends, and its ground says that it is
                 // one.
                 field.h(mac::BIG).radius(look.within(mac::BIG / 2.0, 0.0))
