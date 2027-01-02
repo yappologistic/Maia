@@ -82,18 +82,26 @@ fn the_shadow_of_the_toolbar_is_dark_while_dark_pictures_lie_under_it() {
     }
 }
 
+/// Once the list goes on beneath the toolbar its shadow is a little darker, and no more.
+fn see_light(stage: &mut Stage) {
+    for _ in 0..6 {
+        assert_eq!(turned(stage, -1.0), Beneath::Something);
+    }
+    // Rows end below the toolbar
+    stage.run(Command::ViewTree);
+    assert_eq!(turned(stage, -1.0), Beneath::Nothing);
+}
+
 #[test]
-fn light_pictures_and_letters_darken_the_shadow_of_the_toolbar_a_little() {
+fn light_pictures_darken_the_shadow_of_the_toolbar_a_little() {
+    see_light(&mut pictures([235, 240, 230]));
+}
+
+#[test]
+fn letters_darken_the_shadow_of_the_toolbar_a_little() {
     let names: Vec<String> = (10..90).map(|at| format!("file {at}.txt")).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    let mut letters = styled((900.0, 520.0), &names);
-    letters.run(Command::ViewMedium);
-    for mut stage in [letters, pictures([235, 240, 230])] {
-        for _ in 0..6 {
-            assert_eq!(turned(&mut stage, -1.0), Beneath::Something);
-        }
-        // Rows end below the toolbar
-        stage.run(Command::ViewTree);
-        assert_eq!(turned(&mut stage, -1.0), Beneath::Nothing);
-    }
+    let mut stage = styled((900.0, 520.0), &names);
+    stage.run(Command::ViewMedium);
+    see_light(&mut stage);
 }
