@@ -441,11 +441,14 @@ mod tests {
         #[cfg(unix)]
         {
             fs::remove_file(&list).unwrap();
-            let pipe = std::process::Command::new("mkfifo").arg(&list).status();
-            assert!(pipe.unwrap().success());
+            let mkfifo = maia_base::tool::Tools::system().tool("mkfifo").unwrap();
+            assert!(mkfifo.arg(&list).run().unwrap().ok());
             let (tell, told) = std::sync::mpsc::channel();
             let path = dir.path().to_path_buf();
-            std::thread::spawn(move || tell.send(read_folder(&path, Path::new("")).unwrap().len()));
+            start("reader", move || {
+                let count = read_folder(&path, Path::new("")).unwrap().len();
+                tell.send(count).unwrap();
+            });
             assert_eq!(told.recv_timeout(Duration::from_secs(20)), Ok(3));
         }
     }
