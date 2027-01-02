@@ -62,8 +62,14 @@ fn size_for(own: Option<[f32; 2]>, [wide, high]: [f32; 2], window: [f32; 2]) -> 
     let edges = [2.0 * AROUND, BAR + AROUND];
     let room = [most[0] - edges[0], most[1] - edges[1]].map(|side| side.max(1.0));
     let scale = (room[0] / own[0]).min(room[1] / own[1]).min(1.0);
-    let size = [0, 1].map(|at| (own[at] * scale + edges[at]).round().max(LEAST[at]));
-    [size[0].min(most[0]), size[1].min(most[1])]
+    let side = |own: f32, edges: f32, least: f32, most: f32| {
+        let side = (own * scale + edges).round();
+        side.max(least).min(most)
+    };
+    [
+        side(own[0], edges[0], LEAST[0], most[0]),
+        side(own[1], edges[1], LEAST[1], most[1]),
+    ]
 }
 
 /// Whether there is nothing to see of it but what it is called: a folder, and what has no preview.
@@ -192,20 +198,14 @@ impl App {
             .on_press(|_: &mut Self, _: &mut Tx| {})
             .on_wheel(|_: &mut Self, _: WheelEvent, _: &mut Tx| true)
             .child(
-                self.quick_bar(&look, quick.whole, is_named.then_some(name), now)
+                Self::quick_bar(&look, quick.whole, is_named.then_some(name), now)
                     .instant_changes(),
             )
             .child(rune::row().px(AROUND).child(inside).instant_changes());
         Some(self.look.looks(self.look.floats(panel, CORNER)))
     }
 
-    fn quick_bar(
-        &self,
-        look: &Look,
-        is_whole: bool,
-        name: Option<String>,
-        now: Option<&Now>,
-    ) -> El {
+    fn quick_bar(look: &Look, is_whole: bool, name: Option<String>, now: Option<&Now>) -> El {
         let c = &look.colors;
         let close =
             round(look, "close", &icons::X, "Close").on_press(|app: &mut Self, _: &mut Tx| {
