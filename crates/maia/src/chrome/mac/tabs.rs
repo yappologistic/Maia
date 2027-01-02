@@ -38,7 +38,7 @@ pub fn strip(app: &App, panel: &Panel, wide: f32) -> El {
     let tabs = (0..count).filter_map(|at| {
         let tab = panel.tabs().get(at)?;
         let shown = one(app, panel, tab, at == panel.front(), each);
-        Some(played(panel, tab, widths, shown))
+        Some(look.shares(played(panel, tab, widths, shown), each))
     });
     let list = rune::row()
         .key(format!("tabs/{id}"))

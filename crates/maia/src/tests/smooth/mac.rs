@@ -2,6 +2,7 @@
 
 use maia_config::Command;
 use maia_desktop::appearance::Scheme;
+use rune::ElementInfo;
 
 use super::{FRAME, LONG, Stage, glides, moving, put_on_mac, smooth};
 
@@ -14,6 +15,12 @@ fn put_on(mut stage: Stage) -> Stage {
     stage.rest();
     assert!(stage.app().look.is_mac() && stage.app().look.smooth);
     stage
+}
+
+/// The one element whose path has `part` in it and ends with `end`.
+fn one(stage: &Stage, part: &str, end: &str) -> Option<ElementInfo> {
+    let mut all = stage.window.elements().into_iter();
+    all.find(|el| el.path.contains(part) && el.path.ends_with(end))
 }
 
 #[test]
@@ -29,12 +36,100 @@ fn what_is_chosen_and_what_a_folder_shows_are_there_at_once() {
     assert!(!glides(&mut stage, ""));
 }
 
+/// Where the element at the end of whose path is `end` is in each of `frames` frames, and how strong.
+fn film(stage: &mut Stage, end: &str, frames: usize) -> Vec<([f32; 4], f32)> {
+    let shot = |stage: &mut Stage| {
+        stage.window.frame(FRAME);
+        let el = one(stage, "", end).unwrap_or_else(|| panic!("no {end}"));
+        (el.rect, el.opacity)
+    };
+    (0..frames).map(|_| shot(stage)).collect()
+}
+
+/// The farthest that a side went from one frame to the next.
+fn step(film: &[([f32; 4], f32)]) -> f32 {
+    let steps = film.windows(2).flat_map(|two| {
+        let [x, y, wide, high] = two[0].0;
+        let [to_x, to_y, to_wide, to_high] = two[1].0;
+        let sides = [to_x - x, to_y - y, to_x + to_wide - x - wide];
+        sides.into_iter().chain([to_y + to_high - y - high])
+    });
+    steps.map(f32::abs).fold(0.0, f32::max)
+}
+
 /// Does `command` as a press does, in which what it changes may glide.
 fn does(stage: &mut Stage, command: Command) {
     stage.window.update(|app, tx| {
         tx.animated();
         app.run(command, tx);
     });
+}
+
+#[test]
+fn the_button_to_find_something_grows_to_its_field() {
+    let mut stage = Stage::sized((720.0, 600.0), &["a.txt", "b.txt"]);
+    stage.app().settings.style_animations = true;
+    stage.app().keep_settings();
+    let mut stage = put_on(stage);
+    let before = one(&stage, "tools", "/search").unwrap().rect;
+    does(&mut stage, Command::FocusFilter);
+    let all = film(&mut stage, "/search", LONG);
+    let end = all[LONG - 1].0;
+    let right = |rect: [f32; 4]| rect[0] + rect[2];
+    for (rect, _) in &all {
+        assert!((right(*rect) - right(before)).abs() < 0.6, "{rect:?}");
+        assert!(rect[2] <= end[2] + 0.02, "no larger than its end");
+    }
+    let grows = end[2] - before[2];
+    assert!(
+        grows > 50.0 && step(&all) < grows - 10.0,
+        "{before:?} {all:?}"
+    );
+}
+
+/// The sidebar goes, and the panel takes its room. What is at the end of the toolbar is not moved.
+#[test]
+fn the_end_of_the_toolbar_stays_where_it_is_when_the_sidebar_goes() {
+    let mut stage = mac(&["a.txt", "b.txt"]);
+    let before = one(&stage, "tools", "/search").unwrap().rect;
+    for _ in 0..2 {
+        stage.strike("ctrl b");
+        for (rect, _) in film(&mut stage, "/search", LONG) {
+            let apart = (rect[0] + rect[2] - before[0] - before[2]).abs();
+            assert!(apart < 1.0, "{rect:?} was at {before:?}");
+        }
+        stage.rest();
+    }
+}
+
+#[test]
+fn tabs_make_room_for_a_new_one() {
+    let mut stage = mac(&["a.txt"]);
+    stage.strike("ctrl t");
+    stage.rest();
+    stage.strike("ctrl t");
+    stage.window.frame(FRAME);
+    let ids: Vec<u64> = stage
+        .app()
+        .panels
+        .now()
+        .tabs()
+        .iter()
+        .map(|tab| tab.id)
+        .collect();
+    let first = film(&mut stage, &format!("/#!tab%2F{}", ids[0]), LONG);
+    assert!(step(&first) > 1.0, "it gives way");
+    assert!(first.is_sorted_by(|one, next| one.0[2] + 0.01 >= next.0[2]));
+    stage.rest();
+    let all: Vec<[f32; 4]> = ids
+        .iter()
+        .map(|id| one(&stage, "", &format!("/#!tab%2F{id}")).unwrap().rect)
+        .collect();
+    assert!(
+        all.windows(2)
+            .all(|two| (two[0][0] + two[0][2] - two[1][0]).abs() < 0.6)
+    );
+    assert!(!stage.window.frame(FRAME), "at rest");
 }
 
 /// An alert grows as it comes. A sheet with parts of its own comes down and is never larger or

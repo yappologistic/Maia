@@ -38,6 +38,8 @@ const SHUTS: f32 = 0.26;
 /// How a sheet with parts of its own comes: down to its place, over so many points.
 const UNROLLS: f32 = 0.31;
 const ROLL: f32 = 32.0;
+/// The period of the spring for tabs that make room for each other.
+const TABS: f32 = 0.32;
 /// How long a knob takes to its other place.
 const KNOB: f32 = 0.2;
 /// The sidebar and the other large parts of a window.
@@ -323,6 +325,19 @@ impl Look {
         self.moves(comes(el, from, 0))
             .transition(Transition::opacity())
             .transition_motion(Anim::INSTANT, self.closing())
+    }
+
+    /// `el`, one of some tabs that share the room of a bar in the manner of macOS: a new one comes
+    /// `far` points from the right, and the others make room for it and close up after it.
+    pub fn shares(&self, el: El, far: f32) -> El {
+        if !self.smooth {
+            return el;
+        }
+        let (comes, goes) = (Transition::offset(far, 0.0), Transition::none());
+        el.animated_changes()
+            .frame_motion(spring(TABS))
+            .transition(Transition::asymmetric(comes, goes))
+            .transition_motion(spring(TABS), Anim::INSTANT)
     }
 
     /// `el`, which came into sight for the `times`th time, `from` there. It begins anew when
