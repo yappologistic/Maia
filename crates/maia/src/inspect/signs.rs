@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::SystemTime;
 
-use maia_base::{can, dots};
+use maia_base::{can, dots, names};
 use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
 use maia_media::icons::{DriveIcon, SystemIcon};
@@ -12,7 +12,7 @@ use maia_media::thumbnail::Thumbnail;
 use maia_ui::{Look, file_sign, folder_sign, icons, style};
 use rune::{El, Pixels, SurfaceFit};
 
-use super::pictures::{Wears, time_of};
+use super::pictures::{Wears, ending, time_of};
 use crate::app::App;
 use crate::list::label_color;
 use crate::place;
@@ -120,7 +120,9 @@ fn is_on_accent(app: &App, tab: &Tab, id: u32) -> bool {
 /// The small picture of an item for a square of `size` points, as far as it is there: also of a
 /// folder, where the list asks for those.
 pub fn thumbnail(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> Option<Thumbnail> {
-    let path = tab.path_of(id)?;
+    // The page of a text is an icon with room around it, and no picture.
+    let is_page = app.engines.pictures.thumbnails.has_page(&item.text());
+    let path = tab.path_of(id).filter(|_| !is_page)?;
     small_picture(app, tab, item, &path, size)
 }
 
@@ -371,6 +373,22 @@ impl App {
         }))
     }
 
+    /// What Finder shows for the file or folder at `path` where it is not in a list, in the style of
+    /// macOS. `None` in any other, for a folder whose label is a colour here, and for a file until
+    /// its icon is there.
+    pub fn finder_sign(&self, path: &Path, folder: bool, size: f32) -> Option<El> {
+        if folder {
+            let is_plain = self.engines.tags.leading(path).is_none();
+            return self.path_sign(path, size).filter(|_| is_plain);
+        }
+        self.look.is_mac().then_some(())?;
+        let own = self.system_sign(
+            &SystemIcon::Kind(ending(&names::shown(path.file_name()?))),
+            size,
+        );
+        own.or_else(|| self.system_sign(&SystemIcon::Kind(String::new()), size))
+    }
+
     /// What stands for the Timeline beside places with icons of the system, which has none for it.
     pub fn timeline_sign(&self, size: f32) -> Option<El> {
         let is_beside = self.look.is_windows() && self.has_system_signs();
@@ -411,7 +429,17 @@ impl App {
     /// for it with [`App::want_over`].
     pub fn picture_of(&self, path: &Path, modified: Option<SystemTime>, size: f32) -> Option<El> {
         let thumbnail = self.engines.pictures.thumbnail(path, modified, size)?;
-        let name = path.file_name().unwrap_or_default().as_encoded_bytes();
+        let name = path.file_name().unwrap_or_default();
+        if self
+            .engines
+            .pictures
+            .thumbnails
+            .has_page(&names::shown(name))
+        {
+            let is_shown = self.shows_page(&names::shown(name), size);
+            return is_shown.then(|| page_sign(self, &thumbnail, size).a11y_hidden());
+        }
+        let name = name.as_encoded_bytes();
         let kind = Kind::of(name, false, false);
         let picture = picture(self, &thumbnail, kind, size);
         // It stands beside its words, not over a name.
