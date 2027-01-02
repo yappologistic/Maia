@@ -106,7 +106,9 @@ fn drawn(page: &AnyObject) -> Option<Picture> {
         let size: Size = msg_send![&*image, size];
         (image, size)
     };
-    let mut picture = draw(&image, size, DOTS)?;
+    let mut rgba = Vec::new();
+    let size = draw(&image, size, DOTS, &mut rgba)?;
+    let mut picture = Picture { size, rgba };
     straighten(&mut picture.rgba);
     Some(picture)
 }

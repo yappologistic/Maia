@@ -47,7 +47,7 @@ fn drawn(asked: &SystemIcon, side: u32) -> Option<Pixels> {
 }
 
 /// Its programs take their signs from a font.
-pub(crate) fn symbols(_: &[(&str, u16)]) -> Vec<Option<Mask>> {
+pub(crate) fn symbols<T>(_: &[(&str, u16)], _: impl FnMut(Option<Mask>) -> T) -> Vec<T> {
     vec![]
 }
 

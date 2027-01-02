@@ -57,16 +57,15 @@ pub(crate) fn icon(asked: &SystemIcon, side: u32, dark: bool) -> Result<Pixels, 
     Pixels::new(width, height, picture.rgba).ok_or(Without::Plain)
 }
 
-/// SF Symbols, as far as this macOS has them.
-pub(crate) fn symbols(names: &[(&str, u16)]) -> Vec<Option<Mask>> {
+/// What `each` makes of SF Symbols, one after the other, as far as this macOS has them.
+pub(crate) fn symbols<T>(names: &[(&str, u16)], mut each: impl FnMut(Option<Mask>) -> T) -> Vec<T> {
     let mask = |symbol: icons::Symbol| Mask {
         size: symbol.size,
         cover: symbol.cover,
         middle: symbol.middle,
         text: symbol.text,
     };
-    let all = icons::symbols(names).into_iter();
-    all.map(|symbol| symbol.map(mask)).collect()
+    icons::symbols(names, |symbol| each(symbol.map(mask)))
 }
 
 /// They are no font that can be read.

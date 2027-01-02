@@ -92,7 +92,7 @@ pub(crate) fn icon(asked: &SystemIcon, _: u32, _: bool) -> Result<Pixels, Withou
 }
 
 /// The desktop has a theme for those too.
-pub(crate) fn symbols(_: &[(&str, u16)]) -> Vec<Option<Mask>> {
+pub(crate) fn symbols<T>(_: &[(&str, u16)], _: impl FnMut(Option<Mask>) -> T) -> Vec<T> {
     vec![]
 }
 

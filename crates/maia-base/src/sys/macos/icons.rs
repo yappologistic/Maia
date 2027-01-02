@@ -250,7 +250,8 @@ pub fn icon(of: &Of, side: u32, dark: bool) -> Result<Picture, Without> {
                     width: points,
                     height: points,
                 };
-                let mut rgba = drawn_for(dark, || draw(&image, size, dots))?.rgba;
+                let mut rgba = Vec::new();
+                drawn_for(dark, || draw(&image, size, dots, &mut rgba))?;
                 straighten(&mut rgba);
                 if let Of::Labelled(_, which) = of
                     && label::is_shown()
@@ -414,13 +415,15 @@ fn package(end: &str) -> Option<Retained<AnyObject>> {
     }
 }
 
-/// Draws all of `image` over nothing, `size` points large with `dots` to a point, each side.
-fn draw(image: &AnyObject, size: Size, dots: f64) -> Option<Picture> {
+/// Draws all of `image` over nothing, `size` points large with `dots` to a point, each side. `rgba`
+/// is the picture then, of as many pixels across and down as is returned.
+fn draw(image: &AnyObject, size: Size, dots: f64, rgba: &mut Vec<u8>) -> Option<[u32; 2]> {
     let class = AnyClass::get(c"NSGraphicsContext")?;
     let [wide, high] = [size.width, size.height]
         .map(|side| (side * dots).round().clamp(1.0, f64::from(LARGEST)) as u32);
     let (width, height) = (usize::try_from(wide).ok()?, usize::try_from(high).ok()?);
-    let mut rgba = vec![0_u8; width * height * 4];
+    rgba.clear();
+    rgba.resize(width * height * 4, 0);
     // SAFETY: the space for colours lives until the drawing is made, which keeps it. The drawing
     // writes into `rgba`, which has the rows and columns that are said and outlives it: it is let
     // go before the pixels are read. The rest are methods that the classes have, with the types
@@ -462,10 +465,7 @@ fn draw(image: &AnyObject, size: Size, dots: f64) -> Option<Picture> {
         }
         CGContextRelease(drawing);
     }
-    Some(Picture {
-        size: [wide, high],
-        rgba,
-    })
+    Some([wide, high])
 }
 
 /// Colours as they are, of pixels where they were multiplied by the alpha.
@@ -495,11 +495,15 @@ pub struct Symbol {
 }
 
 /// The signs called `names`, each with how bold it is as fonts count that, and each `None` where
-/// this macOS has no such one. All of them together take a while.
-pub fn symbols(names: &[(&str, u16)]) -> Vec<Option<Symbol>> {
-    let one =
-        |(name, bold): &(&str, u16)| autoreleasepool(|_| drawn_for(false, || symbol(name, *bold)));
-    names.iter().map(one).collect()
+/// this macOS has no such one: what `each` makes of them. All of them together take a while, and
+/// memory that is asked for and let go for each would stay with Maia, so there is one picture that all
+/// are drawn into, and none is there any more when the next one comes.
+pub fn symbols<T>(names: &[(&str, u16)], mut each: impl FnMut(Option<Symbol>) -> T) -> Vec<T> {
+    let mut rgba = Vec::new();
+    let mut one = |(name, bold): &(&str, u16)| {
+        autoreleasepool(|_| drawn_for(false, || symbol(name, *bold, &mut rgba)))
+    };
+    names.iter().map(|name| each(one(name))).collect()
 }
 
 /// What `AppKit` calls the weight that fonts call `bold`.
@@ -508,7 +512,7 @@ fn weight(bold: u16) -> f64 {
     known.or(WEIGHTS.last()).map_or(0.0, |(_, weight)| *weight)
 }
 
-fn symbol(name: &str, bold: u16) -> Option<Symbol> {
+fn symbol(name: &str, bold: u16, rgba: &mut Vec<u8>) -> Option<Symbol> {
     let (images, how) = (
         AnyClass::get(c"NSImage")?,
         AnyClass::get(c"NSImageSymbolConfiguration")?,
@@ -534,15 +538,15 @@ fn symbol(name: &str, bold: u16) -> Option<Symbol> {
         let lined_up: Rect = msg_send![&*image, alignmentRect];
         (image, size, lined_up)
     };
-    let picture = draw(&image, size, DOTS)?;
-    let (pixels, _) = picture.rgba.as_chunks::<4>();
+    let drawn = draw(&image, size, DOTS, rgba)?;
+    let (pixels, _) = rgba.as_chunks::<4>();
     // AppKit counts from the bottom.
     let middle = [
         lined_up.origin.x + lined_up.size.width / 2.0,
         size.height - lined_up.origin.y - lined_up.size.height / 2.0,
     ];
     Some(Symbol {
-        size: picture.size,
+        size: drawn,
         cover: pixels.iter().map(|[.., alpha]| *alpha).collect(),
         middle: middle.map(|it| (it * DOTS) as f32),
         text: (TEXT * DOTS) as f32,
@@ -699,7 +703,10 @@ mod tests {
 
     #[test]
     fn a_sign_is_drawn_and_one_that_is_not_there_is_left_out() {
-        let signs = symbols(&[("folder", 400), ("no.such.sign", 400), ("trash", 400)]);
+        let signs = symbols(
+            &[("folder", 400), ("no.such.sign", 400), ("trash", 400)],
+            |sign| sign,
+        );
         let [Some(folder), None, Some(trash)] = &signs[..] else {
             panic!("{:?}", signs.iter().map(Option::is_some));
         };
