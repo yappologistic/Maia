@@ -288,19 +288,19 @@ impl Look {
         }
         let mut slides = Transition::none();
         slides.insertion.offset_fraction = Vec2::new(0.0, -1.0);
-        let menu = rune::col()
-            .shrink()
-            .min_h(0.0)
+        let at_once = |el: El, comes: Transition| {
+            el.shrink()
+                .min_h(0.0)
+                .transition(comes)
+                .transition_opacity_motion(Anim::INSTANT, Anim::INSTANT)
+        };
+        let menu = at_once(rune::col(), slides)
             .animated_changes()
             .frame_motion(Anim::INSTANT)
-            .transition(slides)
             .transition_motion(Curve::tween(MOVES, SLIDES_OUT), Anim::INSTANT)
-            .transition_opacity_motion(Anim::INSTANT, Anim::INSTANT)
             .child(menu);
         // The cut is at its upper edge alone, and there it leaves the line around it.
-        rune::col()
-            .shrink()
-            .min_h(0.0)
+        let cut = at_once(rune::col(), Transition::none())
             .mt(-LINE)
             .pt(LINE)
             .mx(-SHADE)
@@ -308,9 +308,9 @@ impl Look {
             .mb(-SHADE)
             .pb(SHADE)
             .clip_soft(0.0)
-            .transition(Transition::none())
-            .transition_opacity_motion(Anim::INSTANT, Anim::INSTANT)
-            .child(menu)
+            .child(menu);
+        // Whoever puts it somewhere gives this one a margin, and not the one that needs its own.
+        at_once(rune::col(), Transition::none()).child(cut)
     }
 
     /// `el`, which holds what closes with it: it fades when it goes, and comes at once.

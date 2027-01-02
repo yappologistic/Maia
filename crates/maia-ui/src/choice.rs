@@ -488,7 +488,7 @@ impl<'a> Select<'a> {
         let apart = if is_mac {
             -(self.look.high() + 5.0 + lines_above(self.at, mac::LINE))
         } else if is_windows && self.at.is_some() {
-            let middle = (self.look.high() + tall) / 2.0;
+            let middle = f32::midpoint(self.look.high(), tall);
             -(middle + 4.0 + lines_above(self.at, tall + between))
         } else {
             4.0
