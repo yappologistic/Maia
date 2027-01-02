@@ -297,6 +297,7 @@ impl Look {
         }
         self.is_windows().then(|| {
             let c = &self.colors;
+            let [comes, goes] = self.fades_help();
             HelpLook::system(c.dark)
                 .fill(c.raised)
                 .ink(c.ink)
@@ -305,6 +306,7 @@ impl Look {
                 .font(style::META)
                 .max_width(Some(self.seen(320.0)))
                 .shadows(self.lifted(style::CONTROL))
+                .fade(comes, goes, 1.0)
         })
     }
 

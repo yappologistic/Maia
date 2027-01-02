@@ -434,6 +434,15 @@ impl Look {
         Some(whole)
     }
 
+    /// The seconds in which a tooltip of Windows comes and goes.
+    pub(crate) fn fades_help(&self) -> [f64; 2] {
+        if self.smooth {
+            [OPENS, FADES].map(f64::from)
+        } else {
+            [0.0; 2]
+        }
+    }
+
     /// `el`, a round part of a control of Windows that is as large as it is at rest, `over` times as large
     /// while the pointer is at the control, and `held` times that, each way, while it is pressed. What is
     /// `aside` of its middle grows that way.

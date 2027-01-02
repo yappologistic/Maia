@@ -184,6 +184,39 @@ fn a_menu_slides_out_and_fades_away() {
     assert!(goes.iter().all(|(it, _)| *it == last), "{goes:?}");
 }
 
+/// A tooltip fades in, and without smooth animations it is there at once.
+#[test]
+fn a_tooltip_fades_in() {
+    for smooth in [true, false] {
+        let mut stage = styled(WIDE, &["a.txt"]);
+        stage.app().settings.style_animations = smooth;
+        stage.app().keep_settings();
+        stage.rest();
+        let (x, y) = stage.at("search");
+        let command = format!("{}/bar/copy", stage.app().panels.active());
+        stage.window.pointer_move(x, y);
+        stage.rest();
+        let (x, y) = stage.at(&command);
+        stage.window.pointer_move(x, y);
+        let drawn = |stage: &Stage| {
+            let all = stage.window.instances().iter();
+            all.map(|it| (it.rect, it.fill)).collect::<Vec<_>>()
+        };
+        // The ground of the button has its own way to change, which is over long before the text comes.
+        for _ in 0..at(0.2) {
+            stage.window.frame(FRAME);
+        }
+        let mut looks = vec![drawn(&stage)];
+        for _ in 0..at(1.5) {
+            stage.window.frame(FRAME);
+            looks.push(drawn(&stage));
+        }
+        looks.dedup();
+        assert!(looks.len() > 1, "there is one");
+        assert_eq!(looks.len() > 4, smooth, "{} looks", looks.len());
+    }
+}
+
 /// Whatever is done in whatever order, and however soon after each other: it comes to an end within a
 /// second, and then no frame is drawn.
 #[test]
