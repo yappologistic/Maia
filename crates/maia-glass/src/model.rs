@@ -84,8 +84,9 @@ pub(crate) struct Rim {
     pub chroma: f32,
     /// How much of it there is, from 0 to 1.
     pub share: f32,
-    /// Whether it lies all around. Otherwise it falls from the top left and the bottom right.
-    pub around: bool,
+    /// How much of it lies all around, from 0 to 1. The rest falls from the top left and the bottom
+    /// right.
+    pub around: f32,
     /// How deep it goes, in points, the share of it at the edge itself, and how much of that is
     /// lost for each point further in.
     pub width: f32,
@@ -165,7 +166,7 @@ impl Material {
                 slope: 0.0,
                 chroma: 0.0,
                 share,
-                around: true,
+                around: 1.0,
                 ..LIGHT_ON_RIM
             },
             blur: Blur {
@@ -189,18 +190,18 @@ pub(crate) const WEIGHTS: Rgb = [0.2126, 0.7152, 0.0722];
 pub(crate) const THIN: f32 = 64.0;
 /// From this height on it is as thick as it gets.
 const THICK: f32 = 160.0;
-/// Glass higher than this is lit all around, and lower glass from two corners.
-const LARGE: f32 = 180.0;
+/// Up to the first height glass is lit from two corners, and from the second on all around.
+const LARGE: [f32; 2] = [163.0, 213.0];
 /// The light on the rim, without its colour.
 const LIGHT_ON_RIM: Rim = Rim {
     level: 0.0,
     slope: 0.0,
     chroma: 0.0,
     share: 0.0,
-    around: false,
+    around: 0.0,
     width: 1.0,
-    edge: 1.025,
-    fall: 0.707,
+    edge: 1.0,
+    fall: 0.0,
     beyond: 0.0,
 };
 
@@ -413,6 +414,11 @@ fn along(curve: &Curve, l: f32) -> f32 {
 }
 
 impl Rim {
+    /// Whether it is a line, which lies partly beyond the edge, and no light.
+    pub(crate) fn is_line(&self) -> bool {
+        self.beyond > 0.0
+    }
+
     /// The colour of the light over glass of the colour `glass`.
     pub(crate) fn over(&self, glass: Rgb) -> Rgb {
         let l = brightness(glass);
@@ -644,7 +650,7 @@ impl Look {
             return Rim {
                 level: if self.dark { 1.0 } else { 0.0 },
                 share: if self.dark { 0.9 } else { 0.95 },
-                around: true,
+                around: 1.0,
                 width: 0.75,
                 edge: 1.0,
                 fall: 0.0,
@@ -652,20 +658,23 @@ impl Look {
                 ..LIGHT_ON_RIM
             };
         }
-        let (level, slope, chroma) = match (self.kind, self.dark) {
-            (LookKind::Tinted(_), false) => (195.0, 0.36, 1.45),
-            (LookKind::Tinted(_), true) => (28.0, 1.403, 3.077),
-            (LookKind::Regular, false) => (174.6, 0.432, 1.477),
-            (LookKind::Regular, true) => (37.4, 1.403, 3.077),
-            (LookKind::Clear | LookKind::Dimmed, false) => (219.4, 0.253, 1.480),
-            (LookKind::Clear | LookKind::Dimmed, true) => (30.4, 1.454, 2.680),
+        // All kinds of glass have the same light: what lies there gets closer to white in the light,
+        // and brighter as it is in the dark
+        let small = short <= THIN && self.active;
+        let dark = if small { self.dusk } else { self.dark };
+        let (level, slope, chroma, edge, fall) = if dark {
+            (38.5, 1.365, 3.03, 1.0, 0.727)
+        } else {
+            (211.5, 0.192, 1.506, 1.06, 0.769)
         };
         Rim {
             level: level * B,
             slope,
             chroma,
             share: if self.active { 1.0 } else { 0.0 },
-            around: short > LARGE,
+            around: ((short - LARGE[0]) / (LARGE[1] - LARGE[0])).clamp(0.0, 1.0),
+            edge,
+            fall,
             ..LIGHT_ON_RIM
         }
     }
@@ -684,7 +693,7 @@ const CLEAR: Tone = Tone::grey(18.67 * B, 1.042, 1.03, 0.0);
 /// How much thick glass bends light towards the middle of an oval.
 const OVAL: f32 = 0.5;
 /// The same for the light on the rim.
-pub(crate) const RIM_OVAL: f32 = 0.17;
+pub(crate) const RIM_OVAL: f32 = 0.42;
 /// The part of being held that glass shows when a pointer is over it.
 const HOVERED: f32 = 0.4;
 /// How much black goes over clear glass that has text on it.
