@@ -233,8 +233,12 @@ mod tests {
 
     /// How a program is, in the letters of `ps`. Empty when it is gone.
     fn state(pid: Pid) -> String {
+        said_of(pid, "state=")
+    }
+
+    fn said_of(pid: Pid, what: &str) -> String {
         let pid = pid.as_raw_nonzero().to_string();
-        let mut ps = program("/bin/ps", &["-o", "state=", "-p", &pid]);
+        let mut ps = program("/bin/ps", &["-o", what, "-p", &pid]);
         let said = ps.output().unwrap().stdout;
         String::from_utf8(said).unwrap().trim().to_owned()
     }
@@ -257,10 +261,15 @@ mod tests {
             let is_ours = getsid(Some(first)).unwrap() == getsid(None).unwrap();
             assert_ne!(is_ours, has_terminal, "a session costs a fork");
             let group = Group::of(&child);
-            group.pause();
-            comes_to("both stand still", || {
-                [first, second].iter().all(|it| state(*it).contains('T'))
+            // The shell tells its number before that is `sleep`. What comes of a signal while one
+            // program becomes another is not what is asked here.
+            comes_to("the second has begun", || {
+                said_of(second, "comm=").ends_with("sleep")
             });
+            group.pause();
+            for (it, who) in [(first, "the first"), (second, "the second")] {
+                comes_to(&format!("{who} stands still"), || state(it).contains('T'));
+            }
             group.resume();
             comes_to("both go on", || {
                 [first, second].iter().all(|it| !state(*it).contains('T'))
