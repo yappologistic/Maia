@@ -3,9 +3,8 @@
 use rune::render::{Instance, Kind};
 
 use super::*;
-use crate::cpu::Painter;
-use crate::paint::{Placed, lay};
-use crate::tests::{Picture, painted};
+use crate::paint::Placed;
+use crate::tests::{Picture, laid};
 
 /// A bar over a list, as Rune hands it over: `high` points, at scale 2.
 pub(crate) fn bar(ground: [u8; 3], side: Side, hard: bool, high: f32, top: f32) -> Placed {
@@ -22,13 +21,7 @@ pub(crate) fn bar(ground: [u8; 3], side: Side, hard: bool, high: f32, top: f32) 
 /// What is seen of content of one colour, in the middle of each row of a list 300 points high.
 fn rows(placed: &Placed, content: u8) -> Vec<u8> {
     let list = Picture::new(80, 600, |_, _| [content; 3]);
-    let mut all = list.pixels.clone();
-    let glass = painted(&mut Painter::default(), placed.piece, list.at(placed.at));
-    let [_, top] = placed.at;
-    for (index, px) in glass.iter().enumerate() {
-        let to = (top as usize * 80 + index) * 4;
-        lay((&mut all[to..to + 4]).try_into().unwrap(), *px, 1.0);
-    }
+    let all = laid(placed.piece, placed.at, &list);
     (0..600).map(|y| all[(y * 80 + 40) * 4 + 1]).collect()
 }
 

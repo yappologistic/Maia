@@ -153,7 +153,7 @@ pub(super) fn of_piece(piece: &Piece, place: &Place, small: &Small) -> Numbers<P
         rim.slope,
         rim.chroma,
         rim.share,
-        flag(rim.around),
+        rim.around,
         rim.width,
         rim.edge,
         rim.fall,
