@@ -33,8 +33,13 @@ pub struct Appearance {
     pub scheme: Option<Scheme>,
     /// The accent colour in sRGB, each part from 0 to 1.
     pub accent: Option<[f32; 3]>,
+    /// The accent as Windows has it in light windows and in dark ones, where it says so.
+    pub shades: Option<[[f32; 3]; 2]>,
     /// More contrast is asked for.
     pub high_contrast: bool,
+    /// The colours of the contrast theme that Windows has on, in the order that
+    /// `maia_theme::Theme::in_contrast` takes them.
+    pub contrast: Option<[[f32; 3]; 4]>,
     /// Windows may let through what is behind them. Not before the desktop was asked.
     pub translucent: bool,
     /// How large sidebars are drawn. Medium where the desktop has no setting for it.

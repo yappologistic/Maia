@@ -406,6 +406,25 @@ fn another_accent_and_more_contrast_are_followed_at_once() {
     assert!(works(&stage, Command::Copy).is_some());
 }
 
+/// A dark contrast theme is dark in whatever shade Windows says programs should be, and in its colours.
+#[test]
+fn the_contrast_theme_of_windows_is_followed_with_its_colours() {
+    let mut stage = styled(WIDE, &["a.txt"]);
+    let (ground, text) = ([0.0, 0.0, 0.2], [1.0, 1.0, 0.0]);
+    let strong = Appearance {
+        scheme: Some(Scheme::Light),
+        high_contrast: true,
+        contrast: Some([ground, text, [0.0, 1.0, 1.0], text]),
+        ..Appearance::default()
+    };
+    desktop(&mut stage, strong);
+    let colors = look(&mut stage).colors;
+    assert!(colors.dark && colors.strong);
+    let [_, _, blue, _] = colors.sheet.premul_srgb(1.0);
+    assert!((blue - 0.2).abs() < 0.01, "{blue}");
+    assert!(contrast(colors.ink, rune::Color::srgb(0xffff00)) < 1.01);
+}
+
 /// The strongest contrast is lines instead of shades: panels, the tab in front, buttons and the
 /// answers of a question have one, and a drive that is not mounted is read as well as the others.
 #[test]

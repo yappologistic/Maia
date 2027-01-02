@@ -31,10 +31,12 @@ pub fn look() -> Look {
             // Light is what it is without any word of it.
             dark: Some(is_dark),
             accent: accent(is_dark),
+            shades: None,
             high_contrast: workspace.is_some_and(|workspace| {
                 // SAFETY: as above.
                 unsafe { msg_send![&*workspace, accessibilityDisplayShouldIncreaseContrast] }
             }),
+            contrast: None,
             translucent: !is_flat,
             sidebar: size.map_or(0, |size| sidebar(size.as_i64())),
         }

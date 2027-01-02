@@ -22,7 +22,9 @@ fn now() -> Appearance {
     Appearance {
         scheme: now.dark.map(scheme),
         accent: now.accent,
+        shades: now.shades,
         high_contrast: now.high_contrast,
+        contrast: now.contrast,
         translucent: now.translucent,
         sidebar: match now.sidebar {
             ..0 => Sidebar::Small,
