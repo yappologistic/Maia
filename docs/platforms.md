@@ -210,9 +210,10 @@ nothing: macOS rounds a window more that has one. A window that fills the screen
 the title bar of macOS while those are there.
 
 The icons and fonts of macOS and its signs on buttons (SF Symbols) are Apple's and never come with Maia either. With
-*macOS style* on, macOS draws them while Maia runs. They are kept in memory only, and nothing of them is written to the
+*macOS style* on, macOS draws them while Maia runs. They are kept in memory only, and none of them is written to the
 disk. macOS is asked by the ending of a name, so it does not open the file. Only for the first page of a text, which
-stands for its icon where that is larger than in a row, does Quick Look read the file, as it does for a photo. A folder
+stands for its icon where that is larger than in a row, does Quick Look read the file. That page is kept in the
+cache of small pictures, as the first page of a PDF is. A folder
 with something in it shows that as in Finder: Maia looks whether there is anything, but not in the desktop, documents,
 downloads, the Library and other drives, where macOS would ask you, nor in a folder whose content is only in iCloud. Some
 folders are asked for by their place: applications, the folders of macOS itself such as Library, and those that were given
