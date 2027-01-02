@@ -27,7 +27,7 @@ fn at(seconds: f64) -> usize {
 
 /// The bars that are seen in what lies on top: the row each is in, its upper and its lower end.
 fn bars(all: &[ElementInfo]) -> Vec<(String, f32, f32)> {
-    let of_options = |el: &ElementInfo| el.path.contains("options");
+    let of_options = |el: &ElementInfo| el.path.contains("options%2Fpart");
     let over = all.iter().any(of_options);
     let is_bar = |el: &&ElementInfo| {
         el.path.ends_with("/mark") && el.opacity > 0.01 && of_options(el) == over
