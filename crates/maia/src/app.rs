@@ -542,8 +542,10 @@ impl App {
                 let panel = self.panels.get(id);
                 panel.is_some_and(|panel| panel.tabs().len() > 1)
             };
-            let size = (wide, (high - foot).max(0.0));
-            return Frame::of_macos(size, side, under, &self.panels.tree, has_tabs);
+            let covered = self.ground.covered();
+            let size = (wide, (high - foot - covered).max(0.0));
+            return Frame::of_macos(size, side, under, &self.panels.tree, has_tabs)
+                .lowered(covered);
         }
         // The answer to a question for a file stands below everything.
         if self.picking.is_none() {

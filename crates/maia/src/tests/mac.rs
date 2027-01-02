@@ -2,6 +2,7 @@
 
 mod begins;
 mod behind;
+mod full;
 mod keys;
 mod list;
 mod opened;
