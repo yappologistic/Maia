@@ -732,12 +732,14 @@ impl App {
             self.views.changed(folder, rules, shop);
             self.engines.totals.forget(folder);
             self.repository_changed(folder);
+            self.engines.filled.forget(folder);
             self.trash_changed(folder);
         }
         for file in &changes.files {
             self.engines.tags.forget(file);
             self.engines.origins.forget(file);
             self.engines.knowledge.insides.forget(file);
+            self.engines.filled.forget(file);
             self.engines.knowledge.colours.forget(file);
         }
         false

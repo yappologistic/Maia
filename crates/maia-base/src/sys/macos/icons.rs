@@ -9,6 +9,7 @@
 //! where the Mac has them, as large pictures of how much of each dot they cover.
 
 mod label;
+mod page;
 
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
@@ -24,6 +25,8 @@ use objc2_foundation::NSString;
 use super::desktop::{drawn_for, workspace};
 use crate::sys::aside::aside;
 use crate::work::Cancel;
+
+pub use page::page;
 
 /// Threads that may ask at once. What hangs takes one for good with every try, and is tried three
 /// times.
@@ -129,7 +132,7 @@ pub enum Of {
     /// orange, yellow, green, blue, purple and gray. Before macOS 26 the label is not seen in it.
     Labelled(String, usize),
     /// A folder with this ending. Where that says that it is one thing for people it has the icon
-    /// of its kind.
+    /// of its kind, and any other is [`Without::Plain`].
     Package(String),
     /// Any file with this ending, without the dot; empty for one that has none. One that nobody knows
     /// is [`Without::Plain`].
@@ -229,6 +232,7 @@ pub fn icon(of: &Of, side: u32, dark: bool) -> Result<Picture, Without> {
                 let is_plain = match &of {
                     Of::Own(path) => is_plain(path),
                     Of::Kind(end) => is_nobodys(end),
+                    Of::Package(end) => package(end).is_none(),
                     _ => false,
                 };
                 if is_plain {
@@ -303,9 +307,8 @@ fn is_plain(path: &Path) -> bool {
 fn image(of: &Of) -> Option<Retained<AnyObject>> {
     match of {
         Of::Folder => of_type(&*named_type("public.folder")?),
-        Of::Package(end) | Of::Labelled(end, _) => {
-            of_type(&*package(end).or_else(|| named_type("public.folder"))?)
-        }
+        Of::Package(end) => of_type(&*package(end)?),
+        Of::Labelled(end, _) => of_type(&*package(end).or_else(|| named_type("public.folder"))?),
         Of::Kind(end) => of_type(&*kind(end).or_else(|| named_type("public.data"))?),
         Of::Drive(drive) => {
             let file = match drive {
@@ -563,7 +566,6 @@ mod tests {
             Of::Folder,
             Of::Labelled(String::new(), 0),
             Of::Package("app".into()),
-            Of::Package("no such ending".into()),
             Of::Kind("txt".into()),
             Of::Kind(String::new()),
             Of::Program,
@@ -583,7 +585,10 @@ mod tests {
         }
         let of = |of: &Of| icon(of, 32, false).unwrap();
         let folder = of(&Of::Folder);
-        assert_eq!(of(&Of::Package("no such ending".into())), folder);
+        for end in ["", "no such ending"] {
+            let plain = icon(&Of::Package(end.into()), 32, false);
+            assert_eq!(plain, Err(Without::Plain), "{end}");
+        }
         assert_ne!(of(&Of::Package("app".into())), folder);
         let red = of(&Of::Labelled("2".into(), 0));
         assert_eq!(red != folder, label::is_shown());
