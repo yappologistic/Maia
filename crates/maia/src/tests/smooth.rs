@@ -12,6 +12,8 @@ use super::{FRAME, Stage};
 use crate::list::STOPS;
 use crate::scenes::manner::put_on_mac;
 
+mod mac;
+
 /// Frames in which everything that moves has come to rest, and a few more.
 const LONG: usize = 24;
 
