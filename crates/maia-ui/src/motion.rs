@@ -9,8 +9,9 @@
 //! pointer and the keyboard when it is told to go, and only draws it a little longer. The times
 //! are those that Windows gives: 83 ms to fade, 167 ms to open, 250 ms for what crosses the window.
 //!
-//! In the manner of macOS a menu is there at once and fades when it goes, and what moves does so as if
-//! a spring drew it, which never goes too far.
+//! In the manner of macOS much less moves. What is chosen in a sidebar, a list or a menu, what a folder
+//! shows, and the ground under the pointer change from one frame to the next, and a menu is there at
+//! once. What does move has the times and curves that were measured on films of macOS 26.
 
 use rune::{Anim, Beat, Curve, Easing, El, LoopSpec, Sequence, Spring, Transition};
 
@@ -25,18 +26,25 @@ const CLOSES: f32 = 0.1;
 /// Seconds for something that stays and has another place now.
 const MOVES: f32 = 0.25;
 
-/// Seconds that a menu of macOS fades for, which was measured as the three below were: it is pale at
-/// once and gone slowly.
-const FADES_AWAY: f32 = 0.21;
-const PALER: Easing = Easing::cubic(0.33, 0.67, 0.67, 1.0);
-/// The spring that a dialog comes with: it is a little too large for a moment. Then how long it takes
+/// Seconds that a menu of macOS fades for, which was measured as all below were: it is pale at once
+/// and gone slowly.
+const FADES_AWAY: f32 = 0.22;
+const PALER: Easing = Easing::cubic(0.25, 0.1, 0.25, 1.0);
+/// The spring that an alert comes with: it is a little too large for a moment. Then how long it takes
 /// to be solid, and to go.
 const POPS: Spring = Spring::new(0.27, 0.48);
 const SOLID: f32 = 0.12;
 const SHUTS: f32 = 0.26;
-/// The periods of the springs for a knob and for large parts of the window.
-const KNOB: f32 = 0.25;
-const PARTS: f32 = 0.35;
+/// How a sheet with parts of its own comes: down to its place, over so many points.
+const UNROLLS: f32 = 0.31;
+const ROLL: f32 = 32.0;
+/// How long a knob takes to its other place.
+const KNOB: f32 = 0.2;
+/// The sidebar and the other large parts of a window.
+const PARTS: f32 = 0.22;
+/// What lies over the window behind an alert or a sheet.
+const SHADES: f32 = 0.24;
+const PARTED: Easing = Easing::cubic(0.42, 0.0, 0.58, 1.0);
 
 /// Something comes: fast at first, and slowly into its place.
 const ARRIVES: Easing = Easing::cubic(0.0, 0.0, 0.0, 1.0);
@@ -130,7 +138,7 @@ const FROM_BELOW: [&[Beat]; 2] = comes_from!(0.0, STEP);
 impl Look {
     fn opening(&self) -> Curve {
         if self.is_mac() {
-            spring(KNOB)
+            Curve::tween(KNOB, PARTED)
         } else {
             Curve::tween(OPENS, ARRIVES)
         }
@@ -147,7 +155,7 @@ impl Look {
     /// Large parts of the window go together, so all of them have the same.
     fn moving(&self) -> Curve {
         if self.is_mac() {
-            spring(PARTS)
+            Curve::tween(PARTS, PARTED)
         } else {
             Curve::tween(MOVES, GOES)
         }
@@ -155,7 +163,7 @@ impl Look {
 
     /// The window, in which all changes at once but for what is given to the others here.
     pub fn window(&self, el: El) -> El {
-        let ground = if self.smooth {
+        let ground = if self.smooth && !self.is_mac() {
             Anim::from(fading())
         } else {
             Anim::INSTANT
@@ -197,9 +205,29 @@ impl Look {
         if !self.smooth {
             return el;
         }
+        let (comes, goes) = if self.is_mac() {
+            let shades = Curve::tween(SHADES, Easing::LINEAR);
+            (shades, shades)
+        } else {
+            (fading(), self.closing())
+        };
         el.animated_changes()
             .transition(Transition::opacity())
-            .transition_motion(fading(), self.closing())
+            .transition_motion(comes, goes)
+    }
+
+    /// `el`, a sheet of macOS with parts of its own, which comes down to its place and goes back up.
+    pub(crate) fn unrolls(&self, el: El) -> El {
+        if !self.smooth {
+            return el;
+        }
+        let whole = Transition::offset(0.0, -ROLL).combined(Transition::opacity());
+        let shuts = Curve::tween(SHUTS, Easing::LINEAR);
+        el.animated_changes()
+            .frame_motion(Anim::INSTANT)
+            .transition(whole)
+            .transition_motion(spring(UNROLLS), Curve::tween(SHUTS, PARTED))
+            .transition_opacity_motion(Curve::tween(SOLID, Easing::LINEAR), shuts)
     }
 
     /// `el`, a dialog, which grows a little as it comes.
@@ -292,26 +320,19 @@ impl Look {
         if !self.smooth {
             return el;
         }
-        self.moves(self.arrives(el, Some((from, 0))))
+        self.moves(comes(el, from, 0))
             .transition(Transition::opacity())
             .transition_motion(Anim::INSTANT, self.closing())
     }
 
     /// `el`, which came into sight for the `times`th time, `from` there. It begins anew when
-    /// `times` is another number, and stands still with none.
+    /// `times` is another number, and stands still with none. What a folder shows changes at once in
+    /// the manner of macOS.
     pub fn arrives(&self, el: El, times: Option<(Whence, u32)>) -> El {
-        let Some((from, times)) = times.filter(|_| self.smooth) else {
-            return el;
-        };
-        let steps = match from {
-            Whence::Left => FROM_LEFT,
-            Whence::Right => FROM_RIGHT,
-            Whence::Above => FROM_ABOVE,
-            Whence::Below => FROM_BELOW,
-        };
-        let [one, other] = steps;
-        let steps = if times % 2 == 0 { one } else { other };
-        el.sequence(Sequence::new(steps).release())
+        match times.filter(|_| self.smooth && !self.is_mac()) {
+            Some((from, times)) => comes(el, from, times),
+            None => el,
+        }
     }
 
     /// `el`, a page of the tour that is turned to, `from` there. The tour is looked at and not
@@ -348,4 +369,17 @@ impl Look {
             .loop_times(1)
             .child(inner.looping(from(1.0)).loop_times(1))
     }
+}
+
+/// `el`, which comes `from` there for the `times`th time.
+fn comes(el: El, from: Whence, times: u32) -> El {
+    let steps = match from {
+        Whence::Left => FROM_LEFT,
+        Whence::Right => FROM_RIGHT,
+        Whence::Above => FROM_ABOVE,
+        Whence::Below => FROM_BELOW,
+    };
+    let [one, other] = steps;
+    let steps = if times.is_multiple_of(2) { one } else { other };
+    el.sequence(Sequence::new(steps).release())
 }
