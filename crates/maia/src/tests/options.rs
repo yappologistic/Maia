@@ -4,6 +4,7 @@ use maia_base::can;
 use maia_config::settings::{NewTabShows, Startup};
 use maia_config::{Command, Settings};
 use maia_desktop::update::State;
+use maia_ui::Style;
 
 use super::command_bar::{WIDE, styled};
 use super::{FRAME, Stage};
@@ -150,6 +151,38 @@ fn a_choice_opens_its_list_and_a_layout_can_be_the_start() {
         stage.app().dialog_ref::<Options>().is_some(),
         "and it is back"
     );
+}
+
+/// A list of choices has its whole place in the window, however low that is, and scrolls in it.
+#[test]
+fn a_list_of_choices_stays_in_a_low_window() {
+    for style in [Style::Own, Style::Windows, Style::Mac] {
+        crate::manner::play(Some(style));
+        let mut stage = Stage::sized((560.0, 300.0), &["a.txt"]);
+        crate::manner::turn(&mut stage.app().settings, style != Style::Own);
+        stage.app().settings_changed();
+        for name in [
+            "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
+        ] {
+            stage.app().keep_layout(name.into());
+        }
+        finding(&mut stage, "first window");
+        press(
+            &mut stage,
+            "combobox",
+            "A first window shows: What the last one did",
+        );
+        stage.rest();
+        let all = stage.window.elements();
+        let list = all.iter().find(|el| el.role == "listbox").unwrap();
+        // What scrolls it, which is what has a place in the window.
+        let frame = list.path.rsplit_once('/').unwrap().0;
+        let frame = all.iter().find(|el| el.path == frame).unwrap();
+        let [_, y, _, h] = frame.rect;
+        assert!(frame.scroll_axes[1], "{style:?}");
+        assert!(h > 60.0 && y >= 4.0 && y + h <= 296.0, "{style:?} {y} {h}");
+    }
+    crate::manner::play(None);
 }
 
 #[test]

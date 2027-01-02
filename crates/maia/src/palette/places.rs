@@ -88,6 +88,8 @@ pub struct Places {
     ahead: Vec<String>,
     /// What the field is to say, and the place that is marked then.
     retype: Option<String>,
+    /// What the field was made to say, which is a plain path.
+    plain: Option<String>,
     marks: Option<PathBuf>,
     /// What was chosen last and is looked at. The answer counts only for this very one: it may
     /// come when others are asked for.
@@ -108,6 +110,7 @@ impl Places {
             behind: Vec::new(),
             ahead: Vec::new(),
             retype: None,
+            plain: None,
             marks: None,
             chosen: None,
             refused: String::new(),
@@ -383,7 +386,8 @@ impl App {
         } else {
             Places::as_typed(self, here)
         };
-        let places = Places::new(None);
+        let mut places = Places::new(None);
+        places.plain = (!typed.is_empty()).then(|| typed.clone());
         Places::check(self);
         let finder = Finder::with(places, &typed, self);
         self.show(finder.all_chosen());
@@ -528,7 +532,14 @@ impl Finds for Places {
     }
 
     fn typed(&mut self, app: &mut App, text: &str) {
-        text.clone_into(&mut self.text);
+        // What comes from here is a plain path, whatever its names look like, and so is what is
+        // written behind it.
+        self.plain.take_if(|ours| !text.starts_with(ours.as_str()));
+        let plain = match self.plain {
+            Some(_) => None,
+            None => paths::plain(text),
+        };
+        self.text = plain.unwrap_or_else(|| text.to_owned());
         self.refused.clear();
         self.look(app);
     }
@@ -594,7 +605,9 @@ impl Finds for Places {
     }
 
     fn retype(&mut self) -> Option<String> {
-        self.retype.take()
+        let text = self.retype.take()?;
+        self.plain = Some(text.clone());
+        Some(text)
     }
 
     fn settled(&mut self) -> Option<usize> {

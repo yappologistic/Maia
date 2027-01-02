@@ -34,6 +34,8 @@ pub const LIST_OF_PROGRAMS: bool = true;
 pub const ICON_THEMES: bool = false;
 /// A name that begins with a dot is not shown.
 pub const DOTS_HIDE: bool = false;
+/// A folder may have a list of names that are not shown in it, in a file called `.hidden`.
+pub const LISTS_HIDE: bool = false;
 /// The system has materials that it draws behind a window, such as Mica.
 pub const MATERIALS: bool = true;
 /// The desktop may blur what is behind a window.

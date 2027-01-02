@@ -240,12 +240,7 @@ impl App {
         }
         let id = self.panels.active();
         if places.is_empty() {
-            let to = match &self.settings.startup {
-                Startup::Computer => place::COMPUTER.into(),
-                Startup::Custom(path) => path.clone(),
-                _ => self.engines.around.folders.home.clone(),
-            };
-            return self.go(id, Moment::new(to));
+            return self.go(id, Moment::new(self.startup_place()));
         }
         self.open_places(id, places);
     }
@@ -382,11 +377,10 @@ impl App {
     }
 
     /// Closes the tab at `at` of the panel `id`, and with it the panel when it was its last. The
-    /// last of all makes room for the home folder: a window has something in it.
+    /// last of all makes room for another: a window has something in it.
     pub fn close_tab(&mut self, id: Id, at: usize) {
         if self.panels.count() == 1 && self.panels.now().tabs().len() == 1 {
-            let home = self.engines.around.folders.home.clone();
-            self.new_tab(id, Moment::new(home), true);
+            self.new_tab(id, Moment::new(self.first_place()), true);
         }
         let Some(panel) = self.panels.get_mut(id) else {
             return;

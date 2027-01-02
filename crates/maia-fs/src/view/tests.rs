@@ -21,6 +21,7 @@ impl Facts for Sample {
             size: 50,
             files: 2,
             folders: 1,
+            away: 0,
         })
     }
     fn leading_tag(&self, path: facts::Path<'_>) -> Option<String> {

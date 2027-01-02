@@ -495,7 +495,7 @@ impl<'a> Select<'a> {
         };
         let menu = rune::col()
             .key(format!("{}/list", self.key))
-            .anchored(self.key, Side::Bottom, Align::Start, apart)
+            .anchored_fit(self.key, Side::Bottom, Align::Start, apart)
             .w(self.width.max(160.0))
             .max_h(HIGHEST)
             .padding(if is_mac { 5.0 } else { 4.0 })

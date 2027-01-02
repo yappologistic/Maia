@@ -388,7 +388,9 @@ pub fn listed() -> impl Iterator<Item = (usize, &'static Opt)> {
     ALL.iter().enumerate().filter(move |(_, opt)| is_here(opt))
 }
 
-const HIDDEN: &str = if can::DOTS_HIDE {
+const HIDDEN: &str = if can::LISTS_HIDE {
+    "Those whose names begin with a dot or are in the folder's list “.hidden”."
+} else if can::DOTS_HIDE {
     "Those whose names begin with a dot."
 } else {
     "Those that are marked as hidden."

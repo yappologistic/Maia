@@ -345,6 +345,32 @@ fn the_last_tab_makes_room_for_the_home_folder() {
     assert_eq!(stage.app().tab().path, home);
 }
 
+/// A window whose last tab was closed shows what the person wants to begin with.
+#[test]
+fn the_last_tab_makes_room_for_the_place_that_was_chosen() {
+    use maia_config::settings::{NewTabShows as Tab, Startup as First};
+    let mut stage = Stage::new(&["one/", "two/", "Work/"]);
+    let [home, one, two] = ["", "one", "two"].map(|name| stage.path(name));
+    let (first, tab) = (First::Custom(one.clone()), Tab::Custom(two.clone()));
+    for (startup, new_tab, to) in [
+        (First::LastSession, Tab::Current, &home),
+        (first.clone(), Tab::Current, &one),
+        (First::LastSession, tab.clone(), &two),
+        (first.clone(), tab, &two),
+        (first, Tab::Home, &home),
+    ] {
+        let settings = &mut stage.app().settings;
+        (settings.startup, settings.new_tab) = (startup, new_tab);
+        for command in [Command::CloseTab, Command::CloseAllTabs] {
+            stage.go("Work");
+            stage.run(command);
+            stage.rest();
+            assert_eq!(&stage.app().tab().path, to, "{command:?}");
+            assert_eq!(stage.app().panels.now().tabs().len(), 1);
+        }
+    }
+}
+
 #[test]
 fn a_layout_brings_the_size_of_the_window_back() {
     use crate::keep::Placed;

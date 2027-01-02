@@ -10,26 +10,23 @@
 //! there, and [`Card::paint`] draws a piece plain wherever the rest did not come about.
 
 mod numbers;
+mod programs;
 #[cfg(test)]
 mod tests;
 
+use std::time::{Duration, Instant};
+
 use rune::color::srgb_encode;
 use rune::compose::DeviceKey;
-use rune::gpu::health::{ScopeErrors, with_error_scopes};
+use rune::gpu::health::with_error_scopes;
 use rune::gpu::{
-    AddressMode, BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout,
-    BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingResource, BindingType, BlendState,
-    Buffer, BufferBinding, BufferBindingType, BufferDescriptor, BufferSize, BufferUsages, Color,
-    ColorTargetState, ColorWrites, CommandEncoder, Device, Extent3d, FilterMode, FragmentState,
-    LoadOp, MultisampleState, Operations, PipelineCompilationOptions, PipelineLayout,
-    PipelineLayoutDescriptor, PrimitiveState, PrimitiveTopology, Queue, RenderPass,
-    RenderPassColorAttachment, RenderPassDescriptor, RenderPipeline, RenderPipelineDescriptor,
-    Sampler, SamplerBindingType, SamplerDescriptor, ShaderModule, ShaderModuleDescriptor,
-    ShaderSource, ShaderStages, StoreOp, TextureDescriptor, TextureDimension, TextureFormat,
-    TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor, TextureViewDimension,
-    VertexState,
+    BindGroup, BindGroupDescriptor, BindGroupEntry, BindingResource, Buffer, BufferBinding,
+    BufferDescriptor, BufferSize, BufferUsages, Color, CommandEncoder, Device, Extent3d, LoadOp,
+    Operations, Queue, RenderPass, RenderPassColorAttachment, RenderPassDescriptor, RenderPipeline,
+    StoreOp, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages, TextureView,
+    TextureViewDescriptor,
 };
-use rune::render::{CLIP_WGSL, EffectSite};
+use rune::render::EffectSite;
 
 use crate::cpu::Piece;
 use crate::cpu::soft::{margin, remains, step_for};
@@ -37,6 +34,7 @@ use crate::model::Material;
 use crate::paint::Placed;
 use crate::scroll_edge::Veil;
 use numbers::{Numbers, PIECE, Place, STEP, Small, of_piece};
+use programs::{PATIENCE, SOURCES, Tools, told};
 
 /// The small pictures hold more than a screen can show, and smooth slopes.
 const FORMAT: TextureFormat = TextureFormat::Rgba16Float;
@@ -44,22 +42,6 @@ const FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 const STRIDE: u32 = 256;
 /// Steps of one piece at most.
 const STEPS: usize = 8;
-
-/// What the card needs to draw glass: made once for a device.
-struct Tools {
-    steps_layout: BindGroupLayout,
-    glass_layout: BindGroupLayout,
-    sampler: Sampler,
-    shrink: RenderPipeline,
-    shrink_again: RenderPipeline,
-    blur: RenderPipeline,
-    glass: ShaderModule,
-    glass_pipeline: PipelineLayout,
-    /// The last program for each kind of picture that was drawn to.
-    drawn: Vec<(TextureFormat, RenderPipeline)>,
-    /// Stands for the ground where there is none to look at.
-    nothing: Picture,
-}
 
 /// A small picture, which may be larger than what is in use of it.
 struct Picture {
@@ -91,13 +73,23 @@ pub(crate) enum Painted {
     Nothing,
 }
 
-/// The programs: what softens the ground, and what draws a piece.
-const SOURCES: [&str; 2] = [include_str!("soften.wgsl"), include_str!("glass.wgsl")];
+/// Whether glass can be drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Begun {
+    Ready,
+    /// Not yet. Something has to ask again, and draw glass plain until then.
+    Waiting,
+    /// Never on this device.
+    Refused,
+}
 
 /// Draws glass with the graphics card.
 pub(crate) struct Card {
     device: Option<DeviceKey>,
     tools: Option<Tools>,
+    /// How long the first frame on a device may wait for the programs, and whether it did.
+    patience: Duration,
+    waited: bool,
     /// Why this device cannot draw glass. It is not tried again.
     failed: Option<String>,
     kept: Vec<Kept>,
@@ -110,179 +102,6 @@ pub(crate) struct Card {
 impl Default for Card {
     fn default() -> Self {
         Self::with(SOURCES)
-    }
-}
-
-fn program(device: &Device, label: &str, source: &str) -> ShaderModule {
-    device.create_shader_module(ShaderModuleDescriptor {
-        label: Some(label),
-        source: ShaderSource::Wgsl(format!("{CLIP_WGSL}\n{source}").into()),
-    })
-}
-
-fn programs(device: &Device, [soften, glass]: [&str; 2]) -> [ShaderModule; 2] {
-    rune::gpu::register_wgsl_compiler();
-    [
-        program(device, "glass steps", soften),
-        program(device, "glass", glass),
-    ]
-}
-
-fn pipeline(
-    device: &Device,
-    layout: &PipelineLayout,
-    module: &ShaderModule,
-    [vertex, fragment]: [&str; 2],
-    format: TextureFormat,
-    blend: Option<BlendState>,
-) -> RenderPipeline {
-    device.create_render_pipeline(&RenderPipelineDescriptor {
-        label: Some(fragment),
-        layout: Some(layout),
-        vertex: VertexState {
-            module,
-            entry_point: Some(vertex),
-            compilation_options: PipelineCompilationOptions::default(),
-            buffers: &[],
-        },
-        primitive: PrimitiveState {
-            topology: if blend.is_some() {
-                PrimitiveTopology::TriangleStrip
-            } else {
-                PrimitiveTopology::TriangleList
-            },
-            ..Default::default()
-        },
-        depth_stencil: None,
-        multisample: MultisampleState::default(),
-        fragment: Some(FragmentState {
-            module,
-            entry_point: Some(fragment),
-            compilation_options: PipelineCompilationOptions::default(),
-            targets: &[Some(ColorTargetState {
-                format,
-                blend,
-                write_mask: ColorWrites::ALL,
-            })],
-        }),
-        multiview_mask: None,
-        cache: None,
-    })
-}
-
-fn layout(device: &Device, label: &str, moving: bool, pictures: &[u32]) -> BindGroupLayout {
-    let entry = |binding, ty| BindGroupLayoutEntry {
-        binding,
-        visibility: ShaderStages::VERTEX_FRAGMENT,
-        ty,
-        count: None,
-    };
-    let mut entries = vec![
-        entry(
-            0,
-            BindingType::Buffer {
-                ty: BufferBindingType::Uniform,
-                has_dynamic_offset: moving,
-                min_binding_size: None,
-            },
-        ),
-        entry(2, BindingType::Sampler(SamplerBindingType::Filtering)),
-    ];
-    entries.extend(pictures.iter().map(|binding| {
-        entry(
-            *binding,
-            BindingType::Texture {
-                sample_type: TextureSampleType::Float { filterable: true },
-                view_dimension: TextureViewDimension::D2,
-                multisampled: false,
-            },
-        )
-    }));
-    entries.sort_by_key(|entry| entry.binding);
-    device.create_bind_group_layout(&BindGroupLayoutDescriptor {
-        label: Some(label),
-        entries: &entries,
-    })
-}
-
-impl Tools {
-    fn new(device: &Device, [soften, glass]: [ShaderModule; 2]) -> Self {
-        let steps_layout = layout(device, "glass steps", true, &[1, 3]);
-        let glass_layout = layout(device, "glass", false, &[1, 3, 4, 5]);
-        let of = |layout: &BindGroupLayout| {
-            device.create_pipeline_layout(&PipelineLayoutDescriptor {
-                label: Some("glass"),
-                bind_group_layouts: &[Some(layout)],
-                immediate_size: 0,
-            })
-        };
-        let steps = of(&steps_layout);
-        let step = |name| pipeline(device, &steps, &soften, ["whole", name], FORMAT, None);
-        Self {
-            shrink: step("shrink"),
-            shrink_again: step("shrink_again"),
-            blur: step("blur"),
-            glass,
-            glass_pipeline: of(&glass_layout),
-            sampler: device.create_sampler(&SamplerDescriptor {
-                label: Some("glass"),
-                address_mode_u: AddressMode::ClampToEdge,
-                address_mode_v: AddressMode::ClampToEdge,
-                mag_filter: FilterMode::Linear,
-                min_filter: FilterMode::Linear,
-                ..Default::default()
-            }),
-            steps_layout,
-            glass_layout,
-            drawn: Vec::new(),
-            nothing: Picture::new(device, [1, 1]),
-        }
-    }
-
-    /// Adds the program that draws pieces to pictures of `format`.
-    fn add(&mut self, device: &Device, format: TextureFormat) {
-        if self.drawn.iter().any(|(of, _)| *of == format) {
-            return;
-        }
-        let made = pipeline(
-            device,
-            &self.glass_pipeline,
-            &self.glass,
-            ["placed", "glass"],
-            format,
-            Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-        );
-        self.drawn.push((format, made));
-    }
-}
-
-impl Tools {
-    /// What the program that draws a piece reads: its numbers, its ground, and the blurred ones.
-    fn group(
-        &self,
-        device: &Device,
-        numbers: &Buffer,
-        ground: &TextureView,
-        [middle, wide, far]: [&TextureView; 3],
-    ) -> BindGroup {
-        device.create_bind_group(&BindGroupDescriptor {
-            label: Some("glass"),
-            layout: &self.glass_layout,
-            entries: &[
-                BindGroupEntry {
-                    binding: 0,
-                    resource: numbers.as_entire_binding(),
-                },
-                seen(1, ground),
-                BindGroupEntry {
-                    binding: 2,
-                    resource: BindingResource::Sampler(&self.sampler),
-                },
-                seen(3, middle),
-                seen(4, wide),
-                seen(5, far),
-            ],
-        })
     }
 }
 
@@ -307,17 +126,6 @@ impl Picture {
             view: texture.create_view(&TextureViewDescriptor::default()),
         }
     }
-}
-
-/// What of `errors` there is, in words.
-fn told(errors: ScopeErrors) -> Option<String> {
-    let ScopeErrors {
-        memory,
-        internal,
-        validation,
-    } = errors;
-    let first = validation.or(internal).or(memory)?;
-    Some(first.to_string())
 }
 
 /// Sees to pictures with room for `size`: those that are there, unless they are too small or far
@@ -397,6 +205,8 @@ impl Card {
         Self {
             device: None,
             tools: None,
+            patience: PATIENCE,
+            waited: false,
             failed: None,
             kept: Vec::new(),
             used: 0,
@@ -405,16 +215,31 @@ impl Card {
         }
     }
 
-    /// Before the first piece of a frame, which is drawn in `format`. Says whether glass can be
-    /// drawn on this device at all.
-    pub(crate) fn begin(&mut self, device: &Device, key: DeviceKey, format: TextureFormat) -> bool {
+    /// Before the first piece of a frame, which is drawn in the first of `formats`; parts of it may
+    /// be drawn in the others. Says whether glass can be drawn on this device, now or ever.
+    pub(crate) fn begin(
+        &mut self,
+        device: &Device,
+        key: DeviceKey,
+        formats: [TextureFormat; 2],
+    ) -> Begun {
         if self.device != Some(key) {
             self.clear();
             self.device = Some(key);
             self.most = device.limits().max_texture_dimension_2d;
         }
         self.used = 0;
-        self.ready(device, format)
+        let waited = std::mem::replace(&mut self.waited, true);
+        let end = (!waited).then(|| Instant::now() + self.patience);
+        let mut all = true;
+        for format in formats {
+            all &= self.ready(device, format, end);
+        }
+        match (&self.failed, all) {
+            (Some(_), _) => Begun::Refused,
+            (None, true) => Begun::Ready,
+            (None, false) => Begun::Waiting,
+        }
     }
 
     /// Why this device draws glass plain, if it does.
@@ -422,50 +247,51 @@ impl Card {
         self.failed.as_deref()
     }
 
-    /// Makes the programs for pictures of `format`, unless they are there or were refused before.
-    fn ready(&mut self, device: &Device, format: TextureFormat) -> bool {
+    /// Whether the programs for pictures of `format` are there. If not they are begun, and waited
+    /// for until `end`.
+    fn ready(&mut self, device: &Device, format: TextureFormat, end: Option<Instant>) -> bool {
         if self.failed.is_some() {
             return false;
         }
-        let there = |tools: &Tools| tools.drawn.iter().any(|(of, _)| *of == format);
-        if self.tools.as_ref().is_some_and(there) {
-            return true;
-        }
         if self.tools.is_none() {
-            // A program that is refused says why, and what is made of it only that it was refused
-            let (programs, errors) = with_error_scopes(device, || programs(device, self.sources));
-            self.failed = told(errors);
-            if self.failed.is_none() {
-                let (tools, errors) = with_error_scopes(device, || Tools::new(device, programs));
-                self.failed = told(errors);
-                self.tools = Some(tools);
+            match Tools::new(device, self.sources) {
+                Ok(tools) => self.tools = Some(tools),
+                Err(why) => self.failed = Some(why),
             }
         }
-        if self.failed.is_none()
-            && let Some(tools) = &mut self.tools
-        {
-            let ((), errors) = with_error_scopes(device, || tools.add(device, format));
-            self.failed = told(errors);
+        let Some(tools) = &mut self.tools else {
+            return false;
+        };
+        match tools.ready(format, end) {
+            Ok(ready) => ready,
+            Err(why) => {
+                self.failed = Some(why);
+                self.tools = None;
+                false
+            }
         }
-        if self.failed.is_some() {
-            self.tools = None;
-        }
-        self.failed.is_none()
     }
 
-    /// Blurs the ground of the piece at `site`, before it is drawn.
+    /// The same in the middle of a frame, where it is too late to do without them.
+    fn needed(&mut self, device: &Device, format: TextureFormat) -> Option<()> {
+        let end = Instant::now() + Duration::from_secs(10);
+        self.ready(device, format, Some(end)).then_some(())
+    }
+
+    /// Blurs the ground of the piece at `site`, before it is drawn. `share` of it will be glass and
+    /// the rest the plain colour.
     pub(crate) fn soften(
         &mut self,
         (device, queue): (&Device, &Queue),
         encoder: &mut CommandEncoder,
         site: &EffectSite<'_>,
         placed: &Placed,
+        share: f32,
     ) -> Option<()> {
         let backdrop = site.backdrop?;
-        if !self.ready(device, site.format) {
-            return None;
-        }
+        self.needed(device, site.format)?;
         let tools = self.tools.as_ref()?;
+        let programs = tools.steps()?;
         if self.kept.len() <= self.used {
             self.kept.push(Kept::default());
         }
@@ -486,7 +312,8 @@ impl Card {
         };
         let (middle, more, far) = (wide(blur.middle), wide(blur.wide), wide(blur.far));
         let step = step_for(middle * piece.material.coarse());
-        let place = Place::of(site, placed);
+        let mut place = Place::of(site, placed);
+        place.opacity *= share;
         let [left, top, right, foot] = place.known;
         let at = place.at;
         // The cells begin where the piece does, so that it does not flicker when it moves
@@ -549,7 +376,7 @@ impl Card {
         let [soft, softer] = [&soft.view, &softer.view];
         let [between, spare] = [&between.view, &spare.view];
         add(
-            &tools.shrink,
+            &programs.shrink,
             backdrop,
             spare,
             size,
@@ -558,13 +385,19 @@ impl Card {
         let mut blurred = |sigma: f32, to| {
             let sigma = remains(sigma, step);
             add(
-                &tools.blur,
+                &programs.blur,
                 spare,
                 between,
                 size,
                 numbers(used, across, sigma),
             );
-            add(&tools.blur, between, to, size, numbers(used, down, sigma));
+            add(
+                &programs.blur,
+                between,
+                to,
+                size,
+                numbers(used, down, sigma),
+            );
         };
         blurred(middle, soft);
         if more > middle {
@@ -575,21 +408,21 @@ impl Card {
             let (one, other) = (&far_soft.view, &far_between.view);
             let read = small.far_size;
             add(
-                &tools.shrink_again,
+                &programs.shrink_again,
                 spare,
                 one,
                 far_size,
                 numbers(used, across, 0.0),
             );
             add(
-                &tools.blur,
+                &programs.blur,
                 one,
                 other,
                 far_size,
                 numbers(read, across, sigma),
             );
             add(
-                &tools.blur,
+                &programs.blur,
                 other,
                 one,
                 far_size,
@@ -639,7 +472,11 @@ impl Card {
         pass: &mut RenderPass<'_>,
         site: &EffectSite<'_>,
         placed: &Placed,
+        share: f32,
     ) -> Painted {
+        if share < 1.0 {
+            self.plain(tools, pass, site, placed);
+        }
         if self.draw(pass, site).is_some() {
             Painted::Glass
         } else if self.plain(tools, pass, site, placed).is_some() {
@@ -654,9 +491,7 @@ impl Card {
         let tools = self.tools.as_ref()?;
         let here = |kept: &&Kept| kept.index == Some(site.index);
         let kept = self.kept.iter().take(self.used).find(here)?;
-        let format = |(format, _): &&(TextureFormat, _)| Some(*format) == kept.format;
-        let (_, drawn) = tools.drawn.iter().find(format)?;
-        pass.set_pipeline(drawn);
+        pass.set_pipeline(tools.drawn(kept.format?)?);
         pass.set_bind_group(0, kept.group.as_ref()?, &[]);
         pass.draw(0..4, 0..1);
         Some(())
@@ -671,9 +506,7 @@ impl Card {
         site: &EffectSite<'_>,
         placed: &Placed,
     ) -> Option<()> {
-        if !self.ready(device, site.format) {
-            return None;
-        }
+        self.needed(device, site.format)?;
         let tools = self.tools.as_ref()?;
         let fallen = site.instance.effect_fallback_rect()?;
         let place = Place::of(site, placed);
@@ -702,8 +535,7 @@ impl Card {
             &tools.nothing.view,
             [&tools.nothing.view; 3],
         );
-        let (_, drawn) = tools.drawn.iter().find(|(of, _)| *of == site.format)?;
-        pass.set_pipeline(drawn);
+        pass.set_pipeline(tools.drawn(site.format)?);
         pass.set_bind_group(0, &group, &[]);
         pass.draw(0..4, 0..1);
         Some(())
@@ -724,7 +556,10 @@ impl Card {
 
     /// Gives back everything that was made on the device.
     pub(crate) fn clear(&mut self) {
-        *self = Self::with(self.sources);
+        *self = Self {
+            patience: self.patience,
+            ..Self::with(self.sources)
+        };
     }
 }
 
