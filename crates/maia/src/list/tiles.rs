@@ -226,11 +226,11 @@ pub fn sign_at(tab: &Tab, look: &Look, id: u32, room: [f32; 2]) -> Option<([f32;
     Some(([left, top], size))
 }
 
-/// See [`super::dark_under`].
+/// How much light the small pictures take from what is as high as the glass of the toolbar: 0 where
+/// all is white, 1 where all is black.
 pub(super) fn dark_under(app: &App, panel: &Panel, size: f32) -> f32 {
-    let (tab, room, under) = (panel.tab(), panel.room, panel.under(&app.look));
-    // At its top nothing of the list is there
-    if under <= 0.0 || tab.scroll <= 0.0 || room[0] <= 0.0 {
+    let (tab, room) = (panel.tab(), panel.room);
+    if room[0] <= 0.0 {
         return 0.0;
     }
     let laid = lay(tab, &app.look, size, room);
@@ -239,9 +239,10 @@ pub(super) fn dark_under(app: &App, panel: &Panel, size: f32) -> f32 {
     } else {
         inside(&app.look)
     };
-    // What the top of the window is at, from the top of the first line
-    let top = f64::from(tab.scroll - under - laid.inset[0]);
-    let band = [top, top + f64::from(under)];
+    // Where the glass begins, from the top of the first line
+    let [above, high_glass] = crate::chrome::MAC_GLASS;
+    let top = f64::from(tab.scroll - panel.under(&app.look) - laid.inset[0] + above);
+    let band = [top, top + f64::from(high_glass)];
     let mut dark = 0.0;
     for place in laid
         .flow
@@ -257,12 +258,12 @@ pub(super) fn dark_under(app: &App, panel: &Panel, size: f32) -> f32 {
             let light = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
             let [from, _] = laid.flow.span(place)?;
             let from = (from - top) as f32 + below + (size - high) / 2.0;
-            let seen = (from + high).min(under) - from.max(0.0);
+            let seen = (from + high).min(high_glass) - from.max(0.0);
             Some((1.0 - light) * wide * seen.max(0.0))
         };
         dark += missing().unwrap_or(0.0);
     }
-    dark / (room[0] * under)
+    dark / (room[0] * high_glass)
 }
 
 fn shelf(app: &App, panel: &Panel, laid: &Laid, at: usize, size: f32) -> El {

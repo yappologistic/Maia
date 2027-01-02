@@ -1,34 +1,29 @@
-//! The shadow of the glass in the toolbar. In a light window of macOS it is more than twice as dark
-//! while pictures lie under the toolbar, for all of its glass at once. Of text and white sheets
-//! hardly anything is seen through the veil there, and the shadow stays as it is.
+//! The shadow of the glass in the toolbar. In a light window of macOS it is a little darker once a
+//! list goes on beneath the toolbar, and much darker while that is dark pictures, for all of its
+//! glass at once. Here it changes when the list stands still, so that scrolling costs nothing more.
 
+use maia_ui::glass::Beneath;
 use rune::{Tx, WakeKey};
 
 use crate::app::App;
+use crate::list;
 
 const RESTS: WakeKey = WakeKey::new(13);
-/// How long a list stands still before its shadow is looked at: nothing is done for it while the
-/// list moves.
+/// How long a list stands still before it is looked at.
 const STILL: f64 = 0.12;
-/// How much of the toolbar lies over black where its shadow is the darkest, or twice as much of it
-/// over a middle grey. Read from a folder of pictures and one of letters in Finder.
-const MOST: f32 = 0.16;
-/// A change that nobody sees.
-const SAME: f32 = 0.05;
 
-/// The state of that shadow.
+/// What that shadow goes by.
 #[derive(Debug, Default)]
 pub struct Shade {
-    /// From 0, as it is over the empty window, to 1.
-    share: f32,
+    beneath: Beneath,
     /// Until when a list is taken to move.
     moves: f64,
 }
 
 impl Shade {
-    /// How dark it is, from 0 to 1.
-    pub(crate) fn share(&self) -> f32 {
-        self.share
+    /// What lies under the toolbar.
+    pub(crate) fn beneath(&self) -> Beneath {
+        self.beneath
     }
 
     /// A list has moved under the toolbar.
@@ -39,27 +34,17 @@ impl Shade {
 }
 
 impl App {
-    /// Looks at what lies under the toolbar once the lists stand still. Whether its shadow changes.
+    /// Looks at what lies under the toolbar once the lists stand still. Whether that is something
+    /// else than before.
     pub(crate) fn poll_shade(&mut self, clock: f64) -> bool {
-        let is_light = self.look.is_mac() && !self.look.colors.dark;
-        if is_light && clock < self.shade.moves {
+        // A dark window has one shadow for all
+        let asks = self.look.is_mac() && !self.look.colors.dark;
+        if asks && clock < self.shade.moves {
             return false;
         }
-        let under = self
-            .panels
-            .iter()
-            .map(|panel| crate::list::dark_under(self, panel));
-        let share = if is_light {
-            (under.fold(0.0, f32::max) / MOST).min(1.0)
-        } else {
-            0.0
-        };
-        // Nothing at all is always reached, and so is all of it
-        let changes = (share - self.shade.share).abs() > SAME
-            || (share.fract() == 0.0 && share.total_cmp(&self.shade.share).is_ne());
-        if changes {
-            self.shade.share = share;
-        }
-        changes
+        let panels = self.panels.iter().filter(|_| asks);
+        let most = panels.map(|panel| list::beneath(self, panel)).max();
+        let now = most.unwrap_or_default();
+        now != std::mem::replace(&mut self.shade.beneath, now)
     }
 }

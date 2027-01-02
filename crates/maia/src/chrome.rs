@@ -31,7 +31,7 @@ use crate::panel::Panel;
 
 use maia_ui::glass::{ScrollEdge, Side};
 
-pub use mac::{SMALL as MAC_SMALL, Shade, rule as mac_rule};
+pub use mac::{GLASS_AT as MAC_GLASS, SMALL as MAC_SMALL, Shade, rule as mac_rule};
 
 /// How high the foot of a panel is.
 pub fn foot_high(look: &Look) -> f32 {

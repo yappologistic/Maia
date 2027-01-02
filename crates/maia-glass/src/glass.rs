@@ -43,6 +43,18 @@ pub struct Ink {
     pub primary: Color,
 }
 
+/// What lies under the toolbar of a window, as far as its glass shows it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Beneath {
+    /// The empty ground of the window.
+    #[default]
+    Nothing,
+    /// A list that is light as a whole.
+    Something,
+    /// Dark pictures.
+    Dark,
+}
+
 /// A piece of glass that has not been put on an element yet.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[must_use]
@@ -52,8 +64,7 @@ pub struct Glass {
     state: State,
     shadow: bool,
     bar: bool,
-    /// How much of its darkest shadow it throws, from 0, for a light ground, to 1.
-    dark: f32,
+    beneath: Beneath,
 }
 
 impl Glass {
@@ -64,7 +75,7 @@ impl Glass {
             state: State::Rest,
             shadow: true,
             bar: false,
-            dark: 0.0,
+            beneath: Beneath::Nothing,
         }
     }
 
@@ -82,13 +93,9 @@ impl Glass {
         }
     }
 
-    /// The same where it lies over something dark: small glass in a light window throws a darker
-    /// shadow then. `share` goes from 0, all is as light as the window, to 1.
-    pub const fn over_dark(self, share: f32) -> Self {
-        Self {
-            dark: share.clamp(0.0, 1.0),
-            ..self
-        }
+    /// The same over something: round glass throws a darker shadow then in a light window.
+    pub const fn over(self, beneath: Beneath) -> Self {
+        Self { beneath, ..self }
     }
 
     /// Glass that lets more through, for controls over pictures and films.
@@ -222,7 +229,11 @@ impl Glass {
     #[inline]
     fn falls(&self, dark: bool) -> Shadow {
         let share = match (self.shape, dark) {
-            (Shape::Capsule, false) => 0.046 + (0.115 - 0.046) * self.dark,
+            (Shape::Capsule, false) => match self.beneath {
+                Beneath::Nothing => 0.053,
+                Beneath::Something => 0.069,
+                Beneath::Dark => 0.133,
+            },
             (Shape::Capsule, true) => 0.046,
             (Shape::Corners(_), false) => 0.061,
             (Shape::Corners(_), true) => 0.106,

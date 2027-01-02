@@ -29,6 +29,8 @@ const TOOL: [f32; 2] = [34.0, 28.0];
 /// How high a piece of glass in the toolbar is, and the room above it.
 const GLASS: f32 = 36.0;
 const ABOVE: f32 = 8.0;
+/// Where that glass begins in a window and how high it is.
+pub const GLASS_AT: [f32; 2] = [ABOVE, GLASS];
 /// The system's buttons: where the first begins, how high they are, and where the room that they
 /// take ends.
 const LIGHTS: [f32; 2] = [19.0, 14.0];
@@ -88,7 +90,7 @@ pub fn around(look: &Look) -> Environment {
 
 /// `el` on a piece of glass that is round at its ends, as a group of the toolbar is.
 fn on_glass(app: &App, el: El) -> El {
-    let glass = Glass::bar().over_dark(app.shade.share());
+    let glass = Glass::bar().over(app.shade.beneath());
     glass.on(el, around(&app.look))
 }
 
