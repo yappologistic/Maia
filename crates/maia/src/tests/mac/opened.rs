@@ -111,9 +111,10 @@ fn a_name_stays_where_it_is_while_it_is_changed_in_a_list() {
     }
 }
 
-/// The system has icons to give on macOS alone. Elsewhere Maia's own stands there.
+/// macOS and Windows have icons to give. Elsewhere Maia's own stands there.
 #[test]
 fn what_is_known_of_a_file_has_an_icon_of_the_system() {
+    let has_icons = can::MAC_STYLE || can::OWN_LOOK;
     for name in ["folder", "a.txt"] {
         let mut stage = styled((900.0, 560.0), &["folder/in.txt", "a.txt"]);
         // Those in the list and at the foot are smaller.
@@ -129,9 +130,9 @@ fn what_is_known_of_a_file_has_an_icon_of_the_system() {
         assert!(!has_large(&mut stage));
         stage.run(Command::Properties);
         stage.rest();
-        if can::MAC_STYLE {
+        if has_icons {
             stage.wait_until(has_large);
         }
-        assert_eq!(has_large(&mut stage), can::MAC_STYLE, "{name}");
+        assert_eq!(has_large(&mut stage), has_icons, "{name}");
     }
 }

@@ -91,7 +91,7 @@ impl Drop for OnItsWay {
 
 /// How long the window waits for what a new dialog asked for. Nobody notices it, and it is enough
 /// to read a few files.
-const MOMENT: Duration = Duration::from_millis(12);
+pub(crate) const MOMENT: Duration = Duration::from_millis(12);
 
 /// Where the engines work. Tests give them a place of their own.
 #[derive(Clone, Debug)]
