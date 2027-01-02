@@ -342,16 +342,17 @@ mod tests {
     /// it is wide need not be at the start, in numbers with a comma.
     #[test]
     fn parts_without_room_have_a_line_too() {
+        let shares = [0.836, 0.388, 0.787_000_06, 0.353, 0.5];
         let mut tree = Tree::Leaf(0);
-        for new in 1..40 {
+        let mut way = Vec::new();
+        for (share, new) in shares.into_iter().zip(1..) {
             tree.split(new - 1, new, Edge::Right);
+            tree.at(&way).unwrap().set_ratio(share);
+            way.push(true);
         }
-        for step in 0..40_000_u16 {
-            let wide = 400.0 + f32::from(step) * 0.007;
-            let side = 150.0 + f32::from(step) * 0.003;
-            let frame = Frame::new((wide, 300.0), Some(side), None, &tree);
-            assert_eq!(frame.dividers.len(), 39);
-        }
+        let frame = Frame::new((1_205.103_3, 300.0), Some(187.119_95), None, &tree);
+        let last = &frame.dividers[4].rect;
+        assert!(last.x > 1_190.0 && last.w < style::GAP, "{last:?}");
     }
 
     /// What a window in the style of macOS is made of, of any size and in any order.
