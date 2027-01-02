@@ -139,9 +139,9 @@ impl App {
         let marks = &tab.choice.marks;
         let only = (marks.len() == 1).then(|| marks.iter().next()).flatten();
         let here = tab.choice.cursor.filter(|id| tab.item(*id).is_some());
-        let strays = here.is_some_and(|here| !tab.is_meant(here));
-        let here = if strays && self.is_quick(id) {
-            tab.first_meant(1).0.first().copied()
+        let here = if self.is_quick(id) {
+            let meant = here.filter(|here| tab.is_meant(*here));
+            meant.or_else(|| tab.first_meant(1).0.first().copied())
         } else {
             here
         };

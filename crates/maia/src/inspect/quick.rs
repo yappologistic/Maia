@@ -106,14 +106,19 @@ impl App {
     /// Opens Quick Look or closes it.
     pub(crate) fn quick_look(&mut self) {
         let id = self.panels.active();
-        if self.inspect.quick.take().is_some() || self.subject_of(id).is_none() {
+        if self.inspect.quick.take().is_some() {
             return;
         }
-        self.inspect.focus = None;
         self.inspect.quick = Some(Quick {
             whole: false,
             last: Cell::new(USUAL),
         });
+        // What there is to see is another question while it is open.
+        if self.subject_of(id).is_none() {
+            self.inspect.quick = None;
+            return;
+        }
+        self.inspect.focus = None;
     }
 
     /// Closes it. False when it was not open.

@@ -190,3 +190,17 @@ fn it_keeps_its_size_from_picture_to_picture() {
         stage.rest();
     }
 }
+
+/// With everything chosen the keyboard is nowhere. It shows the first of them then, and not the folder
+/// they are in.
+#[test]
+fn of_all_that_is_chosen_at_once_the_first_is_shown() {
+    let mut stage = styled((1000.0, 640.0), &FILES);
+    stage.run(Command::ViewTree);
+    stage.run(Command::SelectAll);
+    assert_eq!(stage.app().tab().choice.cursor, None);
+    let first = stage.chosen()[0].clone();
+    stage.press("space");
+    stage.rest();
+    assert_eq!(shown(&stage), Some(first));
+}
