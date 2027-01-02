@@ -26,6 +26,14 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.8.9" date="2027-01-02">
+      <description>
+        <p>Go To takes a path in quotes, a file:// address, and a path as the terminal writes it.
+        What a folder lists in a file called .hidden is hidden, and when the last tab is closed the
+        folder you chose opens. In the styles of Windows and macOS, Maia moves and is lit as the
+        system around it, and on macOS the space bar shows a file large over the window.</p>
+      </description>
+    </release>
     <release version="0.8.8" date="2027-01-01">
       <description>
         <p>Everything can be drawn at 70 or 80 % of its usual size, Enter is Cancel wherever

@@ -87,7 +87,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "maia"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "maia-base",
  "maia-config",
@@ -110,7 +110,7 @@ dependencies = [
 
 [[package]]
 name = "maia-base"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "libc",
  "maia-testkit",
@@ -127,7 +127,7 @@ dependencies = [
 
 [[package]]
 name = "maia-config"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "maia-base",
  "maia-fs",
@@ -138,7 +138,7 @@ dependencies = [
 
 [[package]]
 name = "maia-desktop"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "maia-base",
  "maia-testkit",
@@ -150,7 +150,7 @@ dependencies = [
 
 [[package]]
 name = "maia-find"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "maia-base",
  "maia-fs",
@@ -164,7 +164,7 @@ dependencies = [
 
 [[package]]
 name = "maia-fs"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "maia-base",
  "maia-testkit",
@@ -177,7 +177,7 @@ dependencies = [
 
 [[package]]
 name = "maia-git"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "maia-base",
  "maia-fs",
@@ -188,14 +188,14 @@ dependencies = [
 
 [[package]]
 name = "maia-glass"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "rune",
 ]
 
 [[package]]
 name = "maia-media"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "fdeflate",
  "maia-base",
@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "maia-ops"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "maia-base",
  "maia-fs",
@@ -226,7 +226,7 @@ dependencies = [
 
 [[package]]
 name = "maia-term"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "maia-base",
  "maia-testkit",
@@ -236,7 +236,7 @@ dependencies = [
 
 [[package]]
 name = "maia-testkit"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "maia-base",
  "rustix",
@@ -244,7 +244,7 @@ dependencies = [
 
 [[package]]
 name = "maia-text"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "maia-base",
  "maia-testkit",
@@ -256,14 +256,14 @@ dependencies = [
 
 [[package]]
 name = "maia-theme"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "rune-core",
 ]
 
 [[package]]
 name = "maia-ui"
-version = "0.8.8"
+version = "0.8.9"
 dependencies = [
  "maia-glass",
  "maia-theme",
@@ -1435,7 +1435,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.8.8"
+version = "0.8.9"
 
 [[package]]
 name = "zmij"

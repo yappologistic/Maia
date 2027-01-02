@@ -132,7 +132,94 @@ impl Line {
 }
 
 /// All that is told of.
-pub static VERSIONS: [Version; 9] = [
+pub static VERSIONS: [Version; 10] = [
+    Version {
+        number: "0.8.9",
+        date: "2 January 2027",
+        words: "Closer to the system it runs on, and Go To takes any path.",
+        first: &[
+            First {
+                on: On::Mac,
+                name: "Quick Look",
+                about: "In the macOS style, Space shows a file large over the window. The arrows go on to the next, and Space or Escape closes it.",
+                picture: Picture::Sign(&icons::EYE),
+                go: Some(Go::Option("macOS style")),
+            },
+            First {
+                on: On::Mac,
+                name: "More of Finder",
+                about: "The macOS style has the order of its sidebar, its tabs and more of its keys. Texts show their first page, and a folder shows whether something is in it.",
+                picture: Picture::Sign(&icons::APP_WINDOW),
+                go: Some(Go::Option("macOS style")),
+            },
+            First {
+                on: On::Windows,
+                name: "It moves like Windows 11",
+                about: "In the Windows style menus slide out, dialogs settle into place, and switches and sliders answer the pointer.",
+                picture: Picture::Sign(&icons::APP_WINDOW),
+                go: Some(Go::Option("Smooth animations")),
+            },
+            First {
+                on: On::Windows,
+                name: "Your contrast theme",
+                about: "With a contrast theme of Windows, the Windows style has the colours that you chose there.",
+                picture: Picture::Sign(&icons::PALETTE),
+                go: None,
+            },
+            First {
+                on: On::NotMac,
+                name: "Go To takes any path",
+                about: "Paste a path in quotes or a file:// address, and Maia goes there.",
+                picture: Picture::Sign(&icons::FOLDER_OPEN),
+                go: Some(Go::Run(Command::GoTo)),
+            },
+        ],
+        groups: &[Group {
+            name: "Everywhere",
+            lines: &[
+                only(
+                    On::Mac,
+                    &icons::TRIANGLE_ALERT,
+                    "Did you copy or move files to another disk with 0.8.0 to 0.8.5? Please read what is told of 0.8.6 here",
+                ),
+                only(
+                    On::Mac,
+                    &icons::KEYBOARD,
+                    "In the macOS style, Command and D duplicates now, and with Shift it is the bookmark. Command and I shows the information. Keys you chose yourself stay",
+                ),
+                only(
+                    On::Mac,
+                    &icons::HARD_DRIVE,
+                    "In the macOS style, the space that macOS can clear counts as available",
+                ),
+                only(
+                    On::Mac,
+                    &icons::FOLDER_OPEN,
+                    "Go To takes a path in quotes, a file:// address, and a path as the terminal writes it",
+                )
+                .go(Go::Run(Command::GoTo)),
+                line(
+                    &icons::FOLDER,
+                    "When the last tab is closed, the folder you chose for new tabs or for the first window opens. It was the home folder always",
+                )
+                .go(Go::Option("A new tab shows")),
+                line(
+                    &icons::INFO,
+                    "Properties says how much of a folder is really on this disk, where much of it is only in the cloud",
+                ),
+                line(
+                    &icons::LIST,
+                    "A long list in Options stays inside a small window",
+                ),
+                only(
+                    On::Linux,
+                    &icons::EYE_OFF,
+                    "What a folder lists in a file called .hidden is hidden, as in other programs of the desktop",
+                )
+                .go(Go::Option("Hidden files")),
+            ],
+        }],
+    },
     Version {
         number: "0.8.8",
         date: "1 January 2027",
