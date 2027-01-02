@@ -379,11 +379,15 @@ const ROUND: f32 = 20.0;
 /// A list of choices is never higher. Longer ones scroll.
 const HIGHEST: f32 = 320.0;
 
-/// How much of the list stands above the line that is over the field, where the one `at` holds. Of a
-/// list that is cut that is its last line at most, so that it never stands apart from the field.
-fn lines_above(at: Option<usize>) -> f32 {
-    let above = at.unwrap_or_default() as f32 * mac::LINE;
-    above.min(HIGHEST - 10.0 - mac::LINE)
+/// A choice in the manner of Windows, and what is between two, as they are seen.
+const OF_WINDOWS: [f32; 2] = [32.0, 4.0];
+
+/// How much of the list stands above the line that is over the field, where the one `at` holds and lines are
+/// `line` from each other. Of a list that is cut that is its last line at most, so that it never stands
+/// apart from the field.
+fn lines_above(at: Option<usize>, line: f32) -> f32 {
+    let above = at.unwrap_or_default() as f32 * line;
+    above.min(HIGHEST - 10.0 - line)
 }
 
 /// One of many, in a list that opens under the field.
@@ -465,11 +469,14 @@ impl<'a> Select<'a> {
                     choose(state, place, tx);
                 })
         });
+        let (is_windows, is_mac) = (self.look.is_windows(), self.look.is_mac());
+        let [tall, between] = OF_WINDOWS.map(|points| self.look.seen(points));
         let list = rune::col()
             .w_full()
             .role("listbox")
             .label(self.label.clone())
             .focus_group()
+            .gap(if is_windows { between } else { 0.0 })
             .children(rows);
         let list = rune::col()
             .w_full()
@@ -477,10 +484,12 @@ impl<'a> Select<'a> {
             .min_h(0.0)
             .scroll(ScrollSpec::default())
             .child(list);
-        let is_mac = self.look.is_mac();
-        // On macOS the one that holds is over the field, so that its name stays where it was.
+        // On macOS and Windows the one that holds is over the field, so that its name stays where it was.
         let apart = if is_mac {
-            -(self.look.high() + 5.0 + lines_above(self.at))
+            -(self.look.high() + 5.0 + lines_above(self.at, mac::LINE))
+        } else if is_windows && self.at.is_some() {
+            let middle = (self.look.high() + tall) / 2.0;
+            -(middle + 4.0 + lines_above(self.at, tall + between))
         } else {
             4.0
         };
@@ -493,9 +502,13 @@ impl<'a> Select<'a> {
             .raise()
             .modal(true, move |state: &mut S| show(state, false))
             .child(list);
-        rune::row()
-            .child(field)
-            .portal(LISTS, self.look.floats(menu, style::MENU))
+        let menu = self.look.floats(menu, style::MENU);
+        let menu = if is_windows {
+            self.look.goes(menu)
+        } else {
+            menu
+        };
+        rune::row().child(field).portal(LISTS, menu)
     }
 
     /// What is always there: the choice that holds.
@@ -614,8 +627,13 @@ impl<'a> Select<'a> {
         let row = rune::row()
             .key(format!("{}/{place}", self.key))
             .w_full()
-            .h(CHOICE)
-            .px(8.0)
+            .h(if look.is_windows() {
+                look.seen(OF_WINDOWS[0])
+            } else {
+                CHOICE
+            })
+            // The name is right below that in the field.
+            .px(if look.is_windows() { 6.0 } else { 8.0 })
             .gap(8.0)
             .items_center()
             .radius(look.corner(style::CONTROL))
