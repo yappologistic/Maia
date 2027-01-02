@@ -201,13 +201,20 @@ The *macOS style* begins as Finder does where you have not chosen otherwise: fol
 are not added up, the disk of the system goes by its name, the sidebar is as narrow, and kinds of files have the words of
 macOS, in a list mostly as short as in Finder. A few are told by the ending alone and differ there, such as `.pem`. Return
 gives a name and Command with the arrow down opens. Command with 1 to 4 shows icons, the list, columns or the stack; those keys are
-for the first four tabs otherwise. Keys that you chose yourself stay. What you choose with the style on is kept apart, so
+for the first four tabs otherwise. Space or Command+Y shows the chosen file large over the window (Quick Look), and the
+arrows go on to the next one. Command+I shows information, Command+Option+I the preview beside the list, Command+D
+duplicates and Command+Shift+D bookmarks a folder. The sidebar has the places in the order of Finder. Keys that you chose
+yourself stay. What you choose with the style on is kept apart, so
 without it Maia looks as it did before. On macOS 26 the window then also gets an empty toolbar of the system, which shows
-nothing: macOS rounds a window more that has one. A window that fills the screen has none.
+nothing: macOS rounds a window more that has one. A window that fills the screen has none, and moves down below the menus and
+the title bar of macOS while those are there.
 
 The icons and fonts of macOS and its signs on buttons (SF Symbols) are Apple's and never come with Maia either. With
 *macOS style* on, macOS draws them while Maia runs. They are kept in memory only, and nothing of them is written to the
-disk. macOS is asked by the ending of a name, so it does not open the file. Some folders are asked for by their
+disk. macOS is asked by the ending of a name, so it does not open the file. Only for the first page of a text, which
+stands for its icon where that is larger than in a row, does Quick Look read the file, as it does for a photo. A folder
+with something in it shows that as in Finder: Maia looks whether there is anything, but not in the desktop, documents,
+downloads and the Library, where macOS would ask you. Some folders are asked for by their
 place: applications, the folders of macOS itself such as Library, and those that were given an icon or a colour in the
 Finder. A sign that your macOS does not have stays Maia's.
 
