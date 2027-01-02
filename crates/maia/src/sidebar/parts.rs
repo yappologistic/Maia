@@ -8,8 +8,9 @@ use maia_fs::fuzzy::Needle;
 use maia_fs::smart::{SmartFolder, TIMELINE};
 use rune::Icon;
 
-use super::{Mark, RECENT};
+use super::{Mark, Place, RECENT};
 use crate::app::App;
+use crate::place::is_drawn;
 use crate::places::drives::Way;
 use crate::places::volumes::Volume;
 use crate::tab::Moment;
@@ -105,23 +106,28 @@ pub fn parts<'a>(app: &'a App) -> Vec<Part<'a>> {
             spots,
         }
     };
-    let mut parts = vec![
-        part("", "", places(app)),
-        part("bookmarks", "Bookmarks", bookmarks(app)),
-        part("recents", "Recent", recents(app)),
-        part(
-            "storage",
-            if app.look.is_mac() {
-                "Locations"
-            } else {
-                "Drives"
-            },
-            drives(app),
-        ),
-        part("network", "Network", shares(app)),
-        part("smart", "Smart Folders", smart(app)),
-        part("tags", "Tags", tags(app)),
-    ];
+    let mut parts = if app.look.is_mac() {
+        let [first, favorites, locations] = as_in_finder(app);
+        vec![
+            part("", "", first),
+            part("bookmarks", "Favorites", favorites),
+            part("storage", "Locations", locations),
+            part("network", "Network", shares(app)),
+            part("recents", "Recent Folders", recents(app)),
+            part("smart", "Smart Folders", smart(app)),
+            part("tags", "Tags", tags(app)),
+        ]
+    } else {
+        vec![
+            part("", "", places(app)),
+            part("bookmarks", "Bookmarks", bookmarks(app)),
+            part("recents", "Recent", recents(app)),
+            part("storage", "Drives", drives(app)),
+            part("network", "Network", shares(app)),
+            part("smart", "Smart Folders", smart(app)),
+            part("tags", "Tags", tags(app)),
+        ]
+    };
     parts.retain(|part| !part.spots.is_empty());
     for part in &mut parts {
         if !part.key.is_empty() && !is_open(app, part.key) {
@@ -142,26 +148,54 @@ fn spot(key: String, name: impl Into<String>, goal: Goal, about: About<'_>) -> S
     }
 }
 
+fn place<'a>(app: &App, place: &Place) -> Spot<'a> {
+    spot(
+        format!("place/{}", place.path.display()),
+        app.name_of_path(&place.path),
+        Goal::Path(place.path.clone()),
+        About::Folder(place.icon),
+    )
+}
+
+fn timeline<'a>(name: &str) -> Spot<'a> {
+    spot("timeline".into(), name, Goal::Timeline, About::Timeline)
+}
+
 fn places(app: &App) -> Vec<Spot<'_>> {
     let mut spots = Vec::new();
-    for place in &app.sidebar.places {
-        spots.push(spot(
-            format!("place/{}", place.path.display()),
-            &place.name,
-            Goal::Path(place.path.clone()),
-            About::Folder(place.icon),
-        ));
-        if place.path == app.engines.around.folders.home {
-            let timeline = spot(
-                "timeline".into(),
-                "Timeline",
-                Goal::Timeline,
-                About::Timeline,
-            );
-            spots.push(timeline);
+    for known in &app.sidebar.places {
+        spots.push(place(app, known));
+        if known.path == app.engines.around.folders.home {
+            spots.push(timeline("Timeline"));
         }
     }
     spots
+}
+
+/// The same places with the bookmarks and the drives, in the three groups that Finder has: what
+/// changed last, what one works with, and where all of it is, from iCloud to the trash.
+fn as_in_finder(app: &App) -> [Vec<Spot<'_>>; 3] {
+    let around = &app.engines.around;
+    let (home, bin) = (&around.folders.home, around.bin.front());
+    let stands = |it: &&Place| it.path == *home || it.path == bin || is_drawn(&it.path);
+    let (mut standing, folders): (Vec<_>, Vec<_>) = app.sidebar.places.iter().partition(stands);
+    standing.sort_by_key(|it| it.path != *home);
+    let (clouds, programs): (Vec<_>, Vec<_>) = {
+        let beside = app.sidebar.beside.iter();
+        beside.partition(|it| it.path.starts_with(home))
+    };
+    let mut folders: Vec<_> = folders.into_iter().map(|it| place(app, it)).collect();
+    folders.sort_by(|one, other| one.name.cmp(&other.name));
+
+    let mut favorites: Vec<_> = programs.into_iter().map(|it| place(app, it)).collect();
+    favorites.append(&mut folders);
+    favorites.append(&mut bookmarks(app));
+    let mut locations: Vec<_> = clouds.into_iter().map(|it| place(app, it)).collect();
+    let (bins, homes): (Vec<_>, Vec<_>) = standing.into_iter().partition(|it| it.path == bin);
+    locations.extend(homes.into_iter().map(|it| place(app, it)));
+    locations.append(&mut drives(app));
+    locations.extend(bins.into_iter().map(|it| place(app, it)));
+    [vec![timeline("Recents")], favorites, locations]
 }
 
 fn bookmarks(app: &App) -> Vec<Spot<'_>> {
@@ -190,7 +224,12 @@ fn recents(app: &App) -> Vec<Spot<'_>> {
     }
     // What stands above them needs no second row.
     let stands = |path: &PathBuf| {
-        app.saved.bookmarks.contains(path) || app.sidebar.places.iter().any(|it| it.path == *path)
+        let mut places = app.sidebar.places.iter();
+        // Only the style of macOS has a row for these.
+        let mut beside = app.sidebar.beside.iter().filter(|_| app.look.is_mac());
+        app.saved.bookmarks.contains(path)
+            || places.any(|it| it.path == *path)
+            || beside.any(|it| it.path == *path)
     };
     let recent = app.sidebar.recent.iter();
     recent

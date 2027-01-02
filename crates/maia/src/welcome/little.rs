@@ -528,7 +528,7 @@ impl Little {
             Command::ToggleHidden => {
                 self.show_hidden(!self.hidden);
             }
-            Command::ToggleInspector => self.inside = !self.inside,
+            Command::ToggleInspector | Command::QuickLook => self.inside = !self.inside,
             Command::Copy => {
                 self.copied = self.chosen().cloned();
                 if let Some(item) = &self.copied {

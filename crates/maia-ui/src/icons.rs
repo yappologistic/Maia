@@ -78,6 +78,7 @@ arrows! {
 }
 
 icons! {
+    APPLICATIONS = r#"<path d="m10.2 3 8.8 17"/><path d="M13.8 3 9 12.2"/><path d="M6.6 16.8 5 20"/><path d="M2.5 14.5h9"/><path d="M19 14.5h2.5"/>"#;
     APP_WINDOW = r#"<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M14 4v4"/><path d="M18 4v4"/><path d="M2 8h20"/>"#;
     ARCHIVE = r#"<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/>"#;
     ARROW_DOWN = r#"<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>"#;

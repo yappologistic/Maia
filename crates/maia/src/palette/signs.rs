@@ -51,7 +51,7 @@ pub fn sign(command: Command) -> &'static Icon {
         C::FindTodos | C::SelectAll | C::SelectMatching => &icons::LIST_CHECKS,
         C::ViewPictures | C::ViewXL => &icons::IMAGE,
         C::ViewCalendar => &icons::CALENDAR_DAYS,
-        C::ToggleHidden | C::ToggleSystem => &icons::EYE,
+        C::ToggleHidden | C::ToggleSystem | C::QuickLook => &icons::EYE,
         C::ToggleSidebar => &icons::PANEL_LEFT,
         C::ToggleInspector => &icons::PANEL_RIGHT,
         C::ZoomIn => &icons::ZOOM_IN,

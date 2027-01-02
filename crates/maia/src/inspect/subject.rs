@@ -113,6 +113,12 @@ impl Subject {
     /// Its sign, `size` points high.
     pub fn sign(&self, app: &App, size: f32) -> El {
         let look: &Look = &app.look;
+        let of_finder = self
+            .real
+            .then(|| app.finder_sign(&self.path, self.folder, size));
+        if let Some(sign) = of_finder.flatten() {
+            return sign;
+        }
         if self.folder {
             return app.folder_at(&self.path, size);
         }

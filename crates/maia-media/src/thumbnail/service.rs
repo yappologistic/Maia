@@ -434,6 +434,11 @@ impl Thumbnails {
         self.shared.maker.can(name)
     }
 
+    /// Whether the first page of a text of this name can be shown; see [`Maker::has_page`].
+    pub fn has_page(&self, name: &str) -> bool {
+        self.shared.maker.has_page(name)
+    }
+
     /// Forgets what is known of a file. What a view shows of it is made again.
     pub fn forget(&self, path: &Path) {
         let mut state = lock(&self.shared.state);

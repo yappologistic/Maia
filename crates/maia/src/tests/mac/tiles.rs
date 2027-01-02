@@ -166,7 +166,7 @@ fn signs_are_as_large_as_in_finder() {
     for (key, sides) in [
         ("arrow".to_owned(), vec![11.0]),
         ("timeline".into(), vec![21.0]),
-        (of(Command::Back), vec![21.0]),
+        (of(Command::Back), vec![17.0]),
         (of(Command::ViewColumns), vec![21.0]),
         (format!("{id}/view"), vec![21.0, 10.0]),
     ] {

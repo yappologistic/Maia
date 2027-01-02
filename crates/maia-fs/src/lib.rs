@@ -9,6 +9,7 @@
 //! * [`watch`] says when a folder changed; [`mounts`] what is mounted where.
 
 pub mod facts;
+pub mod filled;
 pub mod fuzzy;
 pub mod gather;
 pub mod group;

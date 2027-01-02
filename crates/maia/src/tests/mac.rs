@@ -2,10 +2,12 @@
 
 mod begins;
 mod behind;
+mod full;
 mod keys;
 mod list;
 mod opened;
 mod path;
+mod quick;
 mod settings;
 mod tiles;
 mod turned;

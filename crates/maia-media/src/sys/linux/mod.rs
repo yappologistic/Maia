@@ -28,6 +28,11 @@ pub(crate) mod pictures {
         false
     }
 
+    /// Whether files with this ending are text whose first page stands for them.
+    pub(crate) fn has_page(_: &str) -> bool {
+        false
+    }
+
     pub(crate) fn make(_: &Path, _: u32, _: &Surroundings<'_>) -> Option<Picture> {
         None
     }

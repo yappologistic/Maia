@@ -55,4 +55,9 @@ pub(crate) mod window {
     pub(crate) const fn round(_: bool) -> bool {
         true
     }
+
+    /// Nothing comes over a window that fills the screen.
+    pub(crate) const fn covered(_: &maia_base::Wake) -> f32 {
+        0.0
+    }
 }

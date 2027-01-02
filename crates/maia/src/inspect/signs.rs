@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::SystemTime;
 
-use maia_base::{can, dots};
+use maia_base::{can, dots, names};
 use maia_fs::kind::Kind;
 use maia_fs::listing::Item;
 use maia_media::icons::{DriveIcon, SystemIcon};
@@ -12,7 +12,7 @@ use maia_media::thumbnail::Thumbnail;
 use maia_ui::{Look, file_sign, folder_sign, icons, style};
 use rune::{El, Pixels, SurfaceFit};
 
-use super::pictures::{Wears, time_of};
+use super::pictures::{Wears, ending, time_of};
 use crate::app::App;
 use crate::list::label_color;
 use crate::place;
@@ -73,7 +73,8 @@ fn sign_on(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32, on_accent:
         // its own way.
         let can_show = tint.is_none() || matches!(wears, Wears::Finder { .. });
         if let Some(icon) = can_show.then(|| themed(label)).flatten() {
-            icon
+            let sheet = app.shows_sheet(item, &path, size);
+            icon.children(sheet.then(|| sheet_in(size)))
         } else {
             // The usual one is in the accent, and would not be seen on it.
             let tint = tint.or(on_accent.then_some(look.colors.on_selected));
@@ -81,6 +82,7 @@ fn sign_on(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32, on_accent:
         }
     } else {
         match thumbnail {
+            Some(page) if app.shows_page(&item.text(), size) => page_sign(app, &page, size),
             Some(thumbnail) => picture(app, &thumbnail, item.kind(), size),
             _ => themed(None).unwrap_or_else(|| {
                 if on_accent {
@@ -118,7 +120,9 @@ fn is_on_accent(app: &App, tab: &Tab, id: u32) -> bool {
 /// The small picture of an item for a square of `size` points, as far as it is there: also of a
 /// folder, where the list asks for those.
 pub fn thumbnail(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32) -> Option<Thumbnail> {
-    let path = tab.path_of(id)?;
+    // The page of a text is an icon with room around it, and no picture.
+    let is_page = app.engines.pictures.thumbnails.has_page(&item.text());
+    let path = tab.path_of(id).filter(|_| !is_page)?;
     small_picture(app, tab, item, &path, size)
 }
 
@@ -130,7 +134,10 @@ fn small_picture(
     size: f32,
 ) -> Option<Thumbnail> {
     let pictures = &app.engines.pictures;
-    (item.special().is_none() && pictures.shows_in(tab.id))
+    let name = item.text();
+    // One that was made for the style of macOS stays there.
+    let is_shown = !pictures.thumbnails.has_page(&name) || app.shows_page(&name, size);
+    (is_shown && item.special().is_none() && pictures.shows_in(tab.id))
         .then(|| pictures.thumbnail(path, time_of(item.modified()), size))
         .flatten()
 }
@@ -193,6 +200,14 @@ fn mac_picture(app: &App, thumbnail: &Thumbnail, kind: Kind, size: f32) -> El {
         .child(sheet.child(line).children(badge))
 }
 
+/// The first page of a text in place of its icon. The sheet, its shadow and what is free around them
+/// are in the picture, as in any icon of the Finder.
+fn page_sign(app: &App, page: &Thumbnail, size: f32) -> El {
+    let pixels = app.engines.pictures.textures.of(page.id, &page.pixels);
+    let sheet = rune::el().key(format!("page/{}", page.id));
+    square(size).child(sheet.size(size, size).pixels_fit(&pixels, SurfaceFit::Fill))
+}
+
 /// A small picture in a square of `size` points: filling it in rows and when the person wants
 /// that, else whole, standing on the lower edge so that the names below it are equally far.
 fn picture(app: &App, thumbnail: &Thumbnail, kind: Kind, size: f32) -> El {
@@ -241,6 +256,24 @@ fn icon_in(icon: &Pixels, size: f32, room: f32, density: f32) -> El {
     let [wide, high] = icon_shown(sides, room, density);
     let icon = rune::el().key("icon/theme").size(wide, high).pixels(icon);
     square(size).justify_center().child(icon)
+}
+
+/// The sheet of paper that looks out of a folder with something in it, over its icon in a square of
+/// `size` points. macOS has no such icon to give away: this is where its sheet is, which is narrower
+/// in the drawing for rows.
+fn sheet_in(size: f32) -> El {
+    let part = |of_256: f32| size * of_256 / 256.0;
+    let [aside, top, high, round] = if size <= ROW {
+        [32.0, 48.0, 16.0, 6.0]
+    } else {
+        [19.0, 59.0, 9.0, 4.0]
+    }
+    .map(part);
+    rune::el()
+        .pin(Some(aside), Some(top), Some(aside), None)
+        .h(high)
+        .corners([round, round, 0.0, 0.0])
+        .fill(rune::Color::WHITE)
 }
 
 /// How large an icon of `sides` pixels is shown in a square of `room` points, `density` pixels to
@@ -340,6 +373,22 @@ impl App {
         }))
     }
 
+    /// What Finder shows for the file or folder at `path` where it is not in a list, in the style of
+    /// macOS. `None` in any other, for a folder whose label is a colour here, and for a file until
+    /// its icon is there.
+    pub fn finder_sign(&self, path: &Path, folder: bool, size: f32) -> Option<El> {
+        if folder {
+            let is_plain = self.engines.tags.leading(path).is_none();
+            return self.path_sign(path, size).filter(|_| is_plain);
+        }
+        self.look.is_mac().then_some(())?;
+        let own = self.system_sign(
+            &SystemIcon::Kind(ending(&names::shown(path.file_name()?))),
+            size,
+        );
+        own.or_else(|| self.system_sign(&SystemIcon::Kind(String::new()), size))
+    }
+
     /// What stands for the Timeline beside places with icons of the system, which has none for it.
     pub fn timeline_sign(&self, size: f32) -> Option<El> {
         let is_beside = self.look.is_windows() && self.has_system_signs();
@@ -380,7 +429,17 @@ impl App {
     /// for it with [`App::want_over`].
     pub fn picture_of(&self, path: &Path, modified: Option<SystemTime>, size: f32) -> Option<El> {
         let thumbnail = self.engines.pictures.thumbnail(path, modified, size)?;
-        let name = path.file_name().unwrap_or_default().as_encoded_bytes();
+        let name = path.file_name().unwrap_or_default();
+        if self
+            .engines
+            .pictures
+            .thumbnails
+            .has_page(&names::shown(name))
+        {
+            let is_shown = self.shows_page(&names::shown(name), size);
+            return is_shown.then(|| page_sign(self, &thumbnail, size).a11y_hidden());
+        }
+        let name = name.as_encoded_bytes();
         let kind = Kind::of(name, false, false);
         let picture = picture(self, &thumbnail, kind, size);
         // It stands beside its words, not over a name.
