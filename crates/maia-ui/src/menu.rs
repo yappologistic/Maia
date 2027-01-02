@@ -396,8 +396,8 @@ impl<'a> Menu<'a> {
                 Sizes::of(look).edge
             })
             .raise()
-            .children(top.map(El::mount_whole))
-            .child(list.mount_whole());
+            .children(top)
+            .child(list);
         look.floats(menu, style::MENU)
     }
 

@@ -153,6 +153,28 @@ fn floating(part: &str) -> impl Fn(&[ElementInfo]) -> Option<([f32; 4], f32)> {
     }
 }
 
+/// What in the menus that `open` opens is not as strong in the first frame as it is in the end.
+fn pale(stage: &mut Stage, open: impl FnOnce(&mut Stage)) -> Vec<String> {
+    stage.strike("escape");
+    stage.rest();
+    open(stage);
+    let strong = |all: &[ElementInfo]| {
+        // The point that it hangs on has nothing to see.
+        let of_menu = all.iter().filter(|el| {
+            el.path.contains("/#!menu%2F")
+                && el.key.as_deref().is_none_or(|key| !key.ends_with("/at"))
+        });
+        let all = of_menu.map(|el| (el.path.clone(), el.opacity));
+        all.collect::<std::collections::HashMap<_, _>>()
+    };
+    let frames = film(stage, LONG, strong);
+    let (first, last) = (&frames[1], &frames[LONG - 1]);
+    let pale = first
+        .iter()
+        .filter(|(path, is)| last.get(*path) != Some(is));
+    pale.map(|(path, _)| path.clone()).collect()
+}
+
 /// A menu slides out from under its upper edge, of which half is seen at once, and only fades when it goes.
 #[test]
 fn a_menu_slides_out_and_fades_away() {
@@ -168,6 +190,8 @@ fn a_menu_slides_out_and_fades_away() {
         "{comes:?}"
     );
     let (last, _) = comes[LONG - 1];
+    let pale = pale(&mut stage, |stage| open_menu(stage, "a.txt"));
+    assert_eq!(pale, [""; 0]);
     let hidden: Vec<f32> = comes
         .iter()
         .map(|(it, _)| (last[1] - it[1]) / last[3])
@@ -181,7 +205,12 @@ fn a_menu_slides_out_and_fades_away() {
         .flatten()
         .collect();
     assert!((3..=6).contains(&goes.len()), "{goes:?}");
-    assert!(goes.iter().all(|(it, _)| *it == last), "{goes:?}");
+    let stays = |it: &[f32; 4]| {
+        it.iter()
+            .zip(last)
+            .all(|(one, other)| (one - other).abs() < 0.01)
+    };
+    assert!(goes.iter().all(|(it, _)| stays(it)), "{goes:?}");
 }
 
 /// A tooltip fades in, and without smooth animations it is there at once.

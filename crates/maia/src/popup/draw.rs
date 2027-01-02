@@ -88,7 +88,7 @@ pub fn popup(app: &App, cx: &Cx<App>, (wide, high): (f32, f32)) -> Option<El> {
             .on_pointer_move_local(|app: &mut App, at, tx: &mut Tx| {
                 app.menu_moved([at.window_x, at.window_y], tx);
             });
-        let menu = app.look.slides_out(menu.mount_whole().shrink().min_h(0.0));
+        let menu = app.look.slides_out(menu.shrink().min_h(0.0));
         let menu = if at == 0 {
             // As high as the menu is with all its lines, however few of them are found: what is
             // typed must not move it.

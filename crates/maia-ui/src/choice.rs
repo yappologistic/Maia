@@ -67,8 +67,14 @@ fn check_of(look: &Look, on: bool, some: bool, side: f32) -> El {
         (c.sheet, c.faint)
     };
     let sign = filled.then(|| look.ticks(rune::icon(sign, 12.0).color(c.on_accent)));
-    rune::row()
-        .mount_whole()
+    let whole = rune::row();
+    // A tick that was there from the start is not drawn.
+    let whole = if look.is_windows() {
+        whole.mount_whole()
+    } else {
+        whole
+    };
+    whole
         .size(side, side)
         .center()
         .radius(corner)

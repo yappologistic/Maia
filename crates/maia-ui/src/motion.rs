@@ -298,7 +298,7 @@ impl Look {
             .animated_changes()
             .frame_motion(Anim::INSTANT)
             .transition_motion(Curve::tween(MOVES, SLIDES_OUT), Anim::INSTANT)
-            .child(menu);
+            .child(menu.mount_whole());
         // The cut is at its upper edge alone, and there it leaves the line around it.
         let cut = at_once(rune::col(), Transition::none())
             .mt(-LINE)
