@@ -7,7 +7,7 @@ use rune::{Align, Color, El, ScrollSpec, Side, Tx};
 use crate::icons;
 use crate::look::Look;
 use crate::mac;
-use crate::motion::FADES;
+use crate::motion::{FADES, swells};
 use crate::show::line;
 use crate::style;
 
@@ -129,7 +129,7 @@ pub fn switch<S: 'static>(
         let aside = if on { 0.5 } else { -0.5 };
         let place = round(0.0).fill(Color::TRANSPARENT);
         let inner = rune::el().size(side, side).radius(look.corner(side * 0.5));
-        place.child(look.swells(
+        place.child(swells(
             inner.fill(knob),
             over / rest,
             [held / over, 1.0],

@@ -5,7 +5,7 @@ use std::rc::Rc;
 use rune::{Drag, El, Phase, Tx};
 
 use crate::look::Look;
-use crate::motion::MOVES;
+use crate::motion::{MOVES, swells};
 use crate::shape::Style;
 use crate::show::dot;
 
@@ -133,7 +133,7 @@ impl<'a> Slider<'a> {
                 let [rest, over, held] = DOT.map(|wide| look.seen(wide));
                 if look.smooth {
                     let held = [held / over; 2];
-                    let dot = look.swells(dot(c.accent, rest), over / rest, held, 0.0, MOVES);
+                    let dot = swells(dot(c.accent, rest), over / rest, held, 0.0, MOVES);
                     let inset = (knob_wide - rest) / 2.0;
                     knob.child(dot.pin(Some(inset), Some(inset), None, None))
                 } else {

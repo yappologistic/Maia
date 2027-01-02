@@ -59,6 +59,10 @@ const WIPES: Curve = Curve::tween(0.067, Easing::LINEAR);
 /// More than it ever reaches out.
 const LONG: f32 = 2000.0;
 
+/// Around a menu, all that its shadow takes, and above it, where the line around it is.
+const SHADE: f32 = 32.0;
+const LINE: f32 = 3.0;
+
 /// Something comes: fast at first, and slowly into its place.
 const ARRIVES: Easing = Easing::cubic(0.0, 0.0, 0.0, 1.0);
 /// Something goes to another place: it sets out at once, and slowly comes to rest.
@@ -67,12 +71,11 @@ const GOES: Easing = Easing::cubic(0.55, 0.55, 0.0, 1.0);
 /// [`ARRIVES`] from the half on. The curve is `x = t³`, `y = 3t² - 2t³`.
 const HALF_WAY: [[f32; 2]; 33] = {
     let mut all = [[0.0; 2]; 33];
-    let mut at = 0;
-    while at < all.len() {
-        let t = at as f32 / 32.0;
-        let y = t * t * (3.0 - 2.0 * t);
-        all[at] = [t * t * t, 0.5 + 0.5 * y];
-        at += 1;
+    let (mut left, mut at): (&mut [_], f32) = (&mut all, 0.0);
+    while let Some((point, rest)) = left.split_first_mut() {
+        let t = at / 32.0;
+        *point = [t * t * t, 0.5 + 0.5 * t * t * (3.0 - 2.0 * t)];
+        (left, at) = (rest, at + 1.0);
     }
     all
 };
@@ -109,16 +112,6 @@ pub enum Whence {
 }
 
 impl Whence {
-    /// The side that is not there.
-    fn other_edge(self) -> Edge {
-        match self {
-            Self::Left => Edge::Trailing,
-            Self::Right => Edge::Leading,
-            Self::Above => Edge::Bottom,
-            Self::Below => Edge::Top,
-        }
-    }
-
     /// So many points to that side.
     fn points(self, far: f32) -> [f32; 2] {
         match self {
@@ -210,6 +203,22 @@ impl Went {
     }
 }
 
+/// `el`, a round part of a control of Windows that is as large as it is at rest, `over` times as large
+/// while the pointer is at the control, and `held` times that, each way, while it is pressed. What is
+/// `aside` of its middle grows that way.
+pub(crate) fn swells(el: El, over: f32, held: [f32; 2], aside: f32, time: f32) -> El {
+    let curve = Curve::tween(time, ARRIVES);
+    let [wide, high] = held;
+    let inner = el
+        .origin(0.5 + aside, 0.5)
+        .group_press_scale_xy(wide, high)
+        .press_motion(curve, curve);
+    rune::el()
+        .group_scale(over)
+        .group_motion(curve, curve)
+        .child(inner)
+}
+
 impl Look {
     fn opening(&self) -> Curve {
         if self.is_mac() {
@@ -259,19 +268,8 @@ impl Look {
             return self.goes(el).frame_motion(Anim::INSTANT);
         }
         if self.is_windows() {
-            // It goes as far as it is high, and what is still past the edge is not seen.
-            let mut comes = Transition::reveal(from.other_edge());
-            let [x, y] = from.points(1.0);
-            comes.insertion.offset_fraction = Vec2::new(x, y);
-            if let Some(reveal) = &mut comes.insertion.reveal {
-                reveal.feather = 0.0;
-            }
-            return el
-                .animated_changes()
-                .frame_motion(Anim::INSTANT)
-                .transition(Transition::asymmetric(comes, Transition::opacity()))
-                .transition_motion(Curve::tween(MOVES, SLIDES_OUT), self.closing())
-                .transition_opacity_motion(Anim::INSTANT, self.closing());
+            // What is in it slides out: see `slides_out`.
+            return self.goes(el).frame_motion(Anim::INSTANT);
         }
         let [x, y] = from.points(DROP);
         let comes = Transition::offset(x, y).combined(Transition::opacity());
@@ -280,6 +278,39 @@ impl Look {
             .transition(Transition::asymmetric(comes, Transition::opacity()))
             .transition_motion(self.opening(), self.closing())
             .transition_opacity_motion(fading(), self.closing())
+    }
+
+    /// `menu`, what is in something that [`drops`](Self::drops): in the manner of Windows it slides out from
+    /// under its own upper edge, with its shadow, and elsewhere it stays as it is.
+    pub fn slides_out(&self, menu: El) -> El {
+        if !self.smooth || !self.is_windows() {
+            return menu;
+        }
+        let mut slides = Transition::none();
+        slides.insertion.offset_fraction = Vec2::new(0.0, -1.0);
+        let menu = rune::col()
+            .shrink()
+            .min_h(0.0)
+            .animated_changes()
+            .frame_motion(Anim::INSTANT)
+            .transition(slides)
+            .transition_motion(Curve::tween(MOVES, SLIDES_OUT), Anim::INSTANT)
+            .transition_opacity_motion(Anim::INSTANT, Anim::INSTANT)
+            .child(menu);
+        // The cut is at its upper edge alone, and there it leaves the line around it.
+        rune::col()
+            .shrink()
+            .min_h(0.0)
+            .mt(-LINE)
+            .pt(LINE)
+            .mx(-SHADE)
+            .px(SHADE)
+            .mb(-SHADE)
+            .pb(SHADE)
+            .clip_soft(0.0)
+            .transition(Transition::none())
+            .transition_opacity_motion(Anim::INSTANT, Anim::INSTANT)
+            .child(menu)
     }
 
     /// `el`, which holds what closes with it: it fades when it goes, and comes at once.
@@ -441,22 +472,6 @@ impl Look {
         } else {
             [0.0; 2]
         }
-    }
-
-    /// `el`, a round part of a control of Windows that is as large as it is at rest, `over` times as large
-    /// while the pointer is at the control, and `held` times that, each way, while it is pressed. What is
-    /// `aside` of its middle grows that way.
-    pub(crate) fn swells(&self, el: El, over: f32, held: [f32; 2], aside: f32, time: f32) -> El {
-        let curve = Curve::tween(time, ARRIVES);
-        let [wide, high] = held;
-        let inner = el
-            .origin(0.5 + aside, 0.5)
-            .group_press_scale_xy(wide, high)
-            .press_motion(curve, curve);
-        rune::el()
-            .group_scale(over)
-            .group_motion(curve, curve)
-            .child(inner)
     }
 
     /// `el`, the sign in a box that is ticked: in the manner of Windows it is drawn from its left to its
