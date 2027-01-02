@@ -194,7 +194,7 @@ impl Look {
         let stands_out = maia_theme::contrast(ground, c.raised) > STANDS_OUT;
         let ways = match (stands_out, c.dark) {
             (true, _) => [(c.sheet, 0.09), (c.sheet, 0.17)],
-            (false, true) => [(c.ink, 0.03), (c.sheet, 0.5)],
+            (false, true) => [(c.ink, 0.035), (c.raised, 0.5)],
             (false, false) => [(c.ink, 0.025); 2],
         };
         Some(ways.map(|(to, share)| maia_theme::between(ground, to, share)))
@@ -220,7 +220,7 @@ impl Look {
         match (self.is_windows(), c.dark) {
             (false, _) => c.field,
             (true, false) => c.raised,
-            (true, true) => maia_theme::between(c.raised, c.ink, 0.02),
+            (true, true) => maia_theme::between(c.raised, c.ink, 0.07),
         }
     }
 
@@ -484,8 +484,8 @@ mod tests {
         }
     }
 
-    /// What is seen of controls on the machines they were measured on: the ground of the page, a button at
-    /// rest, under the pointer and pressed, and the line of a box that is not ticked.
+    /// What is seen of controls on the machines they were measured on: the ground they stand on, a button at
+    /// rest, under the pointer and held, and the line of a box that is not ticked.
     const MEASURED: [(&str, [u32; 5]); 2] = [
         (
             maia_theme::OF_WINDOWS.0,
@@ -497,29 +497,26 @@ mod tests {
         ),
     ];
 
+    /// The cards that they stand on here are not quite as light, so it is the steps from there that count.
     #[test]
-    fn controls_are_as_light_as_those_of_windows() {
-        for (id, [page, rest, over, held, line]) in MEASURED {
+    fn controls_stand_out_as_much_as_those_of_windows() {
+        for (id, [page, theirs @ ..]) in MEASURED {
             let look = Look {
                 style: Style::Windows,
                 ..Look::new(maia_theme::by_id(id).colors())
             };
+            let c = &look.colors;
+            let card = if c.dark { c.raised } else { c.sheet };
+            let [over, held] = look.touched(look.standard()).expect("it has a say");
+            let line = maia_theme::seen(look.to_be_found(), card);
             let light = |color: Color| color.premul_srgb(1.0)[0] * 255.0;
-            let of = |color: u32| (color & 0xff) as f32;
-            let [over_it, held_it] = look.touched(look.standard()).expect("it has a say");
-            let seen = [
-                (look.colors.sheet, page),
-                (look.standard(), rest),
-                (over_it, over),
-                (held_it, held),
-                (
-                    maia_theme::seen(look.to_be_found(), look.colors.sheet),
-                    line,
-                ),
-            ];
-            for (at, (ours, theirs)) in seen.into_iter().enumerate() {
-                let off = light(ours) - of(theirs);
-                assert!(off.abs() <= 5.0, "{id}, {at}: {off}");
+            let ours = [look.standard(), over, held, line].map(|it| light(it) - light(card));
+            for (at, (ours, theirs)) in ours.into_iter().zip(theirs).enumerate() {
+                let theirs = (theirs & 0xff) as f32 - (page & 0xff) as f32;
+                assert!(
+                    (ours - theirs).abs() <= 4.0,
+                    "{id}, {at}: {ours} and not {theirs}"
+                );
             }
         }
     }
