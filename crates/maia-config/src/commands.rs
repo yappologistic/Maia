@@ -123,6 +123,7 @@ impl Command {
             Self::ConnectServer => can::NETWORK_PLACES,
             Self::Email => can::MAIL_FILES,
             Self::RestoreTrash | Self::EmptyTrash => can::TRASH,
+            Self::QuickLook => can::MAC_STYLE,
             _ => true,
         }
     }
@@ -480,6 +481,8 @@ commands! {
         "Switch between listing folders first or files first.", [];
     ToggleInspector, "toggle_inspector", Inspector, "Toggle Inspector",
         "Preview the item under the cursor beside the list.", ["Space", "Ctrl+I"];
+    QuickLook, "quick_look", Inspector, "Quick Look",
+        "See the item at the keyboard large over the window, and go through the others with the arrows; Space or Escape closes it.", [];
     InspectorLineNumbers, "inspector_line_numbers", Inspector, "Toggle Inspector Line Numbers",
         "Show or hide line numbers in text previews.", [];
     InspectorWrap, "inspector_word_wrap", Inspector, "Toggle Inspector Word Wrap",

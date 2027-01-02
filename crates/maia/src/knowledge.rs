@@ -165,6 +165,7 @@ impl App {
         known.folder_sizes = manner::adds_up(&known);
         known.mac_style = is_mac;
         *lock(&self.engines.knowledge.settings) = Arc::new(known);
+        self.engines.rooms.count_clearable(is_mac);
         self.sidebar.wear_mac(is_mac);
         if self.sidebar.name_system(is_mac) {
             self.drives_changed();

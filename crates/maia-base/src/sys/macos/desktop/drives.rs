@@ -7,13 +7,14 @@ use std::path::{Path, PathBuf};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::AnyObject;
 use objc2_foundation::{
-    NSFileManager, NSNumber, NSString, NSURL, NSURLResourceKey, NSURLVolumeIsEjectableKey,
+    NSFileManager, NSNumber, NSString, NSURL, NSURLResourceKey,
+    NSURLVolumeAvailableCapacityForImportantUsageKey, NSURLVolumeIsEjectableKey,
     NSURLVolumeIsInternalKey, NSURLVolumeIsLocalKey, NSURLVolumeIsRemovableKey,
     NSURLVolumeIsRootFileSystemKey, NSURLVolumeLocalizedFormatDescriptionKey, NSURLVolumeNameKey,
     NSURLVolumeTotalCapacityKey, NSVolumeEnumerationOptions,
 };
 
-use super::path_of;
+use super::{path_of, url_of};
 use crate::sys::desktop::Volume;
 
 /// A sign that changes when a volume comes or goes. It asks no disk.
@@ -82,6 +83,16 @@ fn volume(url: &NSURL) -> Option<Volume> {
     }
     volume.root = root;
     Some(volume)
+}
+
+/// Bytes that are free on the disk that `path` is on once macOS cleared away what it can.
+pub(crate) fn clearable(path: &Path) -> Option<u64> {
+    autoreleasepool(|_| {
+        // SAFETY: this is a constant of the framework, and never changes.
+        let key = unsafe { NSURLVolumeAvailableCapacityForImportantUsageKey };
+        let bytes = about(&*url_of(path)?, key)?.downcast::<NSNumber>().ok()?;
+        Some(bytes.as_u64())
+    })
 }
 
 fn about(url: &NSURL, key: &NSURLResourceKey) -> Option<Retained<AnyObject>> {

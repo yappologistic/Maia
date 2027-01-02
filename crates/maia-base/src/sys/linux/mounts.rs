@@ -37,6 +37,11 @@ fn number(device: &Path) -> io::Result<String> {
     Ok(format!("{}:{}", major(number), minor(number)))
 }
 
+/// Nothing is said of what could be cleared away.
+pub(crate) fn clearable(_: &Path) -> Option<u64> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use crate::files::mounted_within;

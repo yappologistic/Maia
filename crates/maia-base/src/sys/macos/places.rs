@@ -84,6 +84,16 @@ pub(crate) fn needed() -> Vec<PathBuf> {
     all
 }
 
+/// What the sidebar of Finder has besides the folders everyone has: the programs, and what is kept
+/// in iCloud, where that is turned on.
+pub(crate) fn beside_known(home: &Path) -> Vec<(&'static str, PathBuf)> {
+    let cloud = "Library/Mobile Documents/com~apple~CloudDocs";
+    vec![
+        ("Applications", PathBuf::from("/Applications")),
+        ("iCloud Drive", home.join(cloud)),
+    ]
+}
+
 /// Where programs are besides `PATH`: Homebrew's folders and those of `MacPorts`. A program that is
 /// opened from the Finder has a `PATH` without them.
 pub(crate) fn more_programs() -> Vec<PathBuf> {

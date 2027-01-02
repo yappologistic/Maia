@@ -24,6 +24,8 @@ const NAME: f32 = 90.0;
 const BEFORE: f32 = 12.0;
 /// Between two groups.
 const APART: f32 = 18.0;
+/// The same after the buttons for the ways to show a folder, which Finder has closer to their menu.
+const APART_VIEWS: f32 = 16.25;
 /// The button of the menu of views, which has an arrow too.
 const MENU: f32 = 43.5;
 /// The button that brings the field, which is as wide as it is high.
@@ -38,6 +40,10 @@ type Stand = [f32; 2];
 const CHOICE: Stand = [3.0, 2.0];
 /// Of Back and Forward.
 const WAYS: Stand = [1.5, 2.0];
+/// How large the signs of these two are, which Finder has smaller than the others, and how far
+/// those of macOS stand from the middle of their square, to the side they point to.
+const WAY_SIGN: f32 = 17.0;
+const WAY_ASIDE: f32 = 1.45;
 /// Of one by itself.
 const ALONE: Stand = [1.5, 0.0];
 /// Of buttons that each do something else.
@@ -195,7 +201,7 @@ pub fn bar(app: &App, panel: &Panel, rect: Rect, lead: f32) -> El {
         .children(fit.modes.then(|| modes(app, panel).ml(APART)))
         .children(
             fit.view
-                .then(|| group(app, CHOICE, [view(app, panel)]).ml(APART)),
+                .then(|| group(app, CHOICE, [view(app, panel)]).ml(APART_VIEWS)),
         )
         .child(group(app, DEEDS, deeds.into_iter().flatten()).ml(APART))
         .children(search.map(|search| search.ml(APART)))
@@ -269,7 +275,16 @@ fn title(app: &App, panel: &Panel) -> El {
 /// Back or Forward, which says where it leads. Held or pressed with the other button it shows all
 /// places on that way.
 fn way(app: &App, id: Id, command: Command, icon: &'static Icon) -> El {
-    let tool = Tool::of(app, id, command, icon);
+    let aside = match command {
+        _ if !maia_ui::sf::is_read() => 0.0,
+        Command::Back => WAY_ASIDE,
+        _ => -WAY_ASIDE,
+    };
+    let tool = Tool {
+        sign: WAY_SIGN,
+        aside,
+        ..Tool::of(app, id, command, icon)
+    };
     let Some(to) = app.leads(id, command) else {
         return Tool { off: true, ..tool }.el();
     };

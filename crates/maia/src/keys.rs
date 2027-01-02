@@ -149,8 +149,9 @@ fn of_letter(letter: char) -> Key {
 fn held(mods: Mods, input: Input) -> Chord {
     Chord {
         ctrl: mods.cmd,
-        // Where it is the key for commands Rune reports it as that one too.
-        control: mods.ctrl && !mods.cmd,
+        // Elsewhere it is the key for commands, and Rune reports it as that one too. Both together
+        // are another key than that one alone: Control with Command and F fills the screen.
+        control: mods.ctrl && (CONTROL_APART || !mods.cmd),
         alt: mods.alt,
         shift: mods.shift,
         input,
@@ -251,7 +252,7 @@ mod tests {
         let mods = Mods {
             shift: held.contains('s'),
             alt: held.contains('a'),
-            ctrl,
+            ctrl: ctrl && !CONTROL_APART,
             cmd: ctrl,
             ..Mods::default()
         };
@@ -286,6 +287,13 @@ mod tests {
         let key = Heard::Text("t".into());
         let apart = chord(&KeyEvent { key, mods }).unwrap();
         assert!(apart.control && !apart.ctrl && !types(mods));
+        let both = Mods { cmd: true, ..mods };
+        let fills = chord(&KeyEvent {
+            key: Heard::Command('f'),
+            mods: both,
+        });
+        let filters = Chord::parse("Ctrl+F");
+        assert_eq!(fills == filters, !CONTROL_APART, "{fills:?}");
         assert_eq!(chord(&event(Heard::CapsLock, "")), None);
         assert_eq!(chord(&event(Heard::Text("ab".into()), "")), None);
     }

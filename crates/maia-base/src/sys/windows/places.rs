@@ -93,6 +93,11 @@ pub(crate) fn needed() -> Vec<PathBuf> {
     all
 }
 
+/// What the sidebar of the system's file manager has besides the folders everyone has.
+pub(crate) fn beside_known(_home: &Path) -> Vec<(&'static str, PathBuf)> {
+    Vec::new()
+}
+
 /// Where programs are besides `PATH`: git, the program of GitHub and 7-Zip, as their installers put
 /// them there for everybody or for one person. Who installs them while Maia runs need not start it
 /// anew.

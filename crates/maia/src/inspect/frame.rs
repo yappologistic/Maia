@@ -127,7 +127,9 @@ fn view(app: &App, id: Id, inspector: &Inspector, size: [f32; 2]) -> El {
         .child(head(app, id, subject, slow.is_none(), size[0]))
         .child(hairline(look));
     let room = [size[0], (size[1] - HEAD - 1.0).max(0.0)];
-    let now = inspector.now.as_ref().filter(|_| slow.is_none());
+    // What is over the window is not beside the list as well.
+    let now = inspector.now.as_ref();
+    let now = now.filter(|_| slow.is_none() && !app.is_quick(id));
     let Some((now, show)) = now.and_then(|now| Some((now, now.show.as_deref()?))) else {
         let ring = slow.map(|_| spinner(look, 20.0, c.faint));
         return body.child(rune::col().size(room[0], room[1]).center().children(ring));
@@ -175,7 +177,7 @@ fn main(app: &App, now: &Now, show: &dyn Show, at: Place) -> El {
 }
 
 /// The preview in its place. Ctrl and the wheel make its text larger and smaller.
-fn enlarging(show: &dyn Show, app: &App, at: Place) -> El {
+pub(super) fn enlarging(show: &dyn Show, app: &App, at: Place) -> El {
     let has_letters = show.has_letters();
     rune::el()
         .key(at.key("body"))

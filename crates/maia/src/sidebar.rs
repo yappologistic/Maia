@@ -78,6 +78,7 @@ impl Moving {
 /// What was found out away from the window.
 struct Found {
     places: Vec<Place>,
+    beside: Vec<Place>,
     volumes: Vec<Volume>,
 }
 
@@ -93,6 +94,8 @@ pub struct Sidebar {
     pub filter: Option<TextEdit>,
     /// Places everyone has.
     pub places: Vec<Place>,
+    /// What Finder has besides them, which only the style of macOS shows.
+    pub beside: Vec<Place>,
     /// Drives, also those that could be mounted.
     pub volumes: Vec<Volume>,
     /// Whether the disk of the system has the name that it has itself.
@@ -136,6 +139,7 @@ impl Sidebar {
             usual: WIDTH,
             filter: None,
             places: Vec::new(),
+            beside: Vec::new(),
             volumes: Vec::new(),
             names_system: false,
             recent: Vec::new(),
@@ -197,6 +201,7 @@ impl Sidebar {
         let (rooms, now) = (engines.rooms.clone(), engines.devices.now());
         self.looking = Some(engines.long_errand(move || Found {
             places: places(&around.folders, &around.bin.front()),
+            beside: beside(&around.folders.home),
             volumes: volumes(&now, around.kernel.mounted(), &rooms),
         }));
     }
@@ -304,9 +309,11 @@ impl Sidebar {
         };
         let is_new =
             !self.known || at(&self.places) != at(&found.places) || self.volumes != found.volumes;
+        let is_new = is_new || at(&self.beside) != at(&found.beside);
         self.known = true;
         self.recheck |= is_new;
         self.places = found.places;
+        self.beside = found.beside;
         self.volumes = found.volumes;
         is_new
     }
@@ -329,6 +336,21 @@ fn latest(visits: &HashMap<PathBuf, Visit>) -> Vec<PathBuf> {
     all.sort_unstable_by(|a, b| b.1.at.cmp(&a.1.at).then_with(|| a.0.cmp(b.0)));
     let all = all.into_iter().take(ASKED);
     all.map(|(path, _)| path.clone()).collect()
+}
+
+/// What Finder has besides them. Reads the disk.
+fn beside(home: &Path) -> Vec<Place> {
+    let all = maia_base::paths::beside_known(home).into_iter();
+    all.map(|(name, path)| Place {
+        name: name.into(),
+        icon: if path.starts_with(home) {
+            &icons::CLOUD
+        } else {
+            &icons::APPLICATIONS
+        },
+        path,
+    })
+    .collect()
 }
 
 /// The places everyone has, those that are there. Reads the disk.

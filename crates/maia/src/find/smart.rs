@@ -400,6 +400,10 @@ impl App {
         if id == maia_fs::smart::TIMELINE || !smart.tag.is_empty() {
             smart.root.clone_from(&self.engines.around.folders.home);
         }
+        // What Finder calls it stands in the sidebar too.
+        if id == maia_fs::smart::TIMELINE && self.look.is_mac() {
+            smart.name = "Recents".into();
+        }
         Some(smart)
     }
 }

@@ -57,6 +57,8 @@ pub struct Loader {
     /// What the frames of a picture that moves may take.
     budget: usize,
     dates: String,
+    /// Whether the program that opens a file is looked for too.
+    names_program: bool,
     wake: Wake,
 }
 
@@ -68,6 +70,8 @@ pub struct Loaded {
     pub show: Box<dyn Show>,
     /// What else is known of it.
     pub facts: Facts,
+    /// The program that opens it, where that is shown.
+    pub opens_with: Option<String>,
 }
 
 /// Lets books and comics be read out of archives.
@@ -138,6 +142,7 @@ impl App {
             density: engines.pictures.density(),
             budget: self.settings.asset_cache_mb as usize * (1 << 20),
             dates: self.settings.date_format.clone(),
+            names_program: self.look.is_mac(),
             wake: engines.bell.wake(),
         }
     }
@@ -151,10 +156,21 @@ impl Loader {
             .show(&mut subject, &mut file, cancel)
             .unwrap_or_else(|why| Box::new(Sign::new(why)));
         let facts = Facts::read(&subject, file.as_deref(), &self.dates);
+        let is_file = !subject.folder && subject.special.is_none();
+        let opens_with = (self.names_program && is_file)
+            .then(|| {
+                self.catalogue
+                    .programs_for(&subject.name)
+                    .into_iter()
+                    .next()
+            })
+            .flatten()
+            .map(|program| program.name);
         Loaded {
             subject,
             show,
             facts,
+            opens_with,
         }
     }
 
