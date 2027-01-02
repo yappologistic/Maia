@@ -84,3 +84,28 @@ fn the_tab_in_front_is_as_far_inside_the_bar_as_in_finder() {
     let [x, _, wide, high] = stage.rect(&format!("new-tab/{panel}"));
     assert_eq!([x - bar[0] - bar[2], wide, high], [4.0, 28.0, 28.0]);
 }
+
+#[test]
+fn a_name_stays_where_it_is_while_it_is_changed_in_a_list() {
+    let mut stage = styled((900.0, 500.0), &["holiday.txt", "other.txt"]);
+    stage.run(Command::ViewTree);
+    let item = stage.item("holiday.txt");
+    stage.click(&item);
+    let row = stage.rect(&item);
+    // The sign, and the name to its end.
+    let [x, _, wide, _] = stage.rect("name");
+    stage.press("enter");
+    let field = stage.rect("rename/field");
+    let text = stage.rect("rename");
+    let middle = |it: [f32; 4]| it[1] + it[3] / 2.0;
+    // What Finder of macOS 26 has: 16 points in the middle of the row, and 1.5 beside the name.
+    for (what, is, should_be) in [
+        ("the name ends", text[0] + text[2], x + wide),
+        ("the height", field[3], 16.0),
+        ("the height of what is marked", text[3], 16.0),
+        ("before the name", text[0] - field[0], 1.5),
+        ("the middle", middle(field), middle(row)),
+    ] {
+        assert!((is - should_be).abs() < 0.3, "{what}: {is}, {should_be}");
+    }
+}
