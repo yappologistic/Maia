@@ -61,7 +61,7 @@ pub fn strip(app: &App, panel: &Panel, wide: f32) -> El {
             })
             .el()
             .radius(look.corner(BUTTON / 2.0));
-        on_glass(look, button)
+        on_glass(app, button)
     };
     let new = button(Command::NewTab, "new-tab", &icons::PLUS, "New tab");
     let all = is_crowded.then(|| {

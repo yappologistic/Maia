@@ -100,6 +100,8 @@ pub struct App {
     pub requests: Requests,
     /// What the menus at the top of the screen say.
     pub menu_bar: MenuBar,
+    /// The shadow of the toolbar in the style of macOS.
+    pub shade: crate::chrome::Shade,
     /// Drives and other places, and what is under way with them.
     pub places: Places,
     /// What the columns, and pictures by day, keep besides the tabs.
@@ -190,6 +192,7 @@ impl App {
             pages: Pages::new(session.page_share, session.page_fills),
             requests: Requests::default(),
             menu_bar: MenuBar::default(),
+            shade: crate::chrome::Shade::default(),
             places: Places::default(),
             views: Views::default(),
             picking: None,
@@ -688,6 +691,7 @@ impl App {
         if let Some(due) = due {
             tx.wake_at_key(KEEP, due);
         }
+        changed |= self.poll_shade(clock);
         self.poll_glances(tx);
         self.poll_name_next(tx);
         // After all that takes answers in.

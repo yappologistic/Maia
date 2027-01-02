@@ -34,7 +34,7 @@ mod sys;
 mod tests;
 
 pub use environment::Environment;
-pub use glass::{Glass, Ink, Shape, State};
+pub use glass::{Beneath, Glass, Ink, Shape, State};
 pub use paint::Painting;
 
 /// Whether glass is drawn in this program. Where it is not, [`Painting`] has nothing to do and need

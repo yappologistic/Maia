@@ -213,7 +213,7 @@ fn search(app: &App, panel: &Panel, wide: Option<f32>, filters: bool) -> El {
     if let Some(wide) = wide {
         let field = tools::field(app, panel, wide - 20.0, filters);
         let field = rune::row().h(GLASS).px(10.0).items_center().child(field);
-        return on_glass(&app.look, field);
+        return on_glass(app, field);
     }
     let (id, command) = (panel.id, Command::FocusFilter);
     let tool = Tool {
@@ -235,7 +235,7 @@ fn group(app: &App, [around, between]: Stand, tools: impl IntoIterator<Item = El
         .gap(between)
         .items_center()
         .children(tools);
-    on_glass(&app.look, row)
+    on_glass(app, row)
 }
 
 /// The line between a button and the next, which neither of them covers.

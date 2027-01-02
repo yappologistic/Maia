@@ -28,6 +28,7 @@ use maia_base::names::shown;
 use maia_fs::fuzzy::Needle;
 use maia_fs::listing::Item;
 use maia_fs::look::{Column, ViewSettings};
+use maia_ui::glass::Beneath;
 use maia_ui::{Inks, Look, chevron, dot, found, style};
 use rune::{Color, El, ScrollPos, Tx, WheelEvent};
 
@@ -591,6 +592,22 @@ pub fn tells_what_is_seen(rows: El, panel: Id, tab: u64, laid: &Arc<Laid>) -> El
     })
 }
 
+/// How much of the toolbar has to lie over black, or twice as much over a middle grey, to be called
+/// dark. In Finder folders of pictures change between 0.049 and 0.061.
+const DARK: f32 = 0.055;
+
+/// What of the list of `panel` lies under the glass of the toolbar.
+pub fn beneath(app: &App, panel: &Panel) -> Beneath {
+    let tab = panel.tab();
+    if panel.under(&app.look) <= 0.0 || tab.scroll <= 0.0 {
+        return Beneath::Nothing;
+    }
+    match tab.mode() {
+        Mode::Tiles(size) if tiles::dark_under(app, panel, size) > DARK => Beneath::Dark,
+        _ => Beneath::Something,
+    }
+}
+
 /// `el`, the viewport of the list in front in `panel`, keeps its place in the tab and has bars that
 /// show it.
 pub fn keeps_place(look: &Look, el: El, panel: &Panel, ways: Ways) -> El {
@@ -614,10 +631,13 @@ pub fn keeps_place(look: &Look, el: El, panel: &Panel, ways: Ways) -> El {
                     tab.across.snap([-at.offset[0], 0.0]);
                 }
             }
-            // Nothing drawn depends on it but the cards of a folder, which go back: the list moves
-            // by itself.
+            // Nothing drawn depends on it but the cards of a folder, which go back, and the shadow
+            // of the toolbar, which waits until the list stands still: the list moves by itself.
             app.inspect.hands.leave();
             app.ribbon_moved(on, &at);
+            if under > 0.0 {
+                app.shade.moved(tx);
+            }
             tx.live_only();
         });
     with_bars(look, el, ways, under)

@@ -9,6 +9,7 @@ mod opened;
 mod path;
 mod quick;
 mod settings;
+mod shade;
 mod tiles;
 mod turned;
 mod under;
