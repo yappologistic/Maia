@@ -134,13 +134,13 @@ pub fn page(path: &Path, side: u32, cancel: &Cancel) -> Option<Picture> {
         };
         // SAFETY: the object has this method, which takes a request and a block. The block is laid
         // out as the system wants it and lives while the method runs; what it keeps is a copy.
-        let _: () = unsafe {
-            msg_send![
+        unsafe {
+            let _: () = msg_send![
                 &*maker,
                 generateBestRepresentationForRequest: &*request,
                 completionHandler: &raw const block
-            ]
-        };
+            ];
+        }
         let end = Instant::now() + PATIENCE;
         loop {
             match told.recv_timeout(GLANCE) {
