@@ -91,6 +91,16 @@ pub fn space(path: &Path) -> Option<(u64, u64)> {
     system::space(path).ok()
 }
 
+/// The same with what the system would clear away for somebody who needs the room, which Finder
+/// counts as available: caches, and what is kept in iCloud too. `None` where the system does not
+/// say, which it does on macOS alone. It may take a moment.
+pub fn space_with_clearable(path: &Path) -> Option<(u64, u64)> {
+    let (all, free) = space(path)?;
+    let more = system::clearable(path)?;
+    // For a disk that has nothing to clear it says none at all.
+    Some((all, more.clamp(free.min(all), all)))
+}
+
 /// The mounts written in the file at `table` as Linux lists its own, for made-up ones too.
 pub fn written(table: &Path) -> Vec<Mount> {
     let text = crate::files::read_start(table, table::LONGEST).unwrap_or_default();
@@ -117,6 +127,9 @@ mod tests {
         let (all, free) = space(&here).unwrap();
         assert!(all > 0 && all >= free);
         assert_eq!(space(&here.join("none/at/all")), None);
+        if let Some((same, more)) = space_with_clearable(&here) {
+            assert!(same == all && more > 0 && more <= all);
+        }
         let file = std::env::current_exe().unwrap();
         assert!(space(&file).is_some(), "a file is on a drive too");
     }

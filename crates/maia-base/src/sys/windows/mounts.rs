@@ -117,3 +117,8 @@ pub(crate) fn turns(mount: &Mount) -> bool {
     };
     asked.is_ok() && answer.IncursSeekPenalty != 0
 }
+
+/// Nothing is said of what could be cleared away.
+pub(crate) fn clearable(_: &Path) -> Option<u64> {
+    None
+}

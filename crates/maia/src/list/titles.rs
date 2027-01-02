@@ -17,7 +17,7 @@ use crate::tab::Tab;
 /// How high the line between two titles is.
 const MAC_LINE: f32 = 19.0;
 /// Between the box of the arrow that says the order and the line after it.
-const MAC_ARROW_END: f32 = 4.75;
+const MAC_ARROW_END: f32 = 7.75;
 
 /// The line of titles: a press orders by one, a drag at its end makes it wider. When they are
 /// wider than the panel they move with the rows.
@@ -74,7 +74,7 @@ fn order_sign(look: &Look, is_down: bool) -> El {
         } else {
             &icons::CHEVRON_UP_MEDIUM
         };
-        return rune::icon(sign, 10.6).color(c.quiet);
+        return rune::icon(sign, 7.6).color(c.quiet);
     }
     if !look.is_windows() {
         let sign = if is_down {

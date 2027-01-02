@@ -212,6 +212,7 @@ const VIEW: &[Entry] = &[
     Rule,
     Either(Command::ToggleSidebar, ["Show Sidebar", "Hide Sidebar"]),
     Either(Command::ToggleInspector, ["Show Preview", "Hide Preview"]),
+    Do(Command::QuickLook),
     Either(Command::TerminalPanel, ["Show Terminal", "Hide Terminal"]),
     More(
         "Preview",

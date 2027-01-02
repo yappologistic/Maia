@@ -3,10 +3,13 @@
 use maia_base::can;
 use maia_base::words::BIN;
 use maia_config::Command;
+use maia_desktop::appearance::Scheme;
 use rune::PointerButton;
 
 use super::Stage;
-use crate::sidebar::Mark;
+use crate::scenes::manner::put_on_mac;
+use crate::sidebar::parts::{Goal, parts};
+use crate::sidebar::{Mark, Place};
 
 /// A window with folders, two of them and a missing one bookmarked.
 fn stage() -> Stage {
@@ -293,10 +296,9 @@ fn the_wheel_opens_places_behind_whatever_it_does_to_items() {
     stage.press_with(&work, PointerButton::Middle);
     assert_eq!(paths(&mut stage), [home.clone(), stage.path("Work")]);
     assert_eq!(stage.app().tab().path, home);
-    stage.app().go_to_goal(
-        &crate::sidebar::parts::Goal::Timeline,
-        crate::sidebar::parts::Open::Aside,
-    );
+    stage
+        .app()
+        .go_to_goal(&Goal::Timeline, crate::sidebar::parts::Open::Aside);
     stage.rest();
     let app = stage.app();
     assert_eq!((app.panels.count(), app.panels.now().tabs().len()), (1, 3));
@@ -331,4 +333,54 @@ fn a_menu_of_something_else_leaves_the_sidebar_alone() {
     stage.press("escape");
     stage.run(Command::MainMenu);
     assert_eq!(row(&stage), None);
+}
+
+/// Where every row leads, from the top, with what it is called.
+fn rows(stage: &mut Stage) -> Vec<(&'static str, Vec<(String, Goal)>)> {
+    let parts = parts(stage.app()).into_iter();
+    let named = |part: crate::sidebar::parts::Part<'_>| {
+        let spots = part.spots.into_iter();
+        (
+            part.name,
+            spots.map(|spot| (spot.name, spot.goal)).collect(),
+        )
+    };
+    parts.map(named).collect()
+}
+
+/// The style of macOS has the order and the names of Finder, and every place that the others have:
+/// none is lost and none stands there twice.
+#[test]
+fn the_style_of_macos_has_the_same_places_in_the_order_of_finder() {
+    let mut stage = stage();
+    stage.app().sidebar.beside = vec![Place {
+        name: "Applications".into(),
+        path: "/Applications".into(),
+        icon: &maia_ui::icons::APPLICATIONS,
+    }];
+    let all = |rows: Vec<(&'static str, Vec<(String, Goal)>)>| -> Vec<Goal> {
+        let rows = rows.into_iter().flat_map(|(_, rows)| rows);
+        rows.map(|(_, goal)| goal).collect()
+    };
+    let usual = all(rows(&mut stage));
+    assert!(!usual.contains(&Goal::Path("/Applications".into())));
+    put_on_mac(stage.app(), Scheme::Light, false);
+    let named = rows(&mut stage);
+    let heads: Vec<_> = named.iter().map(|(name, _)| *name).collect();
+    assert_eq!(heads[..3], ["", "Favorites", "Locations"]);
+    let names =
+        |at: usize| -> Vec<&str> { named[at].1.iter().map(|(name, _)| name.as_str()).collect() };
+    assert_eq!(names(0), ["Recents"]);
+    assert_eq!(names(1)[0], "Applications");
+    assert!(names(1).ends_with(&["Work", "Letters", "gone"]));
+    let home = stage.app().engines.around.folders.home.clone();
+    let own = home.file_name().unwrap().to_string_lossy().into_owned();
+    assert_eq!(names(2)[0], own);
+    assert_eq!(names(2).last(), Some(&BIN));
+    let mac = all(named.clone());
+    for goal in &usual {
+        let count = |of: &[Goal]| of.iter().filter(|it| *it == goal).count();
+        assert_eq!(count(&mac), count(&usual), "{goal:?}");
+    }
+    assert_eq!(mac.len(), usual.len() + 1);
 }

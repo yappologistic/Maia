@@ -13,6 +13,7 @@ mod programs;
 pub mod window;
 
 pub use changes::Changes;
+pub(crate) use drives::clearable;
 pub use drives::{letters, volumes};
 pub use look::{look, set_wallpaper};
 pub use programs::programs_for;
@@ -39,7 +40,7 @@ pub(crate) fn workspace() -> Option<Retained<AnyObject>> {
     unsafe { msg_send![class, sharedWorkspace] }
 }
 
-fn url_of(path: &Path) -> Option<Retained<NSURL>> {
+pub(crate) fn url_of(path: &Path) -> Option<Retained<NSURL>> {
     let path = path.to_str()?;
     Some(NSURL::fileURLWithPath(&NSString::from_str(path)))
 }

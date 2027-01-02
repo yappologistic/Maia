@@ -27,6 +27,7 @@ mod page;
 pub mod paper;
 mod picture;
 pub mod pictures;
+mod quick;
 mod readme;
 mod shaped;
 mod show;

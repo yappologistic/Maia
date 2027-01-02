@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub(crate) use super::super::unix::mounts::space;
+pub(crate) use super::desktop::clearable;
 use crate::mounts::Mount;
 use crate::tool::Tool;
 

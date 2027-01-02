@@ -53,6 +53,15 @@ pub fn runtime_dir() -> Option<PathBuf> {
         .or_else(places::runtime)
 }
 
+/// What the sidebar of Finder has besides the folders everyone has, and what it calls that, in the
+/// home folder `home`: the programs and iCloud Drive, those that are there. None on other systems.
+/// Reads the disk.
+pub fn beside_known(home: &Path) -> Vec<(&'static str, PathBuf)> {
+    let mut all = places::beside_known(home);
+    all.retain(|(_, path)| path.is_dir());
+    all
+}
+
 /// Where programs of this person's own are installed. The specification gives it no variable.
 pub fn bin_home() -> PathBuf {
     home().join(".local/bin")

@@ -49,12 +49,18 @@ pub fn read(app: &App, paths: &[PathBuf]) -> Receiver<Facts> {
     let paths = paths.to_vec();
     let catalogue = std::sync::Arc::clone(&app.engines.catalogue);
     let knowledge = std::sync::Arc::clone(&app.engines.knowledge);
+    // As much as the foot of the window says.
+    let with_clearable = app.look.is_mac();
+    let room = move |path: &Path| {
+        let all = with_clearable.then(|| mounts::space_with_clearable(path));
+        all.flatten().or_else(|| mounts::space(path))
+    };
     app.engines.long_errand(move || {
         let mut facts = Facts {
             items: paths.iter().filter_map(|path| item(path)).collect(),
             room: paths
                 .first()
-                .and_then(|first| mounts::space(first))
+                .and_then(|first| room(first))
                 .map(|(total, free)| [total, free]),
             ..Facts::default()
         };

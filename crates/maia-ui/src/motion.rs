@@ -225,6 +225,15 @@ impl Look {
             .transition_opacity_motion(fading(), self.closing())
     }
 
+    /// `el`, a panel over the window that shows one thing after the other: it comes as a dialog does,
+    /// and goes on to the size that the next one has.
+    pub fn looks(&self, el: El) -> El {
+        if !self.smooth {
+            return el;
+        }
+        self.grows(el).frame_motion(self.moving())
+    }
+
     /// `el`, whose own place is another one now and then: it goes there. What is in it lies as it
     /// will at the end from the start.
     pub fn moves(&self, el: El) -> El {
