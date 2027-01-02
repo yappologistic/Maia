@@ -276,7 +276,8 @@ impl Frame {
         };
         // What is taken hold of is wider than the line, and ends where the two parts do.
         let grip = grip.min(long);
-        let held = (start + one + (gap - grip) / 2.0).clamp(start, start + long - grip);
+        let held =
+            (start + one + (gap - grip) / 2.0).clamp(start, (start + long - grip).max(start));
         self.dividers.push(Divider {
             way: way.clone(),
             rect: part(held, grip),
@@ -335,6 +336,22 @@ mod tests {
         assert_eq!(frame.dividers.len(), 2);
         assert_eq!(frame.dividers[1].way, [true]);
         assert!(frame.dividers[1].stacked);
+    }
+
+    /// The line between two parts that have no room is where they are: what is at the end less what
+    /// it is wide need not be at the start, in numbers with a comma.
+    #[test]
+    fn parts_without_room_have_a_line_too() {
+        let mut tree = Tree::Leaf(0);
+        for new in 1..40 {
+            tree.split(new - 1, new, Edge::Right);
+        }
+        for step in 0..40_000_u16 {
+            let wide = 400.0 + f32::from(step) * 0.007;
+            let side = 150.0 + f32::from(step) * 0.003;
+            let frame = Frame::new((wide, 300.0), Some(side), None, &tree);
+            assert_eq!(frame.dividers.len(), 39);
+        }
     }
 
     /// What a window in the style of macOS is made of, of any size and in any order.
