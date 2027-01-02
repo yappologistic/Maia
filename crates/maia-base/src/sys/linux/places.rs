@@ -88,6 +88,11 @@ pub(crate) fn needed() -> Vec<PathBuf> {
     .to_vec()
 }
 
+/// What the sidebar of the system's file manager has besides the folders everyone has.
+pub(crate) fn beside_known(_home: &Path) -> Vec<(&'static str, PathBuf)> {
+    Vec::new()
+}
+
 /// Where programs are besides `PATH`.
 pub(crate) fn more_programs() -> Vec<PathBuf> {
     Vec::new()

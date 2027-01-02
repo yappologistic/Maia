@@ -119,10 +119,23 @@ impl App {
         self.volume_at(path).map(|volume| volume.name.clone())
     }
 
-    /// What a place is called: "Home", "Downloads", the name of its folder.
+    /// What a place is called: "Home", "Downloads", the name of its folder. The style of macOS has
+    /// the folder's own name for the home folder and for those in it, as Finder does.
     pub fn name_of_path(&self, path: &Path) -> String {
-        let place = self.sidebar.places.iter().find(|place| place.path == path);
-        if let Some(place) = place {
+        let around = &self.engines.around;
+        if let Some(place) = self.sidebar.places.iter().find(|it| it.path == path) {
+            let is_own = self.look.is_mac()
+                && path.starts_with(&around.folders.home)
+                && path != around.bin.front();
+            return if is_own {
+                let name = path.file_name();
+                name.map_or_else(|| place.name.clone(), maia_base::names::shown)
+            } else {
+                place.name.clone()
+            };
+        }
+        let mut beside = self.sidebar.beside.iter().filter(|_| self.look.is_mac());
+        if let Some(place) = beside.find(|it| it.path == path) {
             return place.name.clone();
         }
         if let Some(name) = self.name_before(path).or_else(|| self.name_of_disk(path)) {
