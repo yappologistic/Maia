@@ -631,6 +631,7 @@ impl App {
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         let seconds = (clock - self.polled).clamp(0.0, 0.1) as f32;
         self.polled = clock;
+        let was_asking = self.over.dialog.is_some();
         let mut changed = self.poll_watch();
         self.engines.totals.poll();
         let learned = self.engines.knowledge.generation();
@@ -697,6 +698,10 @@ impl App {
         // After all that takes answers in.
         changed |= self.poll_quit(tx);
         self.poll_menu_bar(clock, tx);
+        if self.look.smooth && !was_asking && self.over.dialog.is_some() {
+            // It was asked for a moment ago and had to look first. Rune would have it there at once.
+            tx.animated();
+        }
         changed
     }
 
