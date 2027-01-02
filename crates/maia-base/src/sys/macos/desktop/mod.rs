@@ -13,6 +13,7 @@ mod programs;
 pub mod window;
 
 pub use changes::Changes;
+pub(crate) use drives::clearable;
 pub use drives::{letters, volumes};
 pub use look::{look, set_wallpaper};
 pub use programs::programs_for;

@@ -157,6 +157,8 @@ struct Known {
     asked: Mutex<HashSet<PathBuf>>,
     /// An answer came after it was waited for.
     late: AtomicBool,
+    /// Whether what macOS could clear away counts as free, as it does for Finder.
+    with_clearable: AtomicBool,
     wake: Wake,
 }
 
@@ -170,6 +172,7 @@ impl Rooms {
             shares: Mutex::default(),
             asked: Mutex::default(),
             late: AtomicBool::new(false),
+            with_clearable: AtomicBool::new(false),
             wake,
         }))
     }
@@ -182,7 +185,9 @@ impl Rooms {
         }
         let ask = |path: &Path| mounts::space(path).map(|(total, free)| [total, free]);
         if !is_share {
-            return ask(path);
+            let counts = self.0.with_clearable.load(Ordering::Relaxed);
+            let room = counts.then(|| mounts::space_with_clearable(path)).flatten();
+            return room.map_or_else(|| ask(path), |(total, free)| Some([total, free]));
         }
         if lock(&self.0.asked).insert(path.to_owned()) {
             let (known, path) = (Arc::clone(&self.0), path.to_owned());
@@ -201,6 +206,11 @@ impl Rooms {
             let _ = answer.recv_timeout(PATIENCE);
         }
         lock(&self.0.shares).get(path).copied()
+    }
+
+    /// From now on free is what Finder calls available, or what is free now.
+    pub fn count_clearable(&self, counts: bool) {
+        self.0.with_clearable.store(counts, Ordering::Relaxed);
     }
 
     /// Whether a share has answered since this was asked last, too late to be shown.
