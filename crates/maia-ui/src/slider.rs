@@ -185,10 +185,10 @@ impl<'a> Slider<'a> {
             })
             .child(way_of(
                 bar(0.0, width),
-                if is_mac {
-                    look.mac_track()
-                } else {
-                    c.faint.mix(c.sheet, 0.45)
+                match look.style {
+                    Style::Mac => look.mac_track(),
+                    Style::Windows => maia_theme::seen(look.to_be_found(), c.sheet),
+                    Style::Own => c.faint.mix(c.sheet, 0.45),
                 },
             ))
             .child(way_of(

@@ -61,14 +61,19 @@ fn check_of(look: &Look, on: bool, some: bool, side: f32) -> El {
     } else {
         look.corner(4.5)
     };
+    let (empty, line) = if look.is_windows() {
+        (look.hollow(), look.to_be_found())
+    } else {
+        (c.sheet, c.faint)
+    };
     let sign = filled.then(|| look.ticks(rune::icon(sign, 12.0).color(c.on_accent)));
     rune::row()
         .mount_whole()
         .size(side, side)
         .center()
         .radius(corner)
-        .fill(if filled { c.accent } else { c.sheet })
-        .border(1.0, if filled { c.accent } else { c.faint })
+        .fill(if filled { c.accent } else { empty })
+        .border(1.0, if filled { c.accent } else { line })
         .children(sign)
 }
 
@@ -97,7 +102,7 @@ pub fn switch<S: 'static>(
     // On a dark ground a knob darker than its track looks like a hole.
     let (ground, knob) = match (on, c.dark) {
         (true, _) if is_windows => (c.accent, c.on_accent),
-        (false, _) if is_windows => (c.ink.alpha(0.03), c.quiet),
+        (false, _) if is_windows => (look.hollow(), c.quiet),
         (true, true) => (c.accent, c.sheet),
         (true, false) => (c.accent, c.on_accent),
         (false, false) => (c.faint.mix(c.sheet, 0.35), c.sheet),
@@ -147,7 +152,9 @@ pub fn switch<S: 'static>(
             let [hover, _] = look.touched(ground).unwrap_or([ground; 2]);
             track.group_fill(hover)
         }
-        (true, false) => track.border(1.0, c.quiet).group_fill(c.ink.alpha(0.08)),
+        (true, false) => track
+            .border(1.0, look.to_be_found())
+            .group_fill(c.ink.alpha(0.06)),
     };
     let whole = rune::el()
         .key(key.into())

@@ -5,7 +5,7 @@
 
 use std::f32::consts::PI;
 
-use rune::{Color, El, TextStyle};
+use rune::{Color, El, Shadow, TextStyle};
 
 use crate::dots::Dots;
 use crate::look::Look;
@@ -192,12 +192,12 @@ impl Look {
         }
         let c = &self.colors;
         let stands_out = maia_theme::contrast(ground, c.raised) > STANDS_OUT;
-        let (to, shares) = match (stands_out, c.dark) {
-            (true, _) => (c.raised, [0.08, 0.16]),
-            (false, true) => (c.ink, [0.05, 0.025]),
-            (false, false) => (c.ink, [0.025, 0.05]),
+        let ways = match (stands_out, c.dark) {
+            (true, _) => [(c.sheet, 0.1), (c.sheet, 0.2)],
+            (false, true) => [(c.ink, 0.03), (c.sheet, 0.5)],
+            (false, false) => [(c.ink, 0.025); 2],
         };
-        Some(shares.map(|share| maia_theme::between(ground, to, share)))
+        Some(ways.map(|(to, share)| maia_theme::between(ground, to, share)))
     }
 
     /// The ground of the choice that holds among several in a row. It is lifted out of the
@@ -220,7 +220,30 @@ impl Look {
         match (self.is_windows(), c.dark) {
             (false, _) => c.field,
             (true, false) => c.raised,
-            (true, true) => maia_theme::between(c.raised, c.ink, 0.045),
+            (true, true) => maia_theme::between(c.raised, c.ink, 0.02),
+        }
+    }
+
+    /// The line around what can be pressed or typed in, in the manner of Windows.
+    fn shine(&self) -> Color {
+        let c = &self.colors;
+        c.ink.alpha(if c.dark { 0.015 } else { 0.08 })
+    }
+
+    /// The line around a box that is not ticked and a switch that is off, and the way of a slider that is
+    /// still to go: in the manner of Windows it is as strong as it has to be to be found.
+    pub(crate) fn to_be_found(&self) -> Color {
+        let c = &self.colors;
+        c.ink.alpha(if c.dark { 0.545 } else { 0.45 })
+    }
+
+    /// What is in such a box and such a switch: a little deeper than what they stand on.
+    pub(crate) fn hollow(&self) -> Color {
+        let c = &self.colors;
+        if c.dark {
+            Color::BLACK.alpha(0.1)
+        } else {
+            c.ink.alpha(0.025)
         }
     }
 
@@ -232,12 +255,17 @@ impl Look {
         if !self.is_windows() {
             return self.outlined(el);
         }
-        let (around, below) = if c.dark {
-            (c.ink.alpha(0.09), c.ink.alpha(0.055))
-        } else {
-            (c.ink.alpha(0.08), c.ink.alpha(0.2))
-        };
-        lit(el, around, below)
+        let around = self.shine();
+        if c.dark {
+            // It falls on the upper edge there, and hardly more than that is seen.
+            let above = c.ink.alpha(0.035);
+            return el.border_linear_gradient(
+                1.0,
+                PI,
+                [(0.0, above), (0.1, around), (1.0, around)],
+            );
+        }
+        lit(el, around, c.ink.alpha(0.2))
     }
 
     /// `el` with a line around it where the strongest contrast is wanted, and as it is elsewhere.
@@ -257,7 +285,7 @@ impl Look {
         if !self.is_windows() {
             return el;
         }
-        let below = if self.colors.dark { 0.14 } else { 0.35 };
+        let below = if self.colors.dark { 0.14 } else { 0.4 };
         lit(el, Color::WHITE.alpha(0.08), Color::BLACK.alpha(below))
     }
 
@@ -285,11 +313,32 @@ impl Look {
         })
     }
 
-    /// The shadow of what floats: a soft one from above, and hardly a line close to it.
-    pub(crate) fn lifted(&self, el: El) -> El {
-        let shadow = self.colors.shadow;
-        el.shadow(1.0, 3.0, shadow.alpha(shadow.a * 0.4))
-            .shadow(8.0, 24.0, shadow)
+    /// The dark line and the shadow around what floats in the manner of Windows, where `corner` tells how high
+    /// it does: a dialog, a menu, or something small such as a tooltip. They are as they were measured
+    /// there. The line lies beside the thing and not on it.
+    pub(crate) fn lifted(&self, corner: f32) -> Vec<Shadow> {
+        let dark = self.colors.dark;
+        let shade = |y: f32, blur: f32, [light, night]: [f32; 2]| Shadow {
+            y: self.seen(y),
+            blur: self.seen(blur),
+            color: Color::BLACK.alpha(if dark { night } else { light }),
+            ..Shadow::default()
+        };
+        let line = Shadow {
+            spread: self.seen(1.0),
+            ..shade(0.0, 0.0, [0.06, 0.2])
+        };
+        if corner >= style::SHEET {
+            let [near, far] = [
+                shade(2.0, 14.0, [0.15, 0.37]),
+                shade(32.0, 43.0, [0.19, 0.37]),
+            ];
+            vec![line, near, far]
+        } else if corner > style::CONTROL {
+            vec![line, shade(8.0, 11.0, [0.14, 0.26])]
+        } else {
+            vec![line, shade(4.0, 5.5, [0.14, 0.26])]
+        }
     }
 
     /// `field`, a frame to type in. While the element `input` in it has the keyboard, it has a
@@ -331,7 +380,7 @@ impl Look {
             .focus_ring_radius(0.0)
             .inert()
             .a11y_hidden();
-        lit(field.fill(ground), own(c.ink.alpha(0.08)), below).child(line)
+        lit(field.fill(ground), own(self.shine()), below).child(line)
     }
 
     /// The ground of a field, for what is in one and has a ground of its own under the pointer.
@@ -364,7 +413,7 @@ impl Look {
         if self.is_mac() {
             mac::framed(el, self.mac_frame())
         } else if self.is_windows() {
-            lit(el, c.ink.alpha(0.08), self.field_foot())
+            lit(el, self.shine(), self.field_foot())
         } else {
             el.border(1.0, c.line)
         }
@@ -373,7 +422,7 @@ impl Look {
     /// The line below a field that nobody types in.
     fn field_foot(&self) -> Color {
         let c = &self.colors;
-        c.ink.alpha(if c.dark { 0.5 } else { 0.42 })
+        c.ink.alpha(if c.dark { 0.52 } else { 0.5 })
     }
 }
 
@@ -433,6 +482,62 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// What is seen of controls on the machines they were measured on: the ground of the page, a button at
+    /// rest, under the pointer and pressed, and the line of a box that is not ticked.
+    const MEASURED: [(&str, [u32; 5]); 2] = [
+        (
+            maia_theme::OF_WINDOWS.0,
+            [0xf9f9f9, 0xfdfdfd, 0xf9f9f9, 0xf9f9f9, 0x898989],
+        ),
+        (
+            maia_theme::OF_WINDOWS.1,
+            [0x272727, 0x343434, 0x3a3a3a, 0x2e2e2e, 0x9c9c9c],
+        ),
+    ];
+
+    #[test]
+    fn controls_are_as_light_as_those_of_windows() {
+        for (id, [page, rest, over, held, line]) in MEASURED {
+            let look = Look {
+                style: Style::Windows,
+                ..Look::new(maia_theme::by_id(id).colors())
+            };
+            let light = |color: Color| color.premul_srgb(1.0)[0] * 255.0;
+            let of = |color: u32| (color & 0xff) as f32;
+            let [over_it, held_it] = look.touched(look.standard()).expect("it has a say");
+            let seen = [
+                (look.colors.sheet, page),
+                (look.standard(), rest),
+                (over_it, over),
+                (held_it, held),
+                (
+                    maia_theme::seen(look.to_be_found(), look.colors.sheet),
+                    line,
+                ),
+            ];
+            for (at, (ours, theirs)) in seen.into_iter().enumerate() {
+                let off = light(ours) - of(theirs);
+                assert!(off.abs() <= 5.0, "{id}, {at}: {off}");
+            }
+        }
+    }
+
+    /// What floats higher has a larger shadow, and every one has its line beside it and not on it.
+    #[test]
+    fn what_floats_higher_has_more_of_a_shadow() {
+        let [_, windows] = looks();
+        let all = [style::CONTROL, style::MENU, style::SHEET].map(|it| windows.lifted(it));
+        for shadows in &all {
+            let [line, ..] = shadows[..] else {
+                panic!("there is a line")
+            };
+            assert!((line.spread * windows.style.scale() - 1.0).abs() < 1e-5);
+            assert_eq!((line.y, line.blur), (0.0, 0.0));
+        }
+        let deep = all.map(|shadows| shadows.iter().map(|it| it.y).fold(0.0, f32::max));
+        assert!(deep.is_sorted_by(|low, high| low < high), "{deep:?}");
     }
 
     #[test]
