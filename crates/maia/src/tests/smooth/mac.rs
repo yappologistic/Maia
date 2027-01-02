@@ -153,7 +153,8 @@ fn a_sheet_comes_down_and_an_alert_grows() {
         }
         all
     };
-    does(&mut stage, Command::ConnectServer);
+    stage.click(&stage.item("a.txt"));
+    does(&mut stage, Command::BatchRename);
     let sheet = first(&mut stage, "dialog");
     assert!(
         sheet.iter().all(|(scale, ..)| (scale - 1.0).abs() < 1e-4),
