@@ -456,17 +456,12 @@ impl Soft {
         let x = Look::bent(x + left, bent, self.step, self.width);
         let (first, second) = (usize::from(x.first), usize::from(x.second));
         let (right, down) = (u32::from(x.share), u32::from(rows.share));
-        let [one, two] = [rows.above, rows.below].map(|row| (one(row, first), one(row, second)));
+        let beside = |row: &[Fine]| one(row, first).into_iter().zip(one(row, second));
+        let along = |(a, b): (u16, u16)| u32::from(a) * (256 - right) + u32::from(b) * right;
         let mut out = [0; 4];
-        for (i, out) in out.iter_mut().enumerate() {
-            let along =
-                |(a, b): (Fine, Fine)| u32::from(a[i]) * (256 - right) + u32::from(b[i]) * right;
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "an average of such numbers"
-            )]
-            let mixed = ((along(one) * (256 - down) + along(two) * down) >> 16) as u16;
-            *out = mixed;
+        let parts = beside(rows.above).zip(beside(rows.below));
+        for (out, (above, below)) in out.iter_mut().zip(parts) {
+            *out = ((along(above) * (256 - down) + along(below) * down) >> 16) as u16;
         }
         out
     }

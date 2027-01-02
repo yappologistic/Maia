@@ -169,7 +169,7 @@ fn less_transparency_in_a_window_behind_is_as_bright_as_on_macos() {
 }
 
 /// A row of numbers that looks like chance and is the same every time.
-struct Dice(u64);
+pub(crate) struct Dice(pub u64);
 
 impl Dice {
     fn roll(&mut self, below: u64) -> u64 {
@@ -179,7 +179,7 @@ impl Dice {
         self.0 % below
     }
 
-    fn whole(&mut self, below: usize) -> usize {
+    pub(crate) fn whole(&mut self, below: usize) -> usize {
         self.roll(below as u64) as usize
     }
 }
@@ -252,7 +252,6 @@ fn around(dark: bool) -> crate::Environment {
 /// Text on glass reads over whatever colour lies behind it.
 #[test]
 fn ink_reads_on_glass_over_every_colour() {
-    let levels = [0, 128, 255];
     for (dark, wishes) in [false, true]
         .into_iter()
         .flat_map(|d| (0..8).map(move |w| (d, w)))
@@ -269,15 +268,24 @@ fn ink_reads_on_glass_over_every_colour() {
             ..look(dark)
         };
         for (width, height) in [(80, 72), (160, 160), (200, 200)] {
-            for color in 0..27 {
-                let ground = [color / 9, color / 3 % 3, color % 3].map(|i: usize| levels[i]);
-                let glass = middle(look, [width, height], ground);
-                let contrast = contrast(ink, glass);
-                assert!(
-                    contrast >= 4.5,
-                    "{look:?}, {height} high, over {ground:?}: {contrast:.2}"
-                );
-            }
+            // The formula says over which of 729 colours it is the hardest, and that one is painted
+            let tone = look.material(height as f32 / 2.0).tone;
+            let hard = |ground: [u8; 3]| {
+                let color = ground.map(|c| f32::from(c) / 255.0);
+                let glass = tone.over(color, color);
+                contrast(ink, glass.map(|c| (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8))
+            };
+            let worst = (0..729)
+                .map(|color| {
+                    [color / 81, color / 9 % 9, color % 9].map(|c: u32| (c * 255 / 8) as u8)
+                })
+                .min_by(|one, other| hard(*one).total_cmp(&hard(*other)))
+                .unwrap();
+            let painted = contrast(ink, middle(look, [width, height], worst));
+            assert!(
+                hard(worst) >= 4.5 && painted >= 4.5,
+                "{look:?}, {height} high, over {worst:?}: {painted:.2}"
+            );
         }
     }
 }
