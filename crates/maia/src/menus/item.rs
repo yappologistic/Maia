@@ -182,7 +182,7 @@ impl App {
             lines.more("Open With", Some(&icons::EXTERNAL_LINK), self.programs());
         }
         if self.can(Command::QuickLook) {
-            lines.offer(self, Command::QuickLook, None);
+            lines.offer(self, Command::QuickLook, Some(&icons::EYE));
         }
         let inner = self.named_lines(&OPEN_IN, true);
         lines

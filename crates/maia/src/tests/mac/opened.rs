@@ -62,3 +62,25 @@ fn the_branches_hang_on_something_that_is_there() {
         );
     }
 }
+
+#[test]
+fn the_tab_in_front_is_as_far_inside_the_bar_as_in_finder() {
+    let mut stage = styled((900.0, 500.0), &["a.txt"]);
+    for _ in 0..2 {
+        stage.run(Command::NewTab);
+    }
+    let panel = stage.window.state.panels.active();
+    let tabs = stage.app().panels.now().tabs().iter();
+    let tabs: Vec<_> = tabs.map(|tab| format!("tab/{}", tab.id)).collect();
+    let bar = stage.rect(&format!("tabs/{panel}"));
+    let [first, last] = [tabs.first(), tabs.last()].map(|key| stage.rect(key.unwrap()));
+    let edges = [
+        first[0] - bar[0],
+        first[1] - bar[1],
+        bar[0] + bar[2] - last[0] - last[2],
+        bar[1] + bar[3] - last[1] - last[3],
+    ];
+    assert!(edges.iter().all(|it| (it - 2.0).abs() < 0.3), "{edges:?}");
+    let [x, _, wide, high] = stage.rect(&format!("new-tab/{panel}"));
+    assert_eq!([x - bar[0] - bar[2], wide, high], [4.0, 28.0, 28.0]);
+}

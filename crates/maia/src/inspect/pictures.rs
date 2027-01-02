@@ -153,7 +153,7 @@ const ENDING: usize = 24;
 
 /// The ending of `name` in small letters, without the dot; empty when there is none that could say
 /// a kind.
-fn ending(name: &str) -> String {
+pub(super) fn ending(name: &str) -> String {
     let end = name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty());
     let end = end.map_or("", |(_, end)| end);
     let is_one = end.len() <= ENDING && !end.contains(char::is_whitespace);
