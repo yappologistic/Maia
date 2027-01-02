@@ -93,7 +93,7 @@ fn in_a_narrow_window_folders_on_the_way_are_their_signs_alone() {
 
 #[test]
 fn the_words_at_the_foot_count_everything_together_as_finder_does() {
-    let mut stage = styled((900.0, 500.0), &["a.txt", "b.png", "c.mp3"]);
+    let mut stage = styled((900.0, 500.0), &["a.txt", "b.png", "c.mp3", ".hidden"]);
     std::fs::create_dir(stage.path("Work")).unwrap();
     for (folder, count) in [("Work", "0 items"), ("", "4 items")] {
         stage.go(folder);
@@ -102,6 +102,7 @@ fn the_words_at_the_foot_count_everything_together_as_finder_does() {
         let said = elements.iter().find(|el| el.key.as_ref() == Some(&key));
         let said = said.and_then(|el| el.text.clone()).unwrap_or_default();
         assert!(said.starts_with(count), "{said}");
-        assert!(!said.contains(" in files"), "{said}");
+        let more = [" in files", "hidden"].iter().any(|it| said.contains(it));
+        assert!(!more, "{said}");
     }
 }

@@ -339,6 +339,10 @@ fn listed(app: &App, tab: &Tab) -> String {
         add(format!("{} in closed groups", say::number(folded as u64)));
     }
     if tab.view.hidden > 0 && tab.view.hidden >= filtered {
+        // Nearly every folder of macOS has something hidden, of which Finder does not speak.
+        if is_mac {
+            return words;
+        }
         add(format!("{} hidden", say::number(tab.view.hidden as u64)));
     } else if filtered > 0 {
         add(format!("{} filtered out", say::number(filtered as u64)));
