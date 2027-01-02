@@ -6,7 +6,6 @@ use std::cell::Cell;
 
 use maia_base::say;
 use maia_base::time::Room;
-use maia_config::Command;
 use maia_ui::{Look, icons, line, spinner, style};
 use rune::{El, Icon, TextStyle, Tx, WheelEvent};
 
@@ -146,8 +145,12 @@ impl App {
             _ if quick.whole => window.map(|side| (side - 2.0 * FREE).max(1.0)),
             Some((now, show)) if is_card(now, show) => size_for(None, CARD, window),
             Some((_, show)) => {
-                let own = show.as_a::<Picture>().and_then(Picture::own_size);
-                size_for(own, USUAL, window)
+                let picture = show.as_a::<Picture>();
+                let own = picture.and_then(Picture::own_size);
+                // How large a picture is shows once it was drawn. Until then the panel stays as it is.
+                let is_known = picture.is_none() || own.is_some();
+                let usual = if is_known { USUAL } else { quick.last.get() };
+                size_for(own, usual, window)
             }
             None => size_for(None, quick.last.get(), window),
         };
@@ -227,6 +230,7 @@ impl App {
                 Some(program) => format!("Open with {program}"),
                 None => "Open".to_owned(),
             };
+            let path = now.subject.path.clone();
             let button = rune::row()
                 .key("quick/open")
                 .h(OPENS)
@@ -235,11 +239,16 @@ impl App {
                 .radius(look.corner(OPENS / 2.0))
                 .role("button")
                 .child(line(words, style::TEXT, c.ink));
-            look.answers(button, Some(c.ink.alpha(0.1)))
-                .on_press(|app: &mut Self, tx: &mut Tx| {
+            look.answers(button, Some(c.ink.alpha(0.1))).on_press(
+                move |app: &mut Self, tx: &mut Tx| {
                     app.close_quick_look();
-                    app.run(Command::Activate, tx);
-                })
+                    // What was shown, whatever is chosen with it.
+                    let id = app.panels.active();
+                    if let Some(item) = app.tab().listing.find([path.as_path()]).first().copied() {
+                        app.item_activated(id, item, tx);
+                    }
+                },
+            )
         });
         rune::row()
             .w_full()

@@ -118,3 +118,75 @@ fn elsewhere_space_shows_it_beside_the_list() {
     stage.rest();
     assert_eq!(shown(&stage).as_deref(), Some("a.txt"));
 }
+
+/// What is large over the list is what the keys act on, and its button opens that alone.
+#[test]
+fn what_is_shown_is_what_is_meant() {
+    let meant = |stage: &mut Stage| {
+        let tab = stage.app().tab();
+        tab.paths(tab.meant())
+    };
+    let mut stage = styled((1000.0, 640.0), &FILES);
+    stage.run(Command::ViewTree);
+    let (a, c) = (stage.item("a.txt"), stage.item("c.txt"));
+    // The keyboard stays at one that was chosen and let go again.
+    stage.click(&a);
+    stage.hold("ctrl");
+    stage.click(&c);
+    stage.click(&c);
+    stage.hold("");
+    stage.rest();
+    assert_eq!(stage.chosen(), ["a.txt"]);
+    stage.press("space");
+    stage.rest();
+    assert_eq!(shown(&stage).as_deref(), Some("a.txt"));
+    assert_eq!(meant(&mut stage), [stage.path("a.txt")]);
+    stage.press("space");
+    // Of several it shows the one at the keyboard.
+    stage.click(&a);
+    stage.press("shift down");
+    stage.rest();
+    assert_eq!(stage.chosen(), ["a.txt", "b.txt"]);
+    stage.press("space");
+    stage.rest();
+    assert_eq!(shown(&stage).as_deref(), Some("b.txt"));
+    stage.app().saved.recents.clear();
+    stage.click("quick/open");
+    stage.rest();
+    assert_eq!(shown(&stage), None);
+    let b = stage.path("b.txt");
+    assert_eq!(stage.app().saved.recents, [b]);
+}
+
+/// From one picture to the next of the same size the panel stays as large as it is, also before the
+/// next one was drawn.
+#[test]
+fn it_keeps_its_size_from_picture_to_picture() {
+    let files = ["a.png", "b.png", "c.png"];
+    let mut stage = styled((1000.0, 800.0), &files);
+    let picture = maia_media::Pixels::new(300, 200, [40, 60, 30, 255].repeat(300 * 200)).unwrap();
+    let picture = maia_media::picture::encode_png(&picture, &[]).unwrap();
+    for name in files {
+        std::fs::write(stage.path(name), &picture).unwrap();
+    }
+    stage.run(Command::ViewTree);
+    stage.click(&stage.item("a.png"));
+    stage.press("space");
+    stage.rest();
+    let [_, _, wide, high] = stage.rect("quick");
+    assert!(wide < 400.0 && high < 300.0, "{wide} by {high}");
+    for name in ["b.png", "c.png"] {
+        stage.strike("down");
+        stage.soon(name, |stage| {
+            let [_, _, now, tall] = stage.rect("quick");
+            assert_eq!([now, tall], [wide, high]);
+            shown(stage).as_deref() == Some(name)
+        });
+        for _ in 0..20 {
+            stage.window.frame(1.0 / 60.0);
+            let [_, _, now, tall] = stage.rect("quick");
+            assert_eq!([now, tall], [wide, high]);
+        }
+        stage.rest();
+    }
+}
