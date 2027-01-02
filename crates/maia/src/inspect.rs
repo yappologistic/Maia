@@ -43,7 +43,7 @@ mod wait;
 pub use frame::beside;
 pub use pictures::time_of;
 pub use readme::card as readme;
-pub use signs::{ROW, plain_sign, sign_apart, sign_of, thumbnail};
+pub use signs::{ROW, mac_sheet, plain_sign, sign_apart, sign_of, thumbnail};
 pub use turn::Inspect;
 #[cfg(any(test, feature = "pictures"))]
 pub(crate) use viewing::Pointer;

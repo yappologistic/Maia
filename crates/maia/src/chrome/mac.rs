@@ -4,6 +4,7 @@
 
 mod bar;
 mod foot;
+mod shade;
 mod tabs;
 
 use maia_config::Command;
@@ -13,6 +14,7 @@ use rune::{Color, Cx, El, Icon, TextStyle, Titlebar, Tx};
 
 pub use bar::bar;
 pub use foot::{HIGH as FOOT, foot, size_key};
+pub use shade::Shade;
 pub use tabs::strip;
 
 use crate::app::App;
@@ -85,8 +87,9 @@ pub fn around(look: &Look) -> Environment {
 }
 
 /// `el` on a piece of glass that is round at its ends, as a group of the toolbar is.
-fn on_glass(look: &Look, el: El) -> El {
-    Glass::bar().on(el, around(look))
+fn on_glass(app: &App, el: El) -> El {
+    let glass = Glass::bar().over_dark(app.shade.share());
+    glass.on(el, around(&app.look))
 }
 
 /// The ink of what stands on the glass of a toolbar, and of what cannot be pressed there.

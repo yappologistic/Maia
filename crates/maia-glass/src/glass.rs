@@ -52,6 +52,8 @@ pub struct Glass {
     state: State,
     shadow: bool,
     bar: bool,
+    /// How much of its darkest shadow it throws, from 0, for a light ground, to 1.
+    dark: f32,
 }
 
 impl Glass {
@@ -62,6 +64,7 @@ impl Glass {
             state: State::Rest,
             shadow: true,
             bar: false,
+            dark: 0.0,
         }
     }
 
@@ -76,6 +79,15 @@ impl Glass {
         Self {
             bar: true,
             ..Self::regular()
+        }
+    }
+
+    /// The same where it lies over something dark: small glass in a light window throws a darker
+    /// shadow then. `share` goes from 0, all is as light as the window, to 1.
+    pub const fn over_dark(self, share: f32) -> Self {
+        Self {
+            dark: share.clamp(0.0, 1.0),
+            ..self
         }
     }
 
@@ -210,7 +222,8 @@ impl Glass {
     #[inline]
     fn falls(&self, dark: bool) -> Shadow {
         let share = match (self.shape, dark) {
-            (Shape::Capsule, _) => 0.046,
+            (Shape::Capsule, false) => 0.046 + (0.115 - 0.046) * self.dark,
+            (Shape::Capsule, true) => 0.046,
             (Shape::Corners(_), false) => 0.061,
             (Shape::Corners(_), true) => 0.106,
         };

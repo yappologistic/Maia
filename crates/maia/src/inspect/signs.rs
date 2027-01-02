@@ -154,17 +154,21 @@ fn mac_drawn([wide, high]: [f32; 2], size: f32, density: f32) -> [f32; 2] {
     [wide, high].map(|side| ((side * scale * density).round() / density).max(1.0))
 }
 
+/// How large a small picture is drawn in the middle of a square of `size` points in the style of
+/// macOS.
+pub fn mac_sheet(app: &App, thumbnail: &Thumbnail, size: f32) -> [f32; 2] {
+    if size > ROW && app.settings.thumb_fill {
+        return [size - mac_free(size) * 2.0; 2];
+    }
+    let sides = thumbnail.size.map(|side| side.max(1) as f32);
+    mac_drawn(sides, size, app.engines.pictures.density())
+}
+
 /// A small picture as Finder has it: a white sheet with a light line in it and a shadow, in the
 /// middle of its square.
 fn mac_picture(app: &App, thumbnail: &Thumbnail, kind: Kind, size: f32) -> El {
     let (look, pictures) = (&app.look, &app.engines.pictures);
-    let sides = thumbnail.size.map(|side| side.max(1) as f32);
-    let free = mac_free(size);
-    let [wide, high] = if size > ROW && app.settings.thumb_fill {
-        [size - free * 2.0; 2]
-    } else {
-        mac_drawn(sides, size, pictures.density())
-    };
+    let [wide, high] = mac_sheet(app, thumbnail, size);
     let pixels = pictures.textures.of(thumbnail.id, &thumbnail.pixels);
     // In rows there is no more of a shadow than a line.
     let [corner, down, blur] = match size {

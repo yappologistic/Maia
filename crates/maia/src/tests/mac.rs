@@ -7,6 +7,7 @@ mod list;
 mod opened;
 mod path;
 mod settings;
+mod shade;
 mod tiles;
 mod turned;
 mod under;

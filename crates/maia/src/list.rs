@@ -591,6 +591,15 @@ pub fn tells_what_is_seen(rows: El, panel: Id, tab: u64, laid: &Arc<Laid>) -> El
     })
 }
 
+/// How much light is missing under the toolbar where the list of `panel` goes on beneath it: 0 where
+/// all is white or nothing is there, 1 where all is black. Only small pictures count.
+pub fn dark_under(app: &App, panel: &Panel) -> f32 {
+    match panel.tab().mode() {
+        Mode::Tiles(size) => tiles::dark_under(app, panel, size),
+        _ => 0.0,
+    }
+}
+
 /// `el`, the viewport of the list in front in `panel`, keeps its place in the tab and has bars that
 /// show it.
 pub fn keeps_place(look: &Look, el: El, panel: &Panel, ways: Ways) -> El {
@@ -614,10 +623,13 @@ pub fn keeps_place(look: &Look, el: El, panel: &Panel, ways: Ways) -> El {
                     tab.across.snap([-at.offset[0], 0.0]);
                 }
             }
-            // Nothing drawn depends on it but the cards of a folder, which go back: the list moves
-            // by itself.
+            // Nothing drawn depends on it but the cards of a folder, which go back, and the shadow
+            // of the toolbar, which waits until the list stands still: the list moves by itself.
             app.inspect.hands.leave();
             app.ribbon_moved(on, &at);
+            if under > 0.0 {
+                app.shade.moved(tx);
+            }
             tx.live_only();
         });
     with_bars(look, el, ways, under)
