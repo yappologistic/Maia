@@ -1,4 +1,4 @@
-//! Lists to choose from in the style of macOS, in a window that is open.
+//! Lists to choose from in the styles of macOS and Windows, in a window that is open.
 
 use maia_ui::{LISTS, Look, Select, Style};
 use rune::{Cx, El, Env, Runtime};
@@ -29,10 +29,14 @@ fn view(shown: &Shown, _: &mut Cx<Shown>) -> El {
 /// 93 points and more away from its field.
 #[test]
 fn a_list_opens_over_its_field_whichever_holds() {
-    for at in 0..57 {
+    let styles = [
+        (Style::Mac, maia_theme::OF_MAC.0),
+        (Style::Windows, maia_theme::OF_WINDOWS.0),
+    ];
+    for (at, (style, theme)) in (0..57).flat_map(|at| styles.map(|it| (at, it))) {
         let look = Look {
-            style: Style::Mac,
-            ..Look::new(maia_theme::by_id(maia_theme::OF_MAC.0).colors())
+            style,
+            ..Look::new(maia_theme::by_id(theme).colors())
         };
         let mut window = Runtime::new(Shown { look, at }, view, (600.0, HIGH), Env::default());
         window.frame(0.1);
@@ -47,8 +51,14 @@ fn a_list_opens_over_its_field_whichever_holds() {
         let [_, top, _, tall] = rect("owner/list");
         assert!(
             top <= field && top + tall >= field + high,
-            "{at}: a list from {top} to {} for the field at {field}",
+            "{style:?}, {at}: a list from {top} to {} for the field at {field}",
             top + tall
         );
+        // The first ones are all in view, and there the name is right over the one in the field.
+        if at < 4 {
+            let [_, line, _, thick] = rect(&format!("owner/{at}"));
+            let off = (line + thick / 2.0) - (field + high / 2.0);
+            assert!(off.abs() < 0.6, "{style:?}, {at}: {off} beside");
+        }
     }
 }

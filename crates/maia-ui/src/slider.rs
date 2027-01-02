@@ -5,15 +5,15 @@ use std::rc::Rc;
 use rune::{Drag, El, Phase, Tx};
 
 use crate::look::Look;
+use crate::motion::{MOVES, swells};
 use crate::shape::Style;
 use crate::show::dot;
 
 /// The width of the knob, which is also how high a slider answers.
 const KNOB: f32 = 16.0;
-/// The dot in the middle of the knob of Windows.
-const DOT: f32 = 10.0;
-/// The same while the pointer is at the slider.
-const HELD: f32 = 13.0;
+/// The dot in the middle of the knob of Windows, as it is seen: at rest, while the pointer is at the slider
+/// and while it is held.
+const DOT: [f32; 3] = [10.3, 14.0, 8.5];
 /// How high it answers, so that a hand need not hit the knob.
 const HIGH: f32 = 28.0;
 
@@ -129,12 +129,21 @@ impl<'a> Slider<'a> {
                 } else {
                     c.raised
                 };
-                let dot = |wide: f32| {
-                    let inset = (knob_wide - wide) / 2.0;
-                    dot(c.accent, wide).pin(Some(inset), Some(inset), None, None)
-                };
-                let held = dot(HELD).group_opacity(0.0, 1.0);
-                knob.fill(ground).child(dot(DOT)).child(held)
+                let knob = knob.fill(ground);
+                let [rest, over, held] = DOT.map(|wide| look.seen(wide));
+                if look.smooth {
+                    let held = [held / over; 2];
+                    let dot = swells(dot(c.accent, rest), over / rest, held, 0.0, MOVES);
+                    let inset = (knob_wide - rest) / 2.0;
+                    knob.child(dot.pin(Some(inset), Some(inset), None, None))
+                } else {
+                    let dot = |wide: f32| {
+                        let inset = (knob_wide - wide) / 2.0;
+                        dot(c.accent, wide).pin(Some(inset), Some(inset), None, None)
+                    };
+                    let over = dot(over).group_opacity(0.0, 1.0);
+                    knob.child(dot(rest)).child(over)
+                }
             }
             (false, true) => knob.fill(c.ink),
             (false, false) => knob.fill(c.sheet),
@@ -143,7 +152,7 @@ impl<'a> Slider<'a> {
         let (pulled, stepped, jumped) = (Rc::clone(&set), Rc::clone(&set), set);
         let whole = rune::el().key(self.key).size(width, HIGH);
         let whole = if look.is_windows() {
-            whole.hover_group()
+            whole.hover_group().press_group()
         } else {
             whole
         };
@@ -176,10 +185,10 @@ impl<'a> Slider<'a> {
             })
             .child(way_of(
                 bar(0.0, width),
-                if is_mac {
-                    look.mac_track()
-                } else {
-                    c.faint.mix(c.sheet, 0.45)
+                match look.style {
+                    Style::Mac => look.mac_track(),
+                    Style::Windows => maia_theme::seen(look.to_be_found(), c.sheet),
+                    Style::Own => c.faint.mix(c.sheet, 0.45),
                 },
             ))
             .child(way_of(

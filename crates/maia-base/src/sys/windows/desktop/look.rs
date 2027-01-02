@@ -5,8 +5,13 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
+use windows::Win32::Graphics::Gdi::{
+    COLOR_HIGHLIGHT, COLOR_HOTLIGHT, COLOR_WINDOW, COLOR_WINDOWTEXT, GetSysColor,
+};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+use windows::Win32::System::Registry::{
+    HKEY_CURRENT_USER, REG_ROUTINE_FLAGS, RRF_RT_REG_BINARY, RRF_RT_REG_DWORD, RegGetValueW,
+};
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, SM_REMOTESESSION, SPI_GETHIGHCONTRAST, SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE,
@@ -22,15 +27,14 @@ use crate::sys::system::wide::{error, text};
 pub fn look() -> Look {
     const THEMES: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
     const FRAMES: PCWSTR = w!(r"Software\Microsoft\Windows\DWM");
-    // Red comes first in the bytes, the last one says how opaque it is.
-    let accent = number(FRAMES, w!("AccentColor")).map(|colour| {
-        let [red, green, blue, _] = colour.to_le_bytes();
-        [red, green, blue].map(|part| f32::from(part) / 255.0)
-    });
+    let accent = number(FRAMES, w!("AccentColor")).map(u32::to_le_bytes);
+    let high_contrast = high_contrast();
     Look {
         dark: number(THEMES, w!("AppsUseLightTheme")).map(|light| light == 0),
-        accent,
-        high_contrast: high_contrast(),
+        accent: accent.map(parts),
+        shades: accent.and_then(shades),
+        high_contrast,
+        contrast: high_contrast.then(contrast),
         // Where nothing is said of it, Windows has it on.
         translucent: number(THEMES, w!("EnableTransparency")) != Some(0)
             && !saves_battery()
@@ -67,25 +71,68 @@ fn is_remote() -> bool {
     unsafe { GetSystemMetrics(SM_REMOTESESSION) != 0 }
 }
 
+/// The parts of a colour from 0 to 1. Red comes first in the bytes, and the last one is none of them.
+fn parts([red, green, blue, _]: [u8; 4]) -> [f32; 3] {
+    [red, green, blue].map(|part| f32::from(part) / 255.0)
+}
+
+/// What Windows makes of the `accent` in light windows and in dark ones. It keeps eight shades from light to
+/// dark with the accent itself as the fourth. Where that is another one, they are old.
+fn shades(accent: [u8; 4]) -> Option<[[f32; 3]; 2]> {
+    const ACCENT: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent");
+    let all: [[u8; 4]; 8] = value(ACCENT, w!("AccentPalette"), RRF_RT_REG_BINARY)?;
+    let [_, lighter, _, itself, darker, ..] = all;
+    let is_it = itself
+        .iter()
+        .zip(&accent)
+        .take(3)
+        .all(|(one, other)| one == other);
+    is_it.then(|| [darker, lighter].map(parts))
+}
+
+/// The colours of the contrast theme that is on.
+fn contrast() -> [[f32; 3]; 4] {
+    [
+        COLOR_WINDOW,
+        COLOR_WINDOWTEXT,
+        COLOR_HIGHLIGHT,
+        COLOR_HOTLIGHT,
+    ]
+    .map(|which| {
+        // SAFETY: it takes a number and gives one.
+        parts(unsafe { GetSysColor(which) }.to_le_bytes())
+    })
+}
+
 /// A number among the settings of this person.
 fn number(key: PCWSTR, name: PCWSTR) -> Option<u32> {
-    let mut number = 0_u32;
-    let mut size = size_of::<u32>() as u32;
-    // SAFETY: both texts are constants with their end marked, and the number is written into a
-    // live local whose size goes with it.
+    value(key, name, RRF_RT_REG_DWORD)
+}
+
+/// What is set there for this person, when it is of that `kind` and as long as what is asked for.
+fn value<T: Plain>(key: PCWSTR, name: PCWSTR, kind: REG_ROUTINE_FLAGS) -> Option<T> {
+    let mut value = T::default();
+    let mut size = size_of::<T>() as u32;
+    // SAFETY: both texts are constants with their end marked, and the bytes are written into a
+    // live local whose size goes with it and which may hold any bytes.
     let answer = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
             key,
             name,
-            RRF_RT_REG_DWORD,
+            kind,
             None,
-            Some((&raw mut number).cast()),
+            Some((&raw mut value).cast()),
             Some(&raw mut size),
         )
     };
-    answer.is_ok().then_some(number)
+    (answer.is_ok() && size as usize == size_of::<T>()).then_some(value)
 }
+
+/// Numbers alone, for which any bytes will do.
+trait Plain: Default {}
+impl Plain for u32 {}
+impl Plain for [[u8; 4]; 8] {}
 
 fn high_contrast() -> bool {
     let mut about = HIGHCONTRASTW {
@@ -124,9 +171,12 @@ mod tests {
     #[test]
     fn a_look_has_parts_from_0_to_1() {
         let look = super::look();
-        assert!(
-            look.accent
-                .is_none_or(|parts| parts.iter().all(|part| (0.0..=1.0).contains(part)))
-        );
+        let shades = look.shades.into_iter().flatten();
+        let contrast = look.contrast.into_iter().flatten();
+        let all = look.accent.into_iter().chain(shades).chain(contrast);
+        for part in all.flatten() {
+            assert!((0.0..=1.0).contains(&part));
+        }
+        assert_eq!(look.contrast.is_some(), look.high_contrast);
     }
 }

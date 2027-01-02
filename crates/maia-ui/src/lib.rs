@@ -39,8 +39,8 @@ pub use look::{Inks, Look};
 pub use mac::Pane;
 pub use maia_glass as glass;
 pub use menu::{Entry, Item, Menu, Sign};
-pub use motion::Whence;
-pub use rail::{Part, RAIL, rail};
+pub use motion::{Went, Whence};
+pub use rail::{Part, RAIL, in_rail, rail};
 pub use shape::Style;
 pub use show::{
     badge, chevron, chord, dot, empty, found, hairline, key_caps, late, line, live_text, meter,

@@ -11,7 +11,7 @@ use maia_base::words::BIN;
 use maia_config::Session;
 use maia_config::visits::Visit;
 use maia_desktop::place::Folders;
-use maia_ui::icons;
+use maia_ui::{Went, icons};
 use rune::{Icon, TextEdit};
 
 use crate::engines::Engines;
@@ -107,6 +107,8 @@ pub struct Sidebar {
     /// How far down the window its rows reach, with what is scrolled out of sight. It is known
     /// where a line shows that they go on.
     pub end: f32,
+    /// Which row is the place that is shown, and which was before.
+    pub went: Went,
     /// The bookmark that is being moved.
     pub moving: Option<Moving>,
     marks: HashMap<PathBuf, Mark>,
@@ -143,6 +145,7 @@ impl Sidebar {
             recent: Vec::new(),
             is_pointed: false,
             end: 0.0,
+            went: Went::default(),
             moving: None,
             marks: HashMap::new(),
             marked: Vec::new(),

@@ -197,7 +197,17 @@ impl<'a> Button<'a> {
         }
         match (self.press, mac) {
             (Some(press), Some(ground)) if !still => look.pushes(button, ground).on_press(press),
-            (Some(press), None) if !still => look.answers(button, ground).on_press(press),
+            (Some(press), None) if !still => {
+                let button = look.answers(button, ground);
+                // While one of Windows is held, its words step back.
+                let fades = look.is_windows() && matches!(self.kind, Kind::Quiet);
+                let button = if fades {
+                    button.press_color(look.colors.quiet)
+                } else {
+                    button
+                };
+                button.on_press(press)
+            }
             (_, Some(ground)) => {
                 let [_, line] = ground.faded;
                 look.mac_outlined_as(button.fill(ground.off), ground.off, line)

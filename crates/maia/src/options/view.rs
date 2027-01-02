@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use maia_config::Command;
 use maia_ui::{
     Dialog as Sheet, IconButton, Look, OnCard, RAIL, Segments, Select, Slider, Style, TextField,
-    empty, found, icons, key_caps, line, rail, style, switch, words,
+    empty, found, icons, in_rail, key_caps, line, rail, style, switch, words,
 };
 use rune::{Cx, El, GrowthSpec, ScrollSpec, TextStyle, Tx};
 
@@ -186,6 +186,11 @@ pub(super) fn find(it: &Options, look: &Look) -> El {
 /// The parts of Options in a rail that is `wide` points wide, with their names where they are to be
 /// `named`.
 pub(super) fn side(it: &Options, look: &Look, named: bool, wide: f32) -> El {
+    let chosen = Part::ALL.iter().position(|part| *part == it.part);
+    let chosen = chosen.filter(|_| !it.searches());
+    let key = format!("options/part/{}", it.part.name());
+    it.went
+        .to(chosen.map(|at| (key.as_str(), in_rail(look, at))));
     let parts = Part::ALL.into_iter().map(|part| {
         maia_ui::Part {
             key: format!("options/part/{}", part.name()),
@@ -195,7 +200,7 @@ pub(super) fn side(it: &Options, look: &Look, named: bool, wide: f32) -> El {
             on: part == it.part && !it.searches(),
             faint: false,
         }
-        .el(look, named)
+        .el(look, &it.went, named)
         .on_press(move |app: &mut App, tx: &mut Tx| {
             app.options_part = part;
             app.in_dialog(|it: &mut Options, app| {

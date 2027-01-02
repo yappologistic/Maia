@@ -31,8 +31,12 @@ const STRONGEST: (&str, &str) = ("HighContrastLight", "HighContrastDark");
 pub struct Told {
     /// The accent colour, each part from 0 to 1.
     accent: Option<[f32; 3]>,
+    /// The same as Windows has it in light windows and in dark ones.
+    shades: Option<[[f32; 3]; 2]>,
     /// Whether the strongest contrast is wanted, which has a way of its own.
     strong: bool,
+    /// The colours that Windows has for it.
+    contrast: Option<[[f32; 3]; 4]>,
     /// Whether anything may be seen through what lies over something else.
     clear: bool,
 }
@@ -41,7 +45,9 @@ impl Default for Told {
     fn default() -> Self {
         Self {
             accent: None,
+            shades: None,
             strong: false,
+            contrast: None,
             clear: true,
         }
     }
@@ -51,7 +57,9 @@ impl Told {
     pub fn of(now: &Appearance) -> Self {
         Self {
             accent: now.accent,
+            shades: now.shades,
             strong: now.high_contrast,
+            contrast: now.contrast,
             clear: now.translucent,
         }
     }
@@ -68,17 +76,16 @@ impl Told {
 
     /// `theme` in the accent of the desktop, when it is one that takes it. Who has the strongest
     /// contrast of the desktop on gets that of macOS with macOS's own contrast, and in place of that
-    /// of Windows Maia's own theme for it.
+    /// of Windows Maia's own theme for it, in the colours of the contrast theme that Windows has on.
     pub fn dress(self, theme: &Theme) -> Theme {
         if self.strong && theme.is_of(OF_WINDOWS) {
-            let strongest = if theme.is_dark() {
-                STRONGEST.1
-            } else {
-                STRONGEST.0
-            };
-            return maia_theme::by_id(strongest).clone();
+            let [light, dark] = [STRONGEST.0, STRONGEST.1].map(maia_theme::by_id);
+            if let Some(colors) = self.contrast {
+                return light.in_contrast(dark, colors);
+            }
+            return if theme.is_dark() { dark } else { light }.clone();
         }
-        let theme = theme.with_accent(self.accent);
+        let theme = theme.with_accent(self.accent).with_shades(self.shades);
         if self.strong && theme.is_of(OF_MAC) {
             theme.stronger()
         } else {
