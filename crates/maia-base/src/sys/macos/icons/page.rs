@@ -202,7 +202,12 @@ mod tests {
         let (dots, _) = made.rgba.as_chunks::<4>();
         let at = |x: usize, y: usize| dots[y * 128 + x];
         assert_eq!(at(1, 64)[3], 0, "left of the sheet");
-        assert_eq!(at(64, 118), [255; 4], "its lower edge");
+        // macOS 26 has it all white, and macOS 15 draws it as 251.
+        let edge = at(64, 118);
+        assert!(
+            edge[3] == 255 && edge.iter().all(|part| *part >= 250),
+            "its lower edge: {edge:?}"
+        );
         let is_dark = |dot: &&[u8; 4]| dot[3] == 255 && dot[0] < 220;
         assert!(dots.iter().filter(is_dark).count() > 100, "words");
         assert_eq!(none, None);
