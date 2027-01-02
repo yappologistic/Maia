@@ -34,9 +34,14 @@ pub(super) const PATIENCE: Duration = if cfg!(any(test, feature = "everywhere"))
     Duration::from_millis(40)
 };
 
+/// After this long the card is taken for one that will never have them, so that no window goes on
+/// asking for frames.
+const LONGEST: Duration = Duration::from_secs(20);
+
 /// Something that is made on a thread of its own.
 enum Work<T> {
-    Going(Receiver<Result<T, String>>),
+    /// Since when.
+    Going(Receiver<Result<T, String>>, Instant),
     Done(T),
     /// Why it cannot be had.
     Failed(String),
@@ -49,14 +54,16 @@ impl<T: Send + 'static> Work<T> {
             .name("glass programs".into())
             .spawn(move || sender.send(job()));
         match begun {
-            Ok(_) => Self::Going(going),
+            Ok(_) => Self::Going(going, Instant::now()),
             Err(error) => Self::Failed(format!("no thread for it: {error}")),
         }
     }
 
     /// Takes what is done, and waits for it until `end` at most.
     fn look(&mut self, end: Option<Instant>) {
-        let Self::Going(going) = self else { return };
+        let Self::Going(going, since) = self else {
+            return;
+        };
         let left = end.map(|end| end.saturating_duration_since(Instant::now()));
         let got = match left.filter(|left| !left.is_zero()) {
             Some(left) => going.recv_timeout(left).map_err(|error| match error {
@@ -68,7 +75,8 @@ impl<T: Send + 'static> Work<T> {
         *self = match got {
             Ok(Ok(done)) => Self::Done(done),
             Ok(Err(why)) => Self::Failed(why),
-            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Empty) if since.elapsed() < LONGEST => return,
+            Err(TryRecvError::Empty) => Self::Failed(format!("it is not done after {LONGEST:?}")),
             Err(TryRecvError::Disconnected) => Self::Failed("its thread ended early".into()),
         };
     }
@@ -296,6 +304,11 @@ impl Tools {
         Ok(self.steps.done().is_some() && drawn.is_some_and(|work| work.done().is_some()))
     }
 
+    /// Whether nothing is being made any more.
+    pub(super) fn all_done(&self) -> bool {
+        self.steps.done().is_some() && self.drawn.iter().all(|(_, work)| work.done().is_some())
+    }
+
     /// The programs that soften the ground, once they are there.
     pub(super) fn steps(&self) -> Option<&Steps> {
         self.steps.done()
@@ -372,8 +385,21 @@ mod tests {
         // A thread that ends without a word is no reason to wait for ever
         let (sender, going) = channel();
         drop(sender);
-        let mut work = Work::<()>::Going(going);
+        let mut work = Work::<()>::Going(going, Instant::now());
         work.look(None);
         assert!(work.failed().is_some());
+    }
+
+    /// A card that hangs is given up, and a window that waits for it comes to rest.
+    #[test]
+    fn work_that_never_ends_has_failed_after_a_while() {
+        let (_sender, going) = channel();
+        let Some(since) = Instant::now().checked_sub(LONGEST) else {
+            return;
+        };
+        let mut work = Work::<()>::Going(going, since);
+        work.look(None);
+        let why = work.failed().unwrap();
+        assert!(why.contains("20s"), "{why}");
     }
 }

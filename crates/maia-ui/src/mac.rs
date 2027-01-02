@@ -77,6 +77,10 @@ const HARM: [f32; 2] = [0.25, 0.35];
 /// the dark macOS makes it lighter, on which white can be read less than it has to be.
 const DARKER: [f32; 2] = [0.1, 0.35];
 
+/// How much white is in the line that is inside the edge of a menu or an alert in the dark, over the
+/// light at the rim of its glass. It was measured.
+const LINE_IN_THE_DARK: f32 = 0.195;
+
 /// The edge of glass and of a window: how much white is in the line inside it, black in the one
 /// outside of it and black in its shadow, light and dark, and how far down and how soft that is. It
 /// was measured.
@@ -354,7 +358,18 @@ impl Look {
             color: Color::BLACK.alpha(of(edge.line)),
             ..Shadow::default()
         };
-        el.box_shadow(line).shadow(edge.down, edge.blur, shadow)
+        let el = el.box_shadow(line);
+        let el = if self.colors.dark {
+            el.box_shadow(Shadow {
+                spread: 1.0,
+                color: Color::WHITE.alpha(LINE_IN_THE_DARK),
+                inset: true,
+                ..Shadow::default()
+            })
+        } else {
+            el
+        };
+        el.shadow(edge.down, edge.blur, shadow)
     }
 
     /// The ground of a box, a round button and a switch that is on, and of the way a slider has come.
