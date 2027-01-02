@@ -320,6 +320,7 @@ pub(super) const ALL: &[Scene] = &[
         app.desktop_is(true);
         news(app, 0);
     }),
+    ("cmd-news-088", |app| news_of(app, "0.8.8")),
     ("cmd-news-087", |app| news_of(app, "0.8.7")),
     ("cmd-news-086", |app| news_of(app, "0.8.6")),
     ("cmd-news-085", |app| news_of(app, "0.8.5")),
