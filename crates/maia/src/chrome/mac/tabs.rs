@@ -4,7 +4,7 @@ use maia_config::Command;
 use maia_ui::{icons, line};
 use rune::{El, Tx};
 
-use super::{SMALL, small};
+use super::{SMALL, on_glass, small};
 use crate::app::App;
 use crate::chrome::tabs::{Widths, crowded, played};
 use crate::files;
@@ -15,7 +15,7 @@ use crate::tab::Tab;
 /// How high the bar is, what is around it, and how far the tab in front is from its edge.
 const HIGH: f32 = 28.0;
 const AROUND: f32 = 8.0;
-const INSET: f32 = 1.0;
+const INSET: f32 = 2.0;
 /// What can be pressed to close a tab. Its sign is smaller.
 const CLOSE: f32 = 24.0;
 /// The button for another tab, and one for the list of all.
@@ -38,7 +38,7 @@ pub fn strip(app: &App, panel: &Panel, wide: f32) -> El {
     let tabs = (0..count).filter_map(|at| {
         let tab = panel.tabs().get(at)?;
         let shown = one(app, panel, tab, at == panel.front(), each);
-        Some(played(panel, tab, widths, shown))
+        Some(look.shares(played(panel, tab, widths, shown), each))
     });
     let list = rune::row()
         .key(format!("tabs/{id}"))
@@ -52,7 +52,7 @@ pub fn strip(app: &App, panel: &Panel, wide: f32) -> El {
         .scroll_x()
         .children(tabs);
     let button = |command: Command, key: &str, icon, name: &str| {
-        small(look, format!("{key}/{id}"), icon, name)
+        let button = small(look, format!("{key}/{id}"), icon, name)
             .size(BUTTON)
             .keys(keys::caps(&app.keymap, command))
             .on_press(move |app: &mut App, tx: &mut Tx| {
@@ -60,7 +60,8 @@ pub fn strip(app: &App, panel: &Panel, wide: f32) -> El {
                 app.run(command, tx);
             })
             .el()
-            .radius(look.corner(BUTTON / 2.0))
+            .radius(look.corner(BUTTON / 2.0));
+        on_glass(app, button)
     };
     let new = button(Command::NewTab, "new-tab", &icons::PLUS, "New tab");
     let all = is_crowded.then(|| {
@@ -142,7 +143,14 @@ fn one(app: &App, panel: &Panel, tab: &Tab, is_front: bool, wide: f32) -> El {
         body
     };
     let body = if is_front {
-        body.fill(if c.dark { c.ink.alpha(0.16) } else { c.sheet })
+        // As measured in Finder: a pane a little darker than paper, with the light on its edge.
+        let (pane, edge) = if c.dark {
+            (c.ink.alpha(0.16), rune::Color::WHITE.alpha(0.17))
+        } else {
+            (maia_theme::between(c.sheet, c.ink, 0.035), c.sheet)
+        };
+        body.fill(pane)
+            .border(1.0, edge)
             .shadow(0.0, 1.0, c.shadow.alpha(c.shadow.a * 0.3))
     } else {
         body.hover_fill(c.ink.alpha(0.05))

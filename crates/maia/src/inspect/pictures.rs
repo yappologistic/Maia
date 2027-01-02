@@ -58,6 +58,8 @@ struct Asked {
     side: u32,
     /// Whether there are any at all.
     allowed: bool,
+    /// Whether texts are shown by their first page.
+    pages: bool,
 }
 
 impl Asked {
@@ -116,6 +118,8 @@ pub struct Pictures {
     /// Pixels to a point.
     density: f32,
     generation: u64,
+    /// What was known of which folders have something in them when that was looked at last.
+    filled: u64,
 }
 
 /// Whose icons files, folders and drives have.
@@ -149,7 +153,7 @@ const ENDING: usize = 24;
 
 /// The ending of `name` in small letters, without the dot; empty when there is none that could say
 /// a kind.
-fn ending(name: &str) -> String {
+pub(super) fn ending(name: &str) -> String {
     let end = name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty());
     let end = end.map_or("", |(_, end)| end);
     let is_one = end.len() <= ENDING && !end.contains(char::is_whitespace);
@@ -198,6 +202,7 @@ impl Pictures {
             over_size: 0.0,
             density: 1.0,
             generation: 0,
+            filled: 0,
         }
     }
 
@@ -320,6 +325,16 @@ impl Pictures {
         own.or_else(|| (!is_application).then(|| of(SystemIcon::Folder))?)
     }
 
+    /// Whether the folder `item` at `path` has the icon of any folder there, and not one of its own
+    /// or of its kind.
+    fn has_usual_icon(&self, wears: Wears, item: &Item<'_>, path: &Path, size: f32) -> bool {
+        let has = |asked: SystemIcon| self.icon_worn(wears, &asked, size).is_some();
+        let own = SystemIcon::Own(path.to_owned(), time_of(item.modified()));
+        let end = ending(&item.text());
+        let is_kind = self.known_at(path).is_none() && has(SystemIcon::Package(end));
+        !is_kind && !has(own) && has(SystemIcon::Folder)
+    }
+
     /// The icon that the Finder shows for `item` at `path` when that leads elsewhere, with the arrow
     /// on it. `None` for anything else, and until it is drawn.
     pub fn icon_of_link(
@@ -383,7 +398,7 @@ impl Pictures {
     /// Whether nothing is being made any more.
     #[cfg(any(test, feature = "pictures"))]
     pub fn is_idle(&self) -> bool {
-        self.reading.is_none() && self.thumbnails.is_idle()
+        self.reading.is_none() && self.thumbnails.is_idle() && self.icons.is_idle()
     }
 }
 
@@ -391,6 +406,15 @@ impl Pictures {
 /// itself, as a page is a white spot at that size.
 fn shows(kind: Kind, size: f32) -> bool {
     size > ROW || matches!(kind, Kind::Picture | Kind::Video)
+}
+
+/// Whether macOS asks the person before a program looks into the folder at `path`, which is `known`
+/// as one that everybody has: what programs keep, and the three folders with what is their own.
+fn is_guarded(path: &Path, home: &Path, known: Option<Known>) -> bool {
+    matches!(
+        known,
+        Some(Known::Desktop | Known::Documents | Known::Downloads)
+    ) || path.starts_with(home.join("Library"))
 }
 
 /// The time of an item as files have it.
@@ -447,6 +471,7 @@ impl App {
                 seen.places.start
             },
             side,
+            pages: matches!(self.wears(), Wears::Finder { .. }),
             allowed: (tab.is_real() || tab.is_gathered) && self.settings.thumbnails_on(drive),
         };
         if seen.asked.as_ref() == Some(&asks) {
@@ -461,7 +486,9 @@ impl App {
                 let can = if item.is_folder() {
                     stack && !item.is_link()
                 } else {
-                    shows(item.kind(), size) && pictures.thumbnails.can(&item.text())
+                    let name = item.text();
+                    shows(item.kind(), size)
+                        && (pictures.thumbnails.can(&name) || self.shows_page(&name, size))
                 };
                 (can && item.special().is_none()).then_some(())?;
                 Some(Wanted {
@@ -480,6 +507,31 @@ impl App {
         if let Some(seen) = self.engines.pictures.seen.get_mut(&id) {
             seen.asked = Some(asks);
         }
+    }
+
+    /// Whether the first page of the text called `name` stands for it in a square of `size` points:
+    /// with the icons of the Finder, which has it so wherever it is larger than in a row.
+    pub(super) fn shows_page(&self, name: &str, size: f32) -> bool {
+        size > ROW
+            && matches!(self.wears(), Wears::Finder { .. })
+            && self.engines.pictures.thumbnails.has_page(name)
+    }
+
+    /// Whether the icon of the folder `item` at `path` shows that something is in it, as that of
+    /// the Finder does. It is found out on another thread, and until then the folder looks empty.
+    /// Nothing is asked of a folder for which macOS would ask the person.
+    pub(super) fn shows_sheet(&self, item: &Item<'_>, path: &Path, size: f32) -> bool {
+        let wears = self.wears();
+        if item.is_link() || !matches!(wears, Wears::Finder { .. }) {
+            return false;
+        }
+        let drive = self.engines.drives.of(path.parent().unwrap_or(path));
+        let home = &self.engines.around.folders.home;
+        let pictures = &self.engines.pictures;
+        self.settings.thumbnails_on(drive)
+            && !is_guarded(path, home, pictures.known_at(path))
+            && pictures.has_usual_icon(wears, item, path, size)
+            && matches!(self.engines.filled.ask(path), Some(Some(_)))
     }
 
     /// Asks for the small pictures that the page in front shows, for squares of `size` points.
@@ -532,6 +584,8 @@ impl App {
         // Lines and icons are drawn for the dots of the screen.
         changed |= pictures.density.to_bits() != density.to_bits();
         pictures.density = density;
+        let filled = self.engines.filled.generation();
+        changed |= std::mem::replace(&mut pictures.filled, filled) != filled;
         let front: Vec<(Id, u64)> = self
             .panels
             .iter()
@@ -611,6 +665,18 @@ mod tests {
     use crate::tests::Stage;
 
     #[test]
+    fn no_folder_is_looked_into_that_macos_guards() {
+        let home = Path::new("/h");
+        let is = |path: &str, known| is_guarded(Path::new(path), home, known);
+        for known in [Known::Desktop, Known::Documents, Known::Downloads] {
+            assert!(is("/h/Any", Some(known)), "{known:?}");
+        }
+        assert!(is("/h/Library", None) && is("/h/Library/Mail/V10", None));
+        assert!(!is("/h/Movies", Some(Known::Videos)) && !is("/h/Work", None));
+        assert!(!is("/Library/Fonts", None));
+    }
+
+    #[test]
     fn icons_of_the_finder_come_with_the_style_of_macos_alone() {
         let usual = Settings::default();
         let mut other = Settings::default();
@@ -686,6 +752,7 @@ mod tests {
             first: 12,
             side: 1024,
             allowed: true,
+            pages: false,
         };
         let places = asks.places(17);
         assert_eq!(places.get(..5), Some(&[12, 11, 13, 10, 14][..]));

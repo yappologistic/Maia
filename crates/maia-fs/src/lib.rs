@@ -9,6 +9,7 @@
 //! * [`watch`] says when a folder changed; [`mounts`] what is mounted where.
 
 pub mod facts;
+pub mod filled;
 pub mod fuzzy;
 pub mod gather;
 pub mod group;
@@ -25,6 +26,7 @@ pub mod smart;
 pub mod stats;
 mod sys;
 pub mod tags;
+mod unseen;
 pub mod view;
 pub mod walk;
 pub mod watch;

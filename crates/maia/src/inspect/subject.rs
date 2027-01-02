@@ -113,6 +113,12 @@ impl Subject {
     /// Its sign, `size` points high.
     pub fn sign(&self, app: &App, size: f32) -> El {
         let look: &Look = &app.look;
+        let of_finder = self
+            .real
+            .then(|| app.finder_sign(&self.path, self.folder, size));
+        if let Some(sign) = of_finder.flatten() {
+            return sign;
+        }
         if self.folder {
             return app.folder_at(&self.path, size);
         }
@@ -126,12 +132,19 @@ impl Subject {
 
 impl App {
     /// What the inspector of the panel `id` is to show: where the keyboard is, else the only
-    /// thing that is chosen, else the folder itself.
+    /// thing that is chosen, else the folder itself. Large over the list it is always one that the
+    /// keys would do something to, for nobody sees then what is chosen.
     pub fn subject_of(&self, id: Id) -> Option<Subject> {
         let tab = self.tab_of(id)?;
         let marks = &tab.choice.marks;
         let only = (marks.len() == 1).then(|| marks.iter().next()).flatten();
         let here = tab.choice.cursor.filter(|id| tab.item(*id).is_some());
+        let here = if self.is_quick(id) {
+            let meant = here.filter(|here| tab.is_meant(*here));
+            meant.or_else(|| tab.first_meant(1).0.first().copied())
+        } else {
+            here
+        };
         if let Some(id) = here.or(only).or_else(|| tab.in_front()) {
             return Subject::of(self, tab, id);
         }

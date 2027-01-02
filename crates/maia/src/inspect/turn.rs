@@ -62,6 +62,8 @@ pub struct Inspect {
     pub hands: super::hand::Hands,
     /// The pictures that are looked at one after the other, over the whole window.
     pub(super) viewing: Option<super::viewing::Viewing>,
+    /// Quick Look, while it is open.
+    pub(super) quick: Option<super::quick::Quick>,
     /// When the window is to be woken again.
     wakes: HashMap<WakeKey, Duration>,
     /// What is to be done to the window itself, such as scrolling.
@@ -123,6 +125,8 @@ pub struct Now {
     pub show: Option<Box<dyn Show>>,
     /// What is known of it.
     pub facts: Facts,
+    /// The program that opens it, where that was asked for.
+    pub opens_with: Option<String>,
 }
 
 /// A file that is being read.
@@ -171,6 +175,7 @@ impl Inspect {
             drafts: Vec::new(),
             readmes: HashMap::new(),
             viewing: None,
+            quick: None,
             wakes: HashMap::new(),
             deeds: Vec::new(),
         }
@@ -326,10 +331,11 @@ impl App {
     }
 
     fn turn_inspectors(&mut self) -> bool {
+        let was_closed = self.inspect.quick.is_some() && self.heed_quick();
         let open: Vec<Id> = self
             .panels
             .iter()
-            .filter(|panel| panel.inspector)
+            .filter(|panel| panel.inspector || self.is_quick(panel.id))
             .map(|panel| panel.id)
             .collect();
         let before = self.inspect.open.len();
@@ -342,7 +348,7 @@ impl App {
                 .strays
                 .extend(gone.filter(holds_on).map(|it| (id, it)));
         }
-        let mut changed = self.inspect.open.len() != before;
+        let mut changed = was_closed || self.inspect.open.len() != before;
         if self.inspect.focus.is_some_and(|id| !open.contains(&id)) {
             self.inspect.focus = None;
         }
@@ -420,6 +426,7 @@ impl App {
                     subject,
                     mut show,
                     facts,
+                    opens_with,
                 } = loaded;
                 let mut serial = number;
                 if let Some(old) = inspector.now.take() {
@@ -440,6 +447,7 @@ impl App {
                     serial,
                     show: Some(show),
                     facts,
+                    opens_with,
                 });
                 inspector.coming = None;
                 // It is there or it is not: nothing of it flies in.

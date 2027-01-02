@@ -16,6 +16,11 @@ impl Sign {
     pub fn new(why: Option<String>) -> Self {
         Self { why }
     }
+
+    /// Why there is no more to see.
+    pub fn why(&self) -> Option<&str> {
+        self.why.as_deref()
+    }
 }
 
 impl Show for Sign {

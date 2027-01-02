@@ -200,7 +200,7 @@ impl Look {
         }
         let el = el.fill(c.raised).radius(self.corner(corner));
         if self.is_windows() {
-            return self.lifted(el.border(1.0, c.line));
+            return self.lifted(corner).into_iter().fold(el, El::box_shadow);
         }
         el.border(1.0, c.edge)
             .shadow(2.0, 6.0, c.shadow.alpha(0.5))
@@ -297,20 +297,16 @@ impl Look {
         }
         self.is_windows().then(|| {
             let c = &self.colors;
+            let [comes, goes] = self.fades_help();
             HelpLook::system(c.dark)
                 .fill(c.raised)
                 .ink(c.ink)
-                .ring(self.hair(), c.line)
                 .radius(self.corner(style::CONTROL))
                 .padding(self.seen(8.0), self.seen(6.0))
                 .font(style::META)
                 .max_width(Some(self.seen(320.0)))
-                .shadows([Shadow {
-                    y: 4.0,
-                    blur: 8.0,
-                    color: c.shadow,
-                    ..Shadow::default()
-                }])
+                .shadows(self.lifted(style::CONTROL))
+                .fade(comes, goes, 1.0)
         })
     }
 

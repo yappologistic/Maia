@@ -2,13 +2,17 @@
 
 use std::rc::Rc;
 
-use rune::{Align, El, ScrollSpec, Side, Tx};
+use rune::{Align, Color, El, ScrollSpec, Side, Tx};
 
 use crate::icons;
 use crate::look::Look;
 use crate::mac;
+use crate::motion::{FADES, swells};
 use crate::show::line;
 use crate::style;
+
+/// How wide the knob of a switch of Windows is at rest, while the pointer is at it, and while it is held.
+const SWITCH_KNOB: [f32; 3] = [12.0, 14.0, 17.0];
 
 /// The box of something that is chosen or not. It does nothing itself: put it in a row that is
 /// [`ticked`](Look::ticked).
@@ -57,13 +61,26 @@ fn check_of(look: &Look, on: bool, some: bool, side: f32) -> El {
     } else {
         look.corner(4.5)
     };
-    rune::row()
+    let (empty, line) = if look.is_windows() {
+        (look.hollow(), look.to_be_found())
+    } else {
+        (c.sheet, c.faint)
+    };
+    let sign = filled.then(|| look.ticks(rune::icon(sign, 12.0).color(c.on_accent)));
+    let whole = rune::row();
+    // A tick that was there from the start is not drawn.
+    let whole = if look.is_windows() {
+        whole.mount_whole()
+    } else {
+        whole
+    };
+    whole
         .size(side, side)
         .center()
         .radius(corner)
-        .fill(if filled { c.accent } else { c.sheet })
-        .border(1.0, if filled { c.accent } else { c.faint })
-        .children(filled.then(|| rune::icon(sign, 12.0).color(c.on_accent)))
+        .fill(if filled { c.accent } else { empty })
+        .border(1.0, if filled { c.accent } else { line })
+        .children(sign)
 }
 
 /// Something that is on or off at once. `label` is what it switches.
@@ -91,7 +108,7 @@ pub fn switch<S: 'static>(
     // On a dark ground a knob darker than its track looks like a hole.
     let (ground, knob) = match (on, c.dark) {
         (true, _) if is_windows => (c.accent, c.on_accent),
-        (false, _) if is_windows => (c.ink.alpha(0.03), c.quiet),
+        (false, _) if is_windows => (look.hollow(), c.quiet),
         (true, true) => (c.accent, c.sheet),
         (true, false) => (c.accent, c.on_accent),
         (false, false) => (c.faint.mix(c.sheet, 0.35), c.sheet),
@@ -109,9 +126,23 @@ pub fn switch<S: 'static>(
             .radius(look.corner(side * 0.5 + more))
             .fill(knob)
     };
-    // The knob of Windows grows a little when the pointer comes to it.
-    let grown = is_windows.then(|| round(look.seen(1.0)).group_opacity(0.0, 1.0));
-    let knob = if is_windows {
+    // The knob of Windows grows a little when the pointer comes to it, and is drawn out towards the
+    // other side while it is pressed.
+    let grown = is_windows && !look.smooth;
+    let grown = grown.then(|| round(look.seen(1.0)).group_opacity(0.0, 1.0));
+    let knob = if is_windows && look.smooth {
+        let [rest, over, held] = SWITCH_KNOB;
+        let aside = if on { 0.5 } else { -0.5 };
+        let place = round(0.0).fill(Color::TRANSPARENT);
+        let inner = rune::el().size(side, side).radius(look.corner(side * 0.5));
+        place.child(swells(
+            inner.fill(knob),
+            over / rest,
+            [held / over, 1.0],
+            aside,
+            FADES,
+        ))
+    } else if is_windows {
         round(0.0)
     } else {
         round(0.0).shadow(1.0, 2.0, c.shadow.alpha(0.25))
@@ -127,7 +158,9 @@ pub fn switch<S: 'static>(
             let [hover, _] = look.touched(ground).unwrap_or([ground; 2]);
             track.group_fill(hover)
         }
-        (true, false) => track.border(1.0, c.quiet).group_fill(c.ink.alpha(0.08)),
+        (true, false) => track
+            .border(1.0, look.to_be_found())
+            .group_fill(c.ink.alpha(0.06)),
     };
     let whole = rune::el()
         .key(key.into())
@@ -138,7 +171,7 @@ pub fn switch<S: 'static>(
         .checked(on);
     let whole = if is_windows {
         // The track answers in place of what is around it.
-        look.takes_keys(whole).hover_group()
+        look.takes_keys(whole).hover_group().press_group()
     } else {
         look.answers(whole, None)
     };
@@ -352,11 +385,15 @@ const ROUND: f32 = 20.0;
 /// A list of choices is never higher. Longer ones scroll.
 const HIGHEST: f32 = 320.0;
 
-/// How much of the list stands above the line that is over the field, where the one `at` holds. Of a
-/// list that is cut that is its last line at most, so that it never stands apart from the field.
-fn lines_above(at: Option<usize>) -> f32 {
-    let above = at.unwrap_or_default() as f32 * mac::LINE;
-    above.min(HIGHEST - 10.0 - mac::LINE)
+/// A choice in the manner of Windows, and what is between two, as they are seen.
+const OF_WINDOWS: [f32; 2] = [32.0, 4.0];
+
+/// How much of the list stands above the line that is over the field, where the one `at` holds and lines are
+/// `line` from each other. Of a list that is cut that is its last line at most, so that it never stands
+/// apart from the field.
+fn lines_above(at: Option<usize>, line: f32) -> f32 {
+    let above = at.unwrap_or_default() as f32 * line;
+    above.min(HIGHEST - 10.0 - line)
 }
 
 /// One of many, in a list that opens under the field.
@@ -438,11 +475,14 @@ impl<'a> Select<'a> {
                     choose(state, place, tx);
                 })
         });
+        let (is_windows, is_mac) = (self.look.is_windows(), self.look.is_mac());
+        let [tall, between] = OF_WINDOWS.map(|points| self.look.seen(points));
         let list = rune::col()
             .w_full()
             .role("listbox")
             .label(self.label.clone())
             .focus_group()
+            .gap(if is_windows { between } else { 0.0 })
             .children(rows);
         let list = rune::col()
             .w_full()
@@ -450,25 +490,31 @@ impl<'a> Select<'a> {
             .min_h(0.0)
             .scroll(ScrollSpec::default())
             .child(list);
-        let is_mac = self.look.is_mac();
-        // On macOS the one that holds is over the field, so that its name stays where it was.
+        // On macOS and Windows the one that holds is over the field, so that its name stays where it was.
         let apart = if is_mac {
-            -(self.look.high() + 5.0 + lines_above(self.at))
+            -(self.look.high() + 5.0 + lines_above(self.at, mac::LINE))
+        } else if is_windows && self.at.is_some() {
+            let middle = f32::midpoint(self.look.high(), tall);
+            -(middle + 4.0 + lines_above(self.at, tall + between))
         } else {
             4.0
         };
         let menu = rune::col()
             .key(format!("{}/list", self.key))
-            .anchored(self.key, Side::Bottom, Align::Start, apart)
+            .anchored_fit(self.key, Side::Bottom, Align::Start, apart)
             .w(self.width.max(160.0))
             .max_h(HIGHEST)
             .padding(if is_mac { 5.0 } else { 4.0 })
             .raise()
             .modal(true, move |state: &mut S| show(state, false))
             .child(list);
-        rune::row()
-            .child(field)
-            .portal(LISTS, self.look.floats(menu, style::MENU))
+        let menu = self.look.floats(menu, style::MENU);
+        let menu = if is_windows {
+            self.look.goes(menu)
+        } else {
+            menu
+        };
+        rune::row().child(field).portal(LISTS, menu)
     }
 
     /// What is always there: the choice that holds.
@@ -587,8 +633,13 @@ impl<'a> Select<'a> {
         let row = rune::row()
             .key(format!("{}/{place}", self.key))
             .w_full()
-            .h(CHOICE)
-            .px(8.0)
+            .h(if look.is_windows() {
+                look.seen(OF_WINDOWS[0])
+            } else {
+                CHOICE
+            })
+            // The name is right below that in the field.
+            .px(if look.is_windows() { 6.0 } else { 8.0 })
             .gap(8.0)
             .items_center()
             .radius(look.corner(style::CONTROL))

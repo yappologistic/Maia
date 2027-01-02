@@ -82,8 +82,33 @@ pub(crate) fn painted(painter: &mut Painter, piece: Piece, ground: Ground<'_>) -
         return Vec::new();
     };
     (0..piece.height)
-        .flat_map(|y| painter.line(shape, y).to_vec())
+        .flat_map(|y| painter.line(shape, y).pixels.to_vec())
         .collect()
+}
+
+/// `ground` with the piece on it, which may reach out of it.
+pub(crate) fn laid(piece: Piece, at: [i32; 2], ground: &Picture) -> Vec<u8> {
+    let mut out = ground.pixels.clone();
+    let mut painter = Painter::default();
+    let Some(shape) = painter.begin(piece, ground.at(at), 0.5) else {
+        return out;
+    };
+    for row in 0..piece.height {
+        let y = at[1] + row as i32;
+        if !(0..ground.height as i32).contains(&y) {
+            continue;
+        }
+        let line = painter.line(shape, row);
+        for (column, (px, beside)) in line.pixels.iter().zip(line.beside).enumerate() {
+            let x = at[0] + column as i32;
+            if (0..ground.width as i32).contains(&x) {
+                let to = (y as usize * ground.width + x as usize) * 4;
+                let to = (&mut out[to..to + 4]).try_into().unwrap();
+                crate::paint::lay(to, *px, &piece.material.rim, *beside, 1.0);
+            }
+        }
+    }
+    out
 }
 
 /// Where two pictures begin to differ.
@@ -92,15 +117,15 @@ fn first_change(one: &[Px], other: &[Px]) -> Option<usize> {
     (0..longer).find(|i| one.get(*i) != other.get(*i))
 }
 
-/// The pixel in the middle of glass over one colour, as red, green and blue.
+/// The pixel in the middle of glass over one colour, as red, green and blue. `size` is in pixels
+/// of half a point, but it is drawn in those of a whole one: the colour is the same.
 fn middle(look: Look, size: [usize; 2], color: [u8; 3]) -> [u8; 3] {
+    let size = size.map(|side| side / 2);
     let ground = Picture::new(size[0] + 80, size[1] + 80, |_, _| color);
-    let all = painted(
-        &mut Painter::default(),
-        piece(look, size, 40.0, 2.0),
-        ground.at([40, 40]),
-    );
-    let [b, g, r, _] = all[size[1] / 2 * size[0] + size[0] / 2];
+    let mut painter = Painter::default();
+    let shape = painter.begin(piece(look, size, 20.0, 1.0), ground.at([40, 40]), 0.5);
+    let row = painter.line(shape.unwrap(), size[1] / 2);
+    let [b, g, r, _] = row.pixels[size[0] / 2];
     [r, g, b]
 }
 
@@ -144,7 +169,7 @@ fn less_transparency_in_a_window_behind_is_as_bright_as_on_macos() {
 }
 
 /// A row of numbers that looks like chance and is the same every time.
-struct Dice(u64);
+pub(crate) struct Dice(pub u64);
 
 impl Dice {
     fn roll(&mut self, below: u64) -> u64 {
@@ -154,7 +179,7 @@ impl Dice {
         self.0 % below
     }
 
-    fn whole(&mut self, below: usize) -> usize {
+    pub(crate) fn whole(&mut self, below: usize) -> usize {
         self.roll(below as u64) as usize
     }
 }
@@ -227,7 +252,6 @@ fn around(dark: bool) -> crate::Environment {
 /// Text on glass reads over whatever colour lies behind it.
 #[test]
 fn ink_reads_on_glass_over_every_colour() {
-    let levels = [0, 128, 255];
     for (dark, wishes) in [false, true]
         .into_iter()
         .flat_map(|d| (0..8).map(move |w| (d, w)))
@@ -244,15 +268,24 @@ fn ink_reads_on_glass_over_every_colour() {
             ..look(dark)
         };
         for (width, height) in [(80, 72), (160, 160), (200, 200)] {
-            for color in 0..27 {
-                let ground = [color / 9, color / 3 % 3, color % 3].map(|i: usize| levels[i]);
-                let glass = middle(look, [width, height], ground);
-                let contrast = contrast(ink, glass);
-                assert!(
-                    contrast >= 4.5,
-                    "{look:?}, {height} high, over {ground:?}: {contrast:.2}"
-                );
-            }
+            // The formula says over which of 729 colours it is the hardest, and that one is painted
+            let tone = look.material(height as f32 / 2.0).tone;
+            let hard = |ground: [u8; 3]| {
+                let color = ground.map(|c| f32::from(c) / 255.0);
+                let glass = tone.over(color, color);
+                contrast(ink, glass.map(|c| (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8))
+            };
+            let worst = (0..729)
+                .map(|color| {
+                    [color / 81, color / 9 % 9, color % 9].map(|c: u32| (c * 255 / 8) as u8)
+                })
+                .min_by(|one, other| hard(*one).total_cmp(&hard(*other)))
+                .unwrap();
+            let painted = contrast(ink, middle(look, [width, height], worst));
+            assert!(
+                hard(worst) >= 4.5 && painted >= 4.5,
+                "{look:?}, {height} high, over {worst:?}: {painted:.2}"
+            );
         }
     }
 }
@@ -488,15 +521,55 @@ fn down_the_edge(look: Look, size @ [width, height]: [f32; 2], ground: u8, deep:
     let [wide, high] = [width as usize * 2 + 40, height as usize * 2 + 40];
     let under = Picture::new(wide, high, |_, _| [ground; 3]);
     let Placed { piece, at, .. } = placed;
-    let glass = painted(&mut Painter::default(), piece, under.at(at));
-    let mut all = under.pixels;
-    for (index, px) in glass.iter().enumerate() {
-        let (x, y) = (index % piece.width, index / piece.width);
-        let to = ((y + at[1] as usize) * wide + x + at[0] as usize) * 4;
-        crate::paint::lay((&mut all[to..to + 4]).try_into().unwrap(), *px, 1.0);
-    }
+    let all = laid(piece, at, &under);
     let row = |y: usize| all[(y * wide + wide / 2) * 4 + 1];
     (18..20 + deep).map(row).collect()
+}
+
+/// A round piece of 300 points over one colour: what lies at its very edge at the top, and a pixel
+/// further in. There the ground beside it plays no part.
+#[test]
+fn light_on_the_rim_has_the_colours_of_that_of_macos() {
+    for (dark, ground, of_macos) in [
+        (false, [0; 3], [[235; 3], [212; 3]]),
+        (false, [128; 3], [[246, 247, 247], [236; 3]]),
+        (false, [255, 128, 0], [[255, 243, 103], [255, 230, 108]]),
+        (false, [0, 128, 255], [[136, 251, 255], [136, 242, 255]]),
+        (false, [64, 128, 64], [[197, 251, 197], [191, 242, 191]]),
+        (true, [0; 3], [[51; 3], [36; 3]]),
+        (true, [128; 3], [[110; 3], [88; 3]]),
+        (true, [255; 3], [[154; 3], [128; 3]]),
+        (true, [255, 128, 0], [[233, 81, 0], [193, 69, 0]]),
+        (true, [0, 128, 255], [[0, 129, 236], [0, 103, 203]]),
+        (true, [128, 64, 191], [[171, 49, 229], [131, 42, 184]]),
+    ] {
+        let under = Picture::new(640, 640, |_, _| ground);
+        let all = laid(piece(look(dark), [600, 600], 300.0, 2.0), [20, 20], &under);
+        for (row, theirs) in [20, 21].into_iter().zip(of_macos) {
+            let [b, g, r, _] = *all[(row * 640 + 320) * 4..].first_chunk().unwrap();
+            let ours = [r, g, b];
+            let far = ours.iter().zip(theirs).map(|(a, b)| a.abs_diff(b));
+            assert!(
+                far.max().is_some_and(|far| far <= 4),
+                "dark {dark} over {ground:?}, row {row}: {ours:?} and not {theirs:?}"
+            );
+        }
+    }
+}
+
+/// The same over grey where the edge runs from corner to corner of a pixel: one that the glass covers
+/// in part, one that it covers, and one behind the light.
+#[test]
+fn a_slanted_edge_is_as_bright_as_that_of_macos() {
+    for (dark, ground, of_macos) in [(false, 124, [151, 244, 219]), (true, 121, [123, 103, 60])] {
+        let under = Picture::new(640, 640, |_, _| [ground; 3]);
+        let all = laid(piece(look(dark), [600, 600], 300.0, 2.0), [20, 20], &under);
+        // Half a pixel outside, where the diagonal crosses the circle
+        let ours = [107, 108, 109].map(|at| all[(at * 640 + at) * 4 + 1]);
+        println!("dark {dark}: {ours:?}, macOS {of_macos:?}");
+        let far = ours.iter().zip(of_macos).map(|(a, b)| a.abs_diff(b));
+        assert!(far.max().is_some_and(|far| far <= 5), "{ours:?}");
+    }
 }
 
 /// A group of a toolbar where the settings of macOS ask for less transparency or more contrast:

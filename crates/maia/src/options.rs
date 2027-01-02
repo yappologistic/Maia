@@ -14,7 +14,7 @@ mod view;
 use std::collections::HashMap;
 
 use maia_config::{Category, Command, Settings};
-use maia_ui::Look;
+use maia_ui::{Look, Went};
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, WakeKey};
 
 use crate::app::App;
@@ -68,6 +68,8 @@ pub struct Options {
     due: Option<(usize, f64)>,
     /// The knob in the hand, and where it is.
     pulls: Option<(usize, f32)>,
+    /// Which part is shown, and which was before.
+    went: Went,
 }
 
 impl Options {
@@ -79,6 +81,7 @@ impl Options {
             lines: Vec::new(),
             at: 0,
             walks: false,
+            went: Went::default(),
             open: None,
             edits: HashMap::new(),
             due: None,

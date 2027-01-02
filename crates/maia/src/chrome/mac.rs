@@ -4,6 +4,7 @@
 
 mod bar;
 mod foot;
+mod shade;
 mod tabs;
 
 use maia_config::Command;
@@ -13,6 +14,7 @@ use rune::{Color, Cx, El, Icon, TextStyle, Titlebar, Tx};
 
 pub use bar::bar;
 pub use foot::{HIGH as FOOT, foot, size_key};
+pub use shade::Shade;
 pub use tabs::strip;
 
 use crate::app::App;
@@ -27,6 +29,8 @@ const TOOL: [f32; 2] = [34.0, 28.0];
 /// How high a piece of glass in the toolbar is, and the room above it.
 const GLASS: f32 = 36.0;
 const ABOVE: f32 = 8.0;
+/// Where that glass begins in a window and how high it is.
+pub const GLASS_AT: [f32; 2] = [ABOVE, GLASS];
 /// The system's buttons: where the first begins, how high they are, and where the room that they
 /// take ends.
 const LIGHTS: [f32; 2] = [19.0, 14.0];
@@ -85,8 +89,9 @@ pub fn around(look: &Look) -> Environment {
 }
 
 /// `el` on a piece of glass that is round at its ends, as a group of the toolbar is.
-fn on_glass(look: &Look, el: El) -> El {
-    Glass::bar().on(el, around(look))
+fn on_glass(app: &App, el: El) -> El {
+    let glass = Glass::bar().over(app.shade.beneath());
+    glass.on(el, around(&app.look))
 }
 
 /// The ink of what stands on the glass of a toolbar, and of what cannot be pressed there.
@@ -146,8 +151,9 @@ struct Tool<'a> {
     on: Option<bool>,
     off: bool,
     wide: f32,
-    /// How large its sign is.
+    /// How large its sign is, and how far that is moved to the right.
     sign: f32,
+    aside: f32,
     /// It opens a menu, which a small arrow beside its sign says.
     menu: bool,
 }
@@ -164,6 +170,7 @@ impl<'a> Tool<'a> {
             off: false,
             wide: TOOL[0],
             sign: SIGN,
+            aside: 0.0,
             menu: false,
         }
     }
@@ -184,6 +191,9 @@ impl<'a> Tool<'a> {
         let arrow = self
             .menu
             .then(|| rune::icon(&icons::CHEVRON_DOWN_HEAVY, 9.7).color(ink));
+        let sign = rune::icon(self.icon, self.sign).color(ink);
+        // The button has its sign in the middle with the room around it.
+        let sign = sign.ml(self.aside).mr(-self.aside);
         let button = rune::row()
             .key(self.key)
             .size(self.wide, TOOL[1])
@@ -192,7 +202,7 @@ impl<'a> Tool<'a> {
             .radius(look.corner(TOOL[1] / 2.0))
             .role("button")
             .disabled(self.off)
-            .child(rune::icon(self.icon, self.sign).color(ink))
+            .child(sign)
             .children(arrow);
         let button = match self.on {
             Some(on) => button.checked(on),

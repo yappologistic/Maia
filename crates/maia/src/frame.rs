@@ -223,6 +223,24 @@ impl Frame {
         frame
     }
 
+    /// The same with all of it `by` points further down.
+    #[must_use]
+    pub fn lowered(mut self, by: f32) -> Self {
+        let strips = self.strips.iter_mut().map(|(_, rect)| rect);
+        let panels = self.panels.iter_mut().map(|(_, rect)| rect);
+        let lines = self.dividers.iter_mut().map(|line| &mut line.rect);
+        let others = [&mut self.bar, &mut self.files].into_iter();
+        let some = [&mut self.side, &mut self.terminal, &mut self.edge];
+        let some = some.into_iter().flatten();
+        for rect in strips.chain(panels).chain(lines).chain(others).chain(some) {
+            rect.y += by;
+        }
+        for line in self.dividers.iter_mut().filter(|line| line.stacked) {
+            line.span[0] += by;
+        }
+        self
+    }
+
     /// Lays the panels of `tree` out in `area`; `leaf` places one of them.
     fn lay(
         &mut self,
@@ -256,9 +274,13 @@ impl Frame {
                 }
             }
         };
+        // What is taken hold of is wider than the line, and ends where the two parts do.
+        let grip = grip.min(long);
+        let held =
+            (start + one + (gap - grip) / 2.0).clamp(start, (start + long - grip).max(start));
         self.dividers.push(Divider {
             way: way.clone(),
-            rect: part(start + one + (gap - grip) / 2.0, grip),
+            rect: part(held, grip),
             stacked: split.stacked,
             gap,
             span: [start, long],
@@ -316,6 +338,23 @@ mod tests {
         assert!(frame.dividers[1].stacked);
     }
 
+    /// The line between two parts that have no room is where they are: what is at the end less what
+    /// it is wide need not be at the start, in numbers with a comma.
+    #[test]
+    fn parts_without_room_have_a_line_too() {
+        let shares = [0.836, 0.388, 0.787_000_06, 0.353, 0.5];
+        let mut tree = Tree::Leaf(0);
+        let mut way = Vec::new();
+        for (share, new) in shares.into_iter().zip(1..) {
+            tree.split(new - 1, new, Edge::Right);
+            tree.at(&way).unwrap().set_ratio(share);
+            way.push(true);
+        }
+        let frame = Frame::new((1_205.103_3, 300.0), Some(187.119_95), None, &tree);
+        let last = &frame.dividers[4].rect;
+        assert!(last.x > 1_190.0 && last.w < style::GAP, "{last:?}");
+    }
+
     /// What a window in the style of macOS is made of, of any size and in any order.
     #[test]
     fn in_the_style_of_macos_no_part_lies_on_another_or_leaves_the_window() {
@@ -325,6 +364,8 @@ mod tests {
             let mut points = |least: usize, most: usize| (least + dice.below(most - least)) as f32;
             let size = (points(240, 3000), points(160, 2000));
             let (side, under) = (points(80, 700), points(20, 2200));
+            // What macOS lays over the top of a window that fills the screen.
+            let covered = points(0, 80);
             let side = (!dice.once_in(3)).then_some(side);
             let under = dice.once_in(2).then_some(under);
             let mut tree = Tree::Leaf(0);
@@ -341,7 +382,7 @@ mod tests {
             }
             let tabbed = dice.any();
             let has_tabs = |id: Id| tabbed >> id & 1 == 1;
-            let frame = Frame::of_macos(size, side, under, &tree, has_tabs);
+            let frame = Frame::of_macos(size, side, under, &tree, has_tabs).lowered(covered);
 
             let panels = frame.panels.iter().map(|(_, rect)| *rect);
             let parts: Vec<Rect> = panels.chain(frame.side).chain(frame.terminal).collect();
@@ -356,6 +397,7 @@ mod tests {
             let window = Rect {
                 w: size.0,
                 h: size.1,
+                y: covered,
                 ..Rect::default()
             };
             for (at, one) in parts.iter().enumerate() {

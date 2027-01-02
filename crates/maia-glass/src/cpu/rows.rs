@@ -4,13 +4,72 @@
 //! compiler can use instructions that take many of them. Most of the time the processor spends on
 //! glass is spent here.
 
-use std::ops::Range;
+use std::ops::{Add, Mul, Range, Sub};
 
 use super::soft::{Ground, line};
 use super::{Look, px};
+use crate::model::Number;
 
 /// A colour while it is blurred: red, green, blue from 0 to 1, and one that is not used.
 pub(super) type Cell = [f32; 4];
+
+/// How many pixels are given their colour at once.
+pub(super) const LANES: usize = 8;
+
+/// The same number of so many pixels. Each step of a formula is done for all of them before the next
+/// one, which is how a processor can take many at once.
+#[derive(Clone, Copy)]
+pub(super) struct Many(pub [f32; LANES]);
+
+impl Many {
+    #[inline]
+    fn with(self, other: Self, both: impl Fn(f32, f32) -> f32) -> Self {
+        let mut out = self;
+        for (out, other) in out.0.iter_mut().zip(other.0) {
+            *out = both(*out, other);
+        }
+        out
+    }
+}
+
+impl Add for Many {
+    type Output = Self;
+
+    #[inline]
+    fn add(self, other: Self) -> Self {
+        self.with(other, |one, other| one + other)
+    }
+}
+
+impl Sub for Many {
+    type Output = Self;
+
+    #[inline]
+    fn sub(self, other: Self) -> Self {
+        self.with(other, |one, other| one - other)
+    }
+}
+
+impl Mul for Many {
+    type Output = Self;
+
+    #[inline]
+    fn mul(self, other: Self) -> Self {
+        self.with(other, |one, other| one * other)
+    }
+}
+
+impl Number for Many {
+    #[inline]
+    fn of(number: f32) -> Self {
+        Self([number; LANES])
+    }
+
+    #[inline]
+    fn within(self, least: f32, most: f32) -> Self {
+        Self(self.0.map(|c| c.clamp(least, most)))
+    }
+}
 
 /// The ground, and how bright it is behind where it lets light through.
 pub(super) struct Seen<'a> {

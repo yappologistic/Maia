@@ -62,16 +62,21 @@ impl Properties {
     /// about what is known of them.
     fn sign(&self, app: &App) -> Option<El> {
         let (look, path) = (&app.look, self.one()?);
+        let item = self.facts.as_ref().and_then(|facts| facts.items.first());
+        let picture = item.and_then(|item| app.picture_of(path, item.modified, SIGN));
+        let is_folder = item.is_some_and(|item| item.folder);
+        let of_finder = || app.finder_sign(path, is_folder, SIGN);
+        if let Some(sign) = picture.or_else(|| item.and_then(|_| of_finder())) {
+            return Some(sign);
+        }
         if let Some(volume) = app.volume_at(path) {
             return Some(drive_sign(look, SIGN, volume.icon()));
         }
-        let item = self.facts.as_ref().and_then(|facts| facts.items.first());
-        if item.is_some_and(|item| item.folder) {
+        if is_folder {
             return Some(app.folder_at(path, SIGN));
         }
-        let picture = item.and_then(|item| app.picture_of(path, item.modified, SIGN));
         // Paper is narrower than its square, and its edge belongs above that of the words.
-        Some(picture.unwrap_or_else(|| sign(look, path, false, SIGN).mx(-7.0)))
+        Some(sign(look, path, false, SIGN).mx(-7.0))
     }
 
     /// Takes in what was read, and asks for the picture of the one item.
@@ -146,7 +151,12 @@ impl Properties {
             };
             let files = number(total.files, "file", "files");
             let folders = number(total.folders, "folder", "folders");
-            line(format!("{files}, {folders}"), style::TEXT, c.quiet)
+            let mut words = format!("{files}, {folders}");
+            if total.away > 0 {
+                let here = say::size(total.size - total.away.min(total.size));
+                words = format!("{words}, {here} of it on this disk");
+            }
+            line(words, style::TEXT, c.quiet)
         });
         let both = rune::col()
             .child(line(words_of, style::TEXT, c.ink))

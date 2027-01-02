@@ -83,7 +83,7 @@ pub struct Notices {
     held: Option<u64>,
     /// Whether a page is over them, where nobody can read them.
     covered: bool,
-    /// Whether something else is open, which has to be answered first.
+    /// Whether something else is to be answered first, or another window is in front.
     asked: bool,
 }
 
@@ -210,7 +210,8 @@ impl Notices {
 
     /// Takes away those whose time has come, and asks to be called again for the next. While a
     /// page `covers` them they wait, and have all their time after it. While something else
-    /// `asks` for an answer, only those wait that came by themselves.
+    /// `asks` for an answer, or the person is in another window, only those wait that came by
+    /// themselves.
     pub fn poll(&mut self, covers: bool, asks: bool, tx: &mut Tx) -> bool {
         (self.covered, self.asked) = (covers, asks);
         let gone = self.age(tx.clock());

@@ -106,6 +106,18 @@ pub(super) const ALL: &[Scene] = &[
         tabs(app);
     }),
     ("mac-columns", |app| mac(app, Scheme::Light, "view-columns")),
+    ("mac-quick-picture", |app| {
+        quick(app, Scheme::Light, "look-picture");
+    }),
+    ("mac-quick-code-dark", |app| {
+        quick(app, Scheme::Dark, "look-code");
+    }),
+    ("mac-quick-folder", |app| {
+        quick(app, Scheme::Light, "look-folder");
+    }),
+    ("mac-quick-folder-dark", |app| {
+        quick(app, Scheme::Dark, "look-folder");
+    }),
     ("mac-options", |app| mac(app, Scheme::Light, "cmd-options")),
     ("mac-options-dark", |app| {
         mac(app, Scheme::Dark, "cmd-options");
@@ -146,6 +158,14 @@ fn keys(app: &mut App, scheme: Scheme, scene: &str) {
     app.tab_mut().step(Step::By(1), Reach::One);
     app.tab_mut().step(Step::By(2), Reach::Run);
     app.tab_mut().step(Step::By(-1), Reach::Keep);
+}
+
+/// What `scene` shows beside the list, over the window in the style of macOS.
+fn quick(app: &mut App, scheme: Scheme, scene: &str) {
+    mac(app, scheme, scene);
+    app.panels.now_mut().inspector = false;
+    app.quick_look();
+    app.settle();
 }
 
 /// A folder in groups, in the style of macOS.

@@ -39,6 +39,10 @@ name = "parts"
 required-features = ["tooling"]
 
 [[test]]
+name = "edges"
+required-features = ["tooling"]
+
+[[test]]
 name = "signs"
 required-features = ["tooling"]
 

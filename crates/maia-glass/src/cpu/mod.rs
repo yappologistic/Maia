@@ -38,6 +38,7 @@ struct Spot {
     bend: [i16; 2],
     /// The light on it where light falls, and where it passes by.
     light: [u8; 2],
+    /// How much of it is glass.
     cover: u8,
 }
 
@@ -81,6 +82,14 @@ struct Doubled {
     pixels: Vec<Px>,
 }
 
+/// A painted row of a piece.
+pub(crate) struct Row<'a> {
+    pub pixels: &'a [Px],
+    /// The light, in 255ths, that lies over each pixel and the ground beside the glass. It is laid
+    /// on by [`lit`] once the two are mixed. Pixels that are all glass have it already.
+    pub beside: &'a [u8],
+}
+
 /// Paints pieces of glass and keeps what the next frame can use again.
 #[derive(Default)]
 pub(crate) struct Painter {
@@ -88,6 +97,7 @@ pub(crate) struct Painter {
     shapes: Vec<Shape>,
     row: Doubled,
     line: Vec<Px>,
+    beside: Vec<u8>,
     clock: u64,
 }
 
@@ -237,6 +247,7 @@ fn spot(corner: &Corner, lens: &Lens, piece: &Piece, at: [f32; 2], middle: [f32;
     let near = corner.near(across, down);
     let depth = near.depth - piece.grown;
     let bend = lens.bend(depth.max(0.0));
+    let reached = cover(depth + piece.material.rim.beyond * piece.scale, near.out);
     let light = lens.light(depth);
     let place = [
         (1.0 - across / half_width).max(0.0),
@@ -252,8 +263,8 @@ fn spot(corner: &Corner, lens: &Lens, piece: &Piece, at: [f32; 2], middle: [f32;
     let facing = lens.facing(turned(near.out, place, light_oval));
     Spot {
         bend: turned(near.out, place, oval).map(part),
-        light: facing.map(|facing| byte(light * facing)),
-        cover: byte(cover(depth + piece.material.rim.beyond * piece.scale)),
+        light: facing.map(|facing| byte((light * facing).min(1.0) * reached)),
+        cover: byte(cover(depth, near.out)),
     }
 }
 
@@ -300,14 +311,20 @@ impl Painter {
     }
 
     /// Paints row `y` of the piece that was begun last.
-    pub(crate) fn line(&mut self, shape: usize, y: usize) -> &[Px] {
+    pub(crate) fn line(&mut self, shape: usize, y: usize) -> Row<'_> {
         self.line.clear();
+        self.beside.clear();
+        let nothing = Row {
+            pixels: &[],
+            beside: &[],
+        };
         let Some(shape) = self.shapes.get(shape) else {
-            return &self.line;
+            return nothing;
         };
         let Some((piece, small)) = shape.of else {
-            return &self.line;
+            return nothing;
         };
+        self.beside.resize(piece.width, 0);
         let from_top = y * 2 < piece.height;
         let down = if from_top { y } else { piece.height - 1 - y };
         let soft = &self.soft;
@@ -332,29 +349,41 @@ impl Painter {
         // What lies beyond the window is like its last column
         for x in self.line.len()..piece.width {
             self.line
-                .push(soft.cell([whole(x), whole(y)], [0; 2]).map(shown));
+                .push(soft.cell(&soft.pair(whole(y), 0), whole(x), 0).map(shown));
         }
         let rim = &piece.material.rim;
-        let paint = |pixel: &mut Px, x: usize, spot: &Spot, left: bool| {
+        // Most of a row sees the same rows of the small picture, so these are looked up only once
+        let mut seen = (0, soft.pair(whole(y), 0));
+        let mut paint = |pixel: &mut Px, beside: &mut u8, x: usize, spot: &Spot, left: bool| {
             let [across, down] = spot.bend;
             let across = if left { across } else { -across };
             let down = if from_top { down } else { -down };
             if (across, down) != (0, 0) {
-                *pixel = soft.cell([whole(x), whole(y)], [across, down]).map(shown);
+                if seen.0 != down {
+                    seen = (down, soft.pair(whole(y), down));
+                }
+                *pixel = soft.cell(&seen.1, whole(x), across).map(shown);
             }
             let [falls, passes] = spot.light;
-            lit(pixel, rim, if left == from_top { falls } else { passes });
+            let light = if left == from_top { falls } else { passes };
+            if spot.cover == u8::MAX {
+                lit(pixel, rim, light);
+            } else {
+                *beside = light;
+            }
             let [.., cover] = pixel;
             *cover = spot.cover;
         };
         let (left, right) = if from_top { (0, 1) } else { (3, 2) };
         let spots = shape.spots(left, down).iter();
-        for ((x, pixel), spot) in self.line.iter_mut().enumerate().zip(spots) {
-            paint(pixel, x, spot, true);
+        let row = self.line.iter_mut().zip(&mut self.beside).enumerate();
+        for ((x, (pixel, beside)), spot) in row.zip(spots) {
+            paint(pixel, beside, x, spot, true);
         }
         let spots = shape.spots(right, down).iter();
-        for ((x, pixel), spot) in self.line.iter_mut().enumerate().rev().zip(spots) {
-            paint(pixel, x, spot, false);
+        let row = self.line.iter_mut().zip(&mut self.beside).enumerate();
+        for ((x, (pixel, beside)), spot) in row.rev().zip(spots) {
+            paint(pixel, beside, x, spot, false);
         }
         if let Some(veil) = &piece.material.veil {
             let [cover, share] = veil.row(px(y) + 0.5, px(piece.height));
@@ -372,7 +401,10 @@ impl Painter {
                 *pixel = [blue, green, red, cover];
             }
         }
-        &self.line
+        Row {
+            pixels: &self.line,
+            beside: &self.beside,
+        }
     }
 
     /// Gives back the memory. The next frame makes everything anew.
@@ -386,6 +418,7 @@ impl Painter {
             + self.shapes.iter().map(Shape::bytes).sum::<usize>()
             + self.row.bytes()
             + self.line.capacity() * size_of::<Px>()
+            + self.beside.capacity()
     }
 }
 
@@ -404,38 +437,41 @@ impl Soft {
         Look::bent(whole(y) + top, 0, self.step, self.height)
     }
 
-    /// The colour at a pixel of the piece, or as far from it as light is `bent` there.
+    /// The rows to look at for a pixel of row `y` of the piece, from which light is `bent` down.
     #[inline]
-    fn cell(&self, [x, y]: [i32; 2], [across, down]: [i16; 2]) -> Fine {
-        let [left, top] = self.at;
-        let x = Look::bent(x + left, across, self.step, self.width);
-        let y = Look::bent(y + top, down, self.step, self.height);
-        let row = |y: u16| usize::from(y) * self.width;
-        let at = |y: usize, x: u16| {
-            let [blue, green, red, all] = one(&self.cells, y + usize::from(x)).map(u64::from);
-            // Two of the four numbers fit into 64 bits with room for what they are multiplied with
-            [blue | red << 32, green | all << 32]
-        };
-        let (above, below) = (row(y.first), row(y.second));
-        let (across, down) = (u64::from(x.share), u64::from(y.share));
-        let all = [
-            (at(above, x.first), (256 - down) * (256 - across)),
-            (at(above, x.second), (256 - down) * across),
-            (at(below, x.first), down * (256 - across)),
-            (at(below, x.second), down * across),
-        ];
-        let sums = all
-            .iter()
-            .fold([0; 2], |[sum, other], ([one, two], share)| {
-                [sum + one * share, other + two * share]
-            });
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "an average of such numbers"
-        )]
-        let [[blue, red], [green, all]] = sums.map(|sum| [(sum >> 16) as u16, (sum >> 48) as u16]);
-        [blue, green, red, all]
+    fn pair(&self, y: i32, bent: i16) -> Pair<'_> {
+        let [_, top] = self.at;
+        let look = Look::bent(y + top, bent, self.step, self.height);
+        Pair {
+            above: line(&self.cells, look.first.into(), self.width),
+            below: line(&self.cells, look.second.into(), self.width),
+            share: look.share,
+        }
     }
+
+    /// The colour at column `x` of the piece, or as far from it as light is `bent` there.
+    #[inline]
+    fn cell(&self, rows: &Pair<'_>, x: i32, bent: i16) -> Fine {
+        let [left, _] = self.at;
+        let x = Look::bent(x + left, bent, self.step, self.width);
+        let (first, second) = (usize::from(x.first), usize::from(x.second));
+        let (right, down) = (u32::from(x.share), u32::from(rows.share));
+        let beside = |row: &[Fine]| one(row, first).into_iter().zip(one(row, second));
+        let along = |(a, b): (u16, u16)| u32::from(a) * (256 - right) + u32::from(b) * right;
+        let mut out = [0; 4];
+        let parts = beside(rows.above).zip(beside(rows.below));
+        for (out, (above, below)) in out.iter_mut().zip(parts) {
+            *out = ((along(above) * (256 - down) + along(below) * down) >> 16) as u16;
+        }
+        out
+    }
+}
+
+/// Two rows of the small picture, and how near to the second to look, in 256ths.
+struct Pair<'a> {
+    above: &'a [Fine],
+    below: &'a [Fine],
+    share: u16,
 }
 
 /// A number of pixels, which is never so large that it does not fit.
@@ -490,8 +526,10 @@ fn shown(c: u16) -> u8 {
     ((c + 16) >> 5) as u8
 }
 
-/// Lays `light` 255ths of the light on the rim over a pixel.
-fn lit(pixel: &mut Px, rim: &Rim, light: u8) {
+/// Lays `light` 255ths of the light on the rim over a pixel, which hides as much of what is behind
+/// it as there is light.
+#[inline]
+pub(crate) fn lit(pixel: &mut Px, rim: &Rim, light: u8) {
     if light == 0 {
         return;
     }
@@ -503,5 +541,5 @@ fn lit(pixel: &mut Px, rim: &Rim, light: u8) {
         let from = f32::from(from) / 255.0;
         byte(from + (to - from) * share)
     };
-    *pixel = [one(b, to_b), one(g, to_g), one(r, to_r), cover];
+    *pixel = [one(b, to_b), one(g, to_g), one(r, to_r), one(cover, 1.0)];
 }

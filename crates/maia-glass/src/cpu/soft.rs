@@ -2,9 +2,9 @@
 
 use std::ops::Range;
 
-use super::rows::{Cell, Seen, between, blur, spread};
+use super::rows::{Cell, LANES, Many, Seen, between, blur, spread};
 use super::{Look, offset, px, whole};
-use crate::model::{Material, Tone};
+use crate::model::{Deep, Material, Tone};
 
 /// Pixels that glass looks at: rows of blue, green, red and opacity, multiplied with the opacity.
 #[derive(Clone, Copy)]
@@ -447,23 +447,84 @@ fn colors(tone: &Tone, soft: [&mut [f32]; 7], sharp: [&mut [f32]; 4], to: &mut [
     } else {
         lit.fill(0.0);
     }
-    let far = far_r.iter().zip(far_g).zip(far_b);
-    let all = here().zip(far).zip(&*lit);
-    for (to, ((((r, g), b), ((far_r, far_g), far_b)), lit)) in to.iter_mut().zip(all) {
-        let [r, g, b] = tone.over_lit([*r, *g, *b], [*far_r, *far_g, *far_b], *lit);
-        *to = [fine(b), fine(g), fine(r), fine(1.0)];
+    let far = [&*far_r, &*far_g, &*far_b];
+    let here = [&mut *r, &mut *g, &mut *b];
+    // A loop for each kind of glass, without a question in it
+    match tone.deep {
+        _ if tone.thick <= 0.0 => over_row(
+            Tone {
+                thick: 0.0,
+                ..*tone
+            },
+            here,
+            far,
+            lit,
+        ),
+        Deep::Layered => over_row(
+            Tone {
+                deep: Deep::Layered,
+                ..*tone
+            },
+            here,
+            far,
+            lit,
+        ),
+        Deep::Summed(table) => over_row(
+            Tone {
+                deep: Deep::Summed(table),
+                ..*tone
+            },
+            here,
+            far,
+            lit,
+        ),
+    }
+    for (to, ((r, g), b)) in to.iter_mut().zip(r.iter().zip(&*g).zip(&*b)) {
+        *to = [fine(*b), fine(*g), fine(*r), WHOLE];
     }
 }
+
+/// Gives the ground `here` the colours of glass.
+#[inline]
+fn over_row(tone: Tone, here: [&mut [f32]; 3], far: [&[f32]; 3], lit: &[f32]) {
+    let ([r, g, b], [far_r, far_g, far_b]) = (here, far);
+    let (r, last_r) = r.as_chunks_mut::<LANES>();
+    let (g, last_g) = g.as_chunks_mut::<LANES>();
+    let (b, last_b) = b.as_chunks_mut::<LANES>();
+    let (far_r, last_far_r) = far_r.as_chunks::<LANES>();
+    let (far_g, last_far_g) = far_g.as_chunks::<LANES>();
+    let (far_b, last_far_b) = far_b.as_chunks::<LANES>();
+    let (lit, last_lit) = lit.as_chunks::<LANES>();
+    let far = far_r.iter().zip(far_g).zip(far_b);
+    let all = r.iter_mut().zip(g).zip(b).zip(far).zip(lit);
+    for ((((r, g), b), ((far_r, far_g), far_b)), lit) in all {
+        let (here, far) = (
+            [Many(*r), Many(*g), Many(*b)],
+            [Many(*far_r), Many(*far_g), Many(*far_b)],
+        );
+        [*r, *g, *b] = tone.over_lit(here, far, Many(*lit)).map(|Many(all)| all);
+    }
+    let far = last_far_r.iter().zip(last_far_g).zip(last_far_b);
+    let rest = last_r.iter_mut().zip(last_g).zip(last_b).zip(far);
+    for ((((r, g), b), ((far_r, far_g), far_b)), lit) in rest.zip(last_lit) {
+        [*r, *g, *b] = tone.over_lit([*r, *g, *b], [*far_r, *far_g, *far_b], *lit);
+    }
+}
+
+/// All of it as [`Fine`] has it.
+const WHOLE: u16 = 255 * 32;
 
 /// A share from 0 to 1 as [`Fine`] has it.
 #[expect(
     clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "it is brought into the range first"
+    reason = "the last 16 bits are all there is of the number"
 )]
 #[inline]
 fn fine(c: f32) -> u16 {
-    (c.clamp(0.0, 1.0) * (255.0 * FINE) + 0.5) as i32 as u16
+    // From this number on the steps between two numbers are whole, so that the last bits of a sum
+    // with it are the other number. Processors do this much faster than what `as` stands for
+    const STEPS: f32 = 8_388_608.0;
+    (c.clamp(0.0, 1.0) * (255.0 * FINE) + STEPS).to_bits() as u16
 }
 
 /// Row `y` of a picture `width` wide.

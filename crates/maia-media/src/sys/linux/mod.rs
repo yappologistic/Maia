@@ -28,6 +28,11 @@ pub(crate) mod pictures {
         false
     }
 
+    /// Whether files with this ending are text whose first page stands for them.
+    pub(crate) fn has_page(_: &str) -> bool {
+        false
+    }
+
     pub(crate) fn make(_: &Path, _: u32, _: &Surroundings<'_>) -> Option<Picture> {
         None
     }
@@ -87,7 +92,7 @@ pub(crate) fn icon(asked: &SystemIcon, _: u32, _: bool) -> Result<Pixels, Withou
 }
 
 /// The desktop has a theme for those too.
-pub(crate) fn symbols(_: &[(&str, u16)]) -> Vec<Option<Mask>> {
+pub(crate) fn symbols<T>(_: &[(&str, u16)], _: impl FnMut(Option<Mask>) -> T) -> Vec<T> {
     vec![]
 }
 

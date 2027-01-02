@@ -288,7 +288,12 @@ fn with_the_keyboard(stage: &Stage) -> Vec<String> {
         Some("Close" | "Cancel" | "Done") if el.role == "button" => "the way out".to_owned(),
         label => {
             let key = el.key.as_deref().unwrap_or_default();
-            let key = key.replace(|letter: char| letter.is_ascii_digit(), "0");
+            // A number in it may count how often something was read, and that has more digits at
+            // one time than at another.
+            let hidden = key.replace(|letter: char| letter.is_ascii_digit(), "0");
+            let mut key: Vec<char> = hidden.chars().collect();
+            key.dedup_by(|next, last| (*next, *last) == ('0', '0'));
+            let key: String = key.into_iter().collect();
             format!("{key}: {}", label.unwrap_or_default())
         }
     };

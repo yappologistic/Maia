@@ -4,7 +4,8 @@ use maia_base::command_key;
 use maia_config::Command;
 use maia_config::commands::Category;
 use maia_ui::{
-    IconButton, Inks, Part, RAIL, badge, found, hairline, icons, key_caps, line, rail, style,
+    IconButton, Inks, Part, RAIL, Went, badge, found, hairline, icons, in_rail, key_caps, line,
+    rail, style,
 };
 use rune::{El, Icon, Key, KeyEvent, Tx};
 
@@ -51,6 +52,7 @@ pub struct Commands {
     lines: Vec<Line>,
     /// How many of those found are on each shelf.
     counts: Vec<(Shelf, usize)>,
+    went: Went,
     short: bool,
 }
 
@@ -365,12 +367,19 @@ impl Finds for Commands {
 
     fn side(&self, app: &App, wide: bool) -> Option<El> {
         let searching = !self.text.trim().is_empty();
-        let parts = self.counts.iter().map(|&(shelf, count)| {
-            let (key, icon, name): (_, &'static Icon, _) = match shelf {
+        let sign = |shelf: Shelf| -> (_, &'static Icon, _) {
+            match shelf {
                 Shelf::All => ("all", &icons::LIST, "All"),
                 Shelf::Starred => ("starred", &icons::STAR, "Starred"),
                 Shelf::Of(of) => (of.title(), of_category(of), of.title()),
-            };
+            }
+        };
+        let chosen = self.counts.iter().position(|(of, _)| *of == self.shelf);
+        let key = format!("palette/shelf/{}", sign(self.shelf).0);
+        self.went
+            .to(chosen.map(|at| (key.as_str(), in_rail(&app.look, at))));
+        let parts = self.counts.iter().map(|&(shelf, count)| {
+            let (key, icon, name) = sign(shelf);
             let part = Part {
                 key: format!("palette/shelf/{key}"),
                 icon,
@@ -383,7 +392,7 @@ impl Finds for Commands {
                 on: shelf == self.shelf,
                 faint: searching && count == 0,
             };
-            part.el(&app.look, wide)
+            part.el(&app.look, &self.went, wide)
                 .preserve_focus_on_press(true)
                 .on_press(move |app: &mut App, _: &mut Tx| Self::pull(app, shelf))
         });

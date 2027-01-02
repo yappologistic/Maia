@@ -21,6 +21,8 @@ const FIELD: f32 = 42.0;
 /// it. The shelf and the field are not to give way to it.
 const FOOT: f32 = 42.0;
 const LEAST: f32 = 220.0;
+/// About as high as the name of a part with what is above it: how far the bar at the chosen place has to go.
+const SECTION: f32 = 38.0;
 /// The empty room after the last row.
 const END: f32 = 12.0;
 
@@ -47,17 +49,31 @@ pub fn side(app: &App, rect: Rect) -> El {
         list = list.child(nothing.px(10.0).py(12.0).role("status"));
     }
     // One place may stand here twice, as a bookmark and among the recent ones: the first is lit.
-    let spots = parts.iter().flat_map(|part| &part.spots);
-    let here = spots
-        .into_iter()
-        .find(|spot| app.is_at(&spot.goal))
-        .map(|spot| &spot.key);
+    let (mut here, mut down) = (None, 0.0);
+    for part in &parts {
+        if !part.key.is_empty() {
+            down += SECTION;
+        }
+        for spot in &part.spots {
+            if here.is_none() && app.is_at(&spot.goal) {
+                here = Some((spot.key.as_str(), down));
+            }
+            down += rows::step(&app.look).iter().sum::<f32>();
+        }
+    }
+    app.sidebar.went.to(here);
+    let here = here.map(|(key, _)| key);
     for part in &parts {
         if !part.key.is_empty() {
             list = list.child(section(app, part));
         }
         for spot in &part.spots {
-            list = list.child(rows::row(app, spot, here == Some(&spot.key), rect.w));
+            list = list.child(rows::row(
+                app,
+                spot,
+                here == Some(spot.key.as_str()),
+                rect.w,
+            ));
         }
     }
     let high = (rect.h - app.shelf_high() - taken - foot).max(0.0);
@@ -207,7 +223,7 @@ fn section(app: &App, part: &Part<'_>) -> El {
     let count = (!open).then(|| line(part.count.to_string(), style::META, c.quiet));
     // What can be pressed is a little higher than the line in Finder, whose words stay where they are.
     let [high, above, lower, around] = if look.is_mac() {
-        [24.0, 8.0, 5.0, 6.0]
+        [24.0, 8.0, 8.0, 6.0]
     } else {
         [26.0, 12.0, 0.0, 10.0]
     };

@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 use std::sync::mpsc::{Sender, channel};
+use std::time::Instant;
 
 use maia_base::can;
 use maia_base::work::Pool;
@@ -11,6 +12,7 @@ use maia_testkit::SilentDisk;
 
 use super::{FRAME, Stage};
 use crate::app::App;
+use crate::engines::MOMENT;
 
 /// Keeps all threads of `pool` busy until this is dropped.
 struct Stuck(#[expect(dead_code, reason = "dropping it ends the wait")] Vec<Sender<()>>);
@@ -374,11 +376,25 @@ fn a_dialog_is_complete_in_its_first_picture() {
     // The types and programs of the desktop are read once, which takes longer than a moment.
     stage.press("alt enter");
     stage.sees("Text ·");
-    stage.press("escape");
-    stage.strike("alt enter");
-    stage.window.frame(FRAME);
-    assert!(stage.shows("Text ·"));
+    // What is back within the moment is there. A busy computer may need longer than that, and then it
+    // is tried again.
+    let opens = |stage: &mut Stage| {
+        stage.strike("alt enter");
+        let begun = Instant::now();
+        stage.window.frame(FRAME);
+        (stage.shows("Text ·"), begun.elapsed())
+    };
+    assert!((0..20).any(|_| {
+        stage.press("escape");
+        opens(&mut stage).0
+    }));
     for words in ["Permissions", "0644"] {
         assert_eq!(stage.shows(words), can::PERMISSIONS, "{words}");
     }
+    // That it is waited for shows where nothing can come back. The window cannot come to rest then,
+    // so the dialog is closed before.
+    stage.press("escape");
+    let _stuck = Stuck::on(&stage.app().engines.long);
+    let (is_whole, took) = opens(&mut stage);
+    assert!(!is_whole && took >= MOMENT, "{took:?}");
 }

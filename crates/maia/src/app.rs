@@ -100,6 +100,8 @@ pub struct App {
     pub requests: Requests,
     /// What the menus at the top of the screen say.
     pub menu_bar: MenuBar,
+    /// The shadow of the toolbar in the style of macOS.
+    pub shade: crate::chrome::Shade,
     /// Drives and other places, and what is under way with them.
     pub places: Places,
     /// What the columns, and pictures by day, keep besides the tabs.
@@ -190,6 +192,7 @@ impl App {
             pages: Pages::new(session.page_share, session.page_fills),
             requests: Requests::default(),
             menu_bar: MenuBar::default(),
+            shade: crate::chrome::Shade::default(),
             places: Places::default(),
             views: Views::default(),
             picking: None,
@@ -240,12 +243,7 @@ impl App {
         }
         let id = self.panels.active();
         if places.is_empty() {
-            let to = match &self.settings.startup {
-                Startup::Computer => place::COMPUTER.into(),
-                Startup::Custom(path) => path.clone(),
-                _ => self.engines.around.folders.home.clone(),
-            };
-            return self.go(id, Moment::new(to));
+            return self.go(id, Moment::new(self.startup_place()));
         }
         self.open_places(id, places);
     }
@@ -382,11 +380,10 @@ impl App {
     }
 
     /// Closes the tab at `at` of the panel `id`, and with it the panel when it was its last. The
-    /// last of all makes room for the home folder: a window has something in it.
+    /// last of all makes room for another: a window has something in it.
     pub fn close_tab(&mut self, id: Id, at: usize) {
         if self.panels.count() == 1 && self.panels.now().tabs().len() == 1 {
-            let home = self.engines.around.folders.home.clone();
-            self.new_tab(id, Moment::new(home), true);
+            self.new_tab(id, Moment::new(self.first_place()), true);
         }
         let Some(panel) = self.panels.get_mut(id) else {
             return;
@@ -548,8 +545,10 @@ impl App {
                 let panel = self.panels.get(id);
                 panel.is_some_and(|panel| panel.tabs().len() > 1)
             };
-            let size = (wide, (high - foot).max(0.0));
-            return Frame::of_macos(size, side, under, &self.panels.tree, has_tabs);
+            let covered = self.ground.covered();
+            let size = (wide, (high - foot - covered).max(0.0));
+            return Frame::of_macos(size, side, under, &self.panels.tree, has_tabs)
+                .lowered(covered);
         }
         // The answer to a question for a file stands below everything.
         if self.picking.is_none() {
@@ -632,6 +631,7 @@ impl App {
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         let seconds = (clock - self.polled).clamp(0.0, 0.1) as f32;
         self.polled = clock;
+        let was_asking = self.over.dialog.is_some();
         let mut changed = self.poll_watch();
         self.engines.totals.poll();
         let learned = self.engines.knowledge.generation();
@@ -679,7 +679,8 @@ impl App {
         changed |= self.poll_held(tx);
         self.poll_answer(tx);
         changed |= self.poll_daily(tx);
-        changed |= self.notices.poll(self.is_covered(), self.is_asking(), tx);
+        let waits = self.is_asking() || !self.ground.is_in_front();
+        changed |= self.notices.poll(self.is_covered(), waits, tx);
         changed |= self.poll_hints(tx);
         changed |= self.poll_pressed(clock, tx);
         changed |= self.input.pressed.forget(clock);
@@ -691,11 +692,16 @@ impl App {
         if let Some(due) = due {
             tx.wake_at_key(KEEP, due);
         }
+        changed |= self.poll_shade(clock);
         self.poll_glances(tx);
         self.poll_name_next(tx);
         // After all that takes answers in.
         changed |= self.poll_quit(tx);
         self.poll_menu_bar(clock, tx);
+        if self.look.smooth && !was_asking && self.over.dialog.is_some() {
+            // It was asked for a moment ago and had to look first. Rune would have it there at once.
+            tx.animated();
+        }
         changed
     }
 
@@ -735,12 +741,14 @@ impl App {
             let (rules, shop) = (&self.rules, &self.engines.shop);
             self.views.changed(folder, rules, shop);
             self.engines.totals.forget(folder);
+            self.engines.filled.forget(folder);
             self.repository_changed(folder);
             self.trash_changed(folder);
         }
         for file in &changes.files {
             self.engines.tags.forget(file);
             self.engines.origins.forget(file);
+            self.engines.filled.forget(file);
             self.engines.knowledge.insides.forget(file);
             self.engines.knowledge.colours.forget(file);
         }

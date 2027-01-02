@@ -173,7 +173,12 @@ pub(super) fn el<S: 'static>(
     } else {
         look.window_ground(panel, look.corner(style::SHEET))
     };
-    let panel = look.grows(panel.clip_soft(0.0));
+    let panel = panel.clip_soft(0.0);
+    let panel = if is_alert {
+        look.grows(panel)
+    } else {
+        look.unrolls(panel)
+    };
     scrim(look, format!("{}/scrim", dialog.key))
         .padding(16.0)
         .justify_center()

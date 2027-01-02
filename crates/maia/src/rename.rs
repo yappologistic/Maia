@@ -180,6 +180,7 @@ impl App {
         }
         let field = TextField::new(&self.look, FIELD, &rename.edit, "New name")
             .narrow(narrow)
+            .in_row(!narrow)
             .wrong(rename.wrong.is_some())
             .el(
                 |app: &mut Self| match &mut app.underway.rename {
@@ -194,21 +195,21 @@ impl App {
                 Self::rename_done,
             );
         let drawn = Arc::clone(&tab.view);
-        let field =
-            field
-                .h(26.0)
-                .grow(1.0)
-                .on_focus_within_change(move |app: &mut Self, within, tx| {
-                    if !within && app.rename_moved(&drawn) {
-                        tx.focus_when_shown(FIELD, false);
-                        return;
-                    }
-                    // Going elsewhere takes the name, as in every other file manager.
-                    if !within && app.underway.rename.is_some() {
-                        app.rename_done(tx);
-                        app.underway.rename = None;
-                    }
-                });
+        let is_close = self.look.is_mac() && !narrow;
+        let field = if is_close { field } else { field.h(26.0) };
+        let field = field
+            .grow(1.0)
+            .on_focus_within_change(move |app: &mut Self, within, tx| {
+                if !within && app.rename_moved(&drawn) {
+                    tx.focus_when_shown(FIELD, false);
+                    return;
+                }
+                // Going elsewhere takes the name, as in every other file manager.
+                if !within && app.underway.rename.is_some() {
+                    app.rename_done(tx);
+                    app.underway.rename = None;
+                }
+            });
         Some(match &rename.wrong {
             Some(why) => field.help(why.as_str()),
             None => field,

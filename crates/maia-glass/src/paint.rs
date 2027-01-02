@@ -4,9 +4,9 @@ use rune::compose::{CacheTrim, CpuEffectSite, CpuPaintFrame, EffectCompositor, P
 use rune::gpu::Device;
 use rune::render::{EffectPhase, Instance, Kind, effect_mark};
 
-use crate::card::Card;
-use crate::cpu::{Ground, Painter, Piece, Px};
-use crate::model::{Blur, Material, Tone, brightness};
+use crate::card::{Begun, Card};
+use crate::cpu::{Ground, Painter, Piece, Px, lit};
+use crate::model::{Blur, Material, Rim, Tone, brightness};
 use crate::scroll_edge::{Side, Veil};
 use crate::slot::{MARK, Slot};
 
@@ -20,6 +20,46 @@ pub struct Painting {
     painter: Painter,
     card: Card,
     glass: bool,
+    coming: Coming,
+    /// Whether the last frame was all glass.
+    whole: bool,
+}
+
+/// How glass takes the place of the plain colour that stood for it while the programs of the card
+/// were made.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Coming {
+    /// The next frame can be all glass.
+    #[default]
+    There,
+    /// The last frame was plain.
+    Plain,
+    /// It has been coming since this moment.
+    Since(f64),
+}
+
+/// How long that takes, in seconds.
+const COMES: f64 = 0.2;
+
+impl Coming {
+    /// The share of glass over the plain colour in a frame at `now`.
+    fn at(&mut self, now: f64) -> f32 {
+        if *self == Self::Plain {
+            *self = Self::Since(now);
+        }
+        let Self::Since(begun) = *self else {
+            return 1.0;
+        };
+        let gone = (now - begun) / COMES;
+        // Also where the clock is no number or went backwards
+        if !(0.0..1.0).contains(&gone) {
+            *self = Self::There;
+            return 1.0;
+        }
+        #[expect(clippy::cast_possible_truncation, reason = "it is between 0 and 1")]
+        let gone = gone as f32;
+        gone * gone * (3.0 - 2.0 * gone)
+    }
 }
 
 #[cfg(test)]
@@ -40,6 +80,7 @@ impl EffectCompositor for Painting {
         self.glass = frame.effect_slots().any(|slot| slot.mark == MARK);
         if !self.glass {
             self.card.rest();
+            self.coming = Coming::There;
             frame.prepare_ui();
             frame.draw_ui();
             return;
@@ -47,12 +88,26 @@ impl EffectCompositor for Painting {
         let card = &mut self.card;
         let (device, queue) = (frame.device, frame.queue);
         let clear = frame.clear_color();
-        if !card.begin(device, frame.device_key(), frame.format) {
-            plain(frame);
-            return;
+        let formats = [frame.format, frame.ui.layer_format()];
+        match card.begin(device, frame.device_key(), formats) {
+            Begun::Ready => {}
+            Begun::Waiting => {
+                self.coming = Coming::Plain;
+                plain(frame);
+                return;
+            }
+            Begun::Refused => {
+                self.coming = Coming::There;
+                plain(frame);
+                return;
+            }
         }
+        let share = self.coming.at(frame.clock());
         frame.prepare_ui();
-        frame.effects_unchanged();
+        if share >= 1.0 && self.whole {
+            frame.effects_unchanged();
+        }
+        self.whole = share >= 1.0;
         frame
             .ui
             .draw_with_backdrop(frame.encoder, frame.target, clear, &mut |phase, site| {
@@ -62,16 +117,19 @@ impl EffectCompositor for Painting {
                 let placed = Placed::of(site.instance, site.origin);
                 match (phase, placed) {
                     (EffectPhase::Backdrop(encoder), Some(placed)) => {
-                        card.soften((device, queue), encoder, site, &placed);
+                        card.soften((device, queue), encoder, site, &placed, share);
                     }
                     (EffectPhase::Draw(pass), Some(placed)) => {
-                        card.paint((device, queue), pass, site, &placed);
+                        card.paint((device, queue), pass, site, &placed, share);
                     }
                     // It has no size, or lies where no window is
                     (_, None) => {}
                 }
             });
         card.finish();
+        if card.missed() {
+            self.coming = Coming::Plain;
+        }
     }
 
     fn supports_cpu(&self) -> bool {
@@ -82,6 +140,7 @@ impl EffectCompositor for Painting {
         self.glass = frame.effect_slots().any(|slot| slot.mark == MARK);
         // The same glass over the same ground is the same picture, which Rune may keep
         frame.effects_unchanged();
+        self.coming = Coming::There;
         let painter = &mut self.painter;
         // What goes wrong is told by the frame itself
         let _painted = frame.draw_ui_with(&mut |site: &mut CpuEffectSite<'_>| {
@@ -113,6 +172,12 @@ impl EffectCompositor for Painting {
     fn summary(&mut self, _device: &Device) -> Option<String> {
         let why = self.card.failed()?;
         Some(format!("glass is plain, as the card refused it: {why}"))
+    }
+
+    /// Until the programs of the card are there, and while glass takes the place of the plain
+    /// colour. Both end by themselves.
+    fn animating(&self) -> bool {
+        self.glass && self.coming != Coming::There
     }
 
     fn draws_own(&self) -> bool {
@@ -236,7 +301,10 @@ fn paint(painter: &mut Painter, site: &mut CpuEffectSite<'_>) -> Option<()> {
     let mut clip = Vec::new();
     for y in top..foot {
         let line = painter.line(shape, usize::try_from(y - y0).ok()?);
-        let line = line.get(columns.clone())?;
+        let (pixels, beside) = (
+            line.pixels.get(columns.clone())?,
+            line.beside.get(columns.clone())?,
+        );
         let row = u32::try_from(y).ok()?;
         #[expect(clippy::cast_precision_loss, reason = "a window is not that large")]
         let place = |x: i32| {
@@ -258,24 +326,37 @@ fn paint(painter: &mut Painter, site: &mut CpuEffectSite<'_>) -> Option<()> {
             continue;
         };
         let shares = clip.iter().copied().chain(std::iter::repeat(1.0));
-        for ((to, px), share) in out.as_chunks_mut::<4>().0.iter_mut().zip(line).zip(shares) {
-            lay(to, *px, share);
+        let glass = pixels.iter().zip(beside).zip(shares);
+        for (to, ((px, light), share)) in out.as_chunks_mut::<4>().0.iter_mut().zip(glass) {
+            lay(to, *px, &piece.material.rim, *light, share);
         }
     }
     Some(())
 }
 
-/// Lays a pixel of glass over what is there.
-pub(crate) fn lay(to: &mut Px, px: Px, share: f32) {
+/// Lays a pixel of glass over what is there, then the light `beside` the glass, and of both only
+/// `share`.
+pub(crate) fn lay(to: &mut Px, px: Px, rim: &Rim, beside: u8, share: f32) {
     let [b, g, r, cover] = px;
     if cover == 255 && share >= 1.0 {
         *to = px;
         return;
     }
-    let cover = f32::from(cover) / 255.0 * share;
     let over = [b, g, r, 255];
-    for (to, c) in to.iter_mut().zip(over) {
-        let mixed = f32::from(*to) + (f32::from(c) - f32::from(*to)) * cover;
+    if beside == 0 {
+        mix(to, over, f32::from(cover) / 255.0 * share);
+        return;
+    }
+    let mut both = *to;
+    mix(&mut both, over, f32::from(cover) / 255.0);
+    lit(&mut both, rim, beside);
+    mix(to, both, share);
+}
+
+/// Brings `to` nearer to `other` by `share`.
+fn mix(to: &mut Px, other: Px, share: f32) {
+    for (to, c) in to.iter_mut().zip(other) {
+        let mixed = f32::from(*to) + (f32::from(c) - f32::from(*to)) * share;
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
@@ -299,5 +380,38 @@ fn under(veil: Veil) -> Material {
         },
         veil: Some(veil),
         ..flat
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whatever the clock says: the share is one of a whole, it grows with the time, and it is
+    /// whole at the end of it.
+    #[test]
+    fn glass_comes_and_has_come() {
+        let mut seed = 7_u64;
+        let mut roll = || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 40) as f64 / (1_u64 << 24) as f64
+        };
+        for _ in 0..1000 {
+            let mut coming = Coming::Plain;
+            let begun = roll() * 1e6;
+            let (mut now, mut last) = (begun, 0.0);
+            while now - begun < COMES {
+                let share = coming.at(now);
+                assert!((last..=1.0).contains(&share), "{share} after {last}");
+                last = share;
+                now += roll() * 0.05;
+            }
+            assert_eq!(coming.at(now), 1.0);
+            assert_eq!(coming, Coming::There);
+        }
+        for now in [f64::NAN, f64::INFINITY, -1.0] {
+            let mut coming = Coming::Since(0.0);
+            assert_eq!((coming.at(now), coming), (1.0, Coming::There));
+        }
     }
 }

@@ -125,6 +125,12 @@ impl Maker {
                 .is_some_and(|thumbnailers| thumbnailers.has(&(self.sources.type_of)(name)))
     }
 
+    /// Whether the system makes a picture of the first page of a text with this name. Only the
+    /// Finder shows that in place of an icon, so [`Self::can`] says no for it.
+    pub fn has_page(&self, name: &str) -> bool {
+        sys::pictures::has_page(&extension(Path::new(name)))
+    }
+
     /// The thumbnail of a file, or the cover of a folder, that fits a square of `most` pixels.
     /// `modified` is when the file was last changed: thumbnails that are kept are of that time.
     pub fn make(
@@ -219,7 +225,7 @@ impl Maker {
 
     fn by_program(&self, path: &Path, end: &str, side: u32, cancel: &Cancel) -> Option<Picture> {
         let with = self.with(cancel);
-        if sys::pictures::can(end)
+        if (sys::pictures::can(end) || sys::pictures::has_page(end))
             && let Some(made) = sys::pictures::make(path, side, &with)
         {
             return Some(made);

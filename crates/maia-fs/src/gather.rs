@@ -1,9 +1,11 @@
 //! Reading places into listings, away from the frame: a folder, a few folders of a tree, or
 //! everything below one.
 
+use std::collections::HashSet;
 use std::io;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
@@ -15,6 +17,7 @@ use maia_base::work::{Cancel, CancelOnDrop, Pool, split, start};
 
 use crate::listing::{About, Batch, Builder};
 use crate::sys::about::about;
+use crate::unseen::unseen;
 use crate::walk::{Folder, Options, on_virtual, walk};
 
 /// Most items collected below one folder: past it a list is of no use to a person, and each
@@ -44,7 +47,9 @@ pub fn read_folder(path: &Path, below: &Path) -> io::Result<Batch> {
     let is_hidden = !below.as_os_str().is_empty() && open.is_hidden();
     builder.folder(below, is_hidden);
     let count = u32::try_from(names.len()).unwrap_or(u32::MAX);
-    for (index, about) in split(count, SHARE, ask).into_iter().flatten() {
+    let unseen = unseen(&open, &names);
+    for (index, mut about) in split(count, SHARE, ask).into_iter().flatten() {
+        about.hidden |= unseen.contains(names.name(index));
         builder.item(names.name(index), &about);
     }
     Ok(builder.finish())
@@ -226,6 +231,14 @@ impl Default for Found {
     }
 }
 
+/// What a folder says of those in it.
+#[derive(Clone, Default)]
+struct Above {
+    is_hidden: bool,
+    /// The names in it that it does not want shown.
+    unseen: Arc<HashSet<Vec<u8>>>,
+}
+
 fn gather(
     root: &Path,
     options: &Options,
@@ -236,9 +249,19 @@ fn gather(
     let total = AtomicU32::new(0);
     // What is shown in a hidden folder that was opened is not hidden itself, but all that is in
     // one below it is.
-    let visit = |folder: &mut Folder<'_>, above: &bool, found: &mut Found| {
-        let is_hidden = *above || folder.depth > 0 && folder.open.is_hidden();
+    let visit = |folder: &mut Folder<'_>, above: &Above, found: &mut Found| {
+        let is_unseen = || {
+            let name = folder.path.file_name();
+            name.is_some_and(|name| above.unseen.contains(name.as_encoded_bytes()))
+        };
+        let is_hidden =
+            above.is_hidden || folder.depth > 0 && (folder.open.is_hidden() || is_unseen());
         found.builder.folder(folder.below_root(), is_hidden);
+        let unseen = Arc::new(unseen(folder.open, folder.names));
+        let here = Above {
+            is_hidden,
+            unseen: Arc::clone(&unseen),
+        };
         for index in 0..folder.names.len() {
             if folder.names.what(index) == Kind::Folder && !choose.enter(folder, index) {
                 folder.skip(index);
@@ -246,16 +269,17 @@ fn gather(
             if !choose.may(folder, index) {
                 continue;
             }
-            let Ok(about) = about(folder.open, folder.names, index) else {
+            let Ok(mut about) = about(folder.open, folder.names, index) else {
                 continue;
             };
             let name = folder.names.name(index);
+            about.hidden |= unseen.contains(name);
             if !choose.want(name, &about, folder) {
                 continue;
             }
             if total.fetch_add(1, Ordering::Relaxed) >= MOST {
                 cancel.cancel();
-                return is_hidden;
+                return here;
             }
             found.builder.item(name, &about);
         }
@@ -266,10 +290,10 @@ fn gather(
             }
             found.sent = Instant::now();
         }
-        is_hidden
+        here
     };
     // An unreadable root has nothing below it to show.
-    let rest = walk(root, options, cancel, false, visit).unwrap_or_default();
+    let rest = walk(root, options, cancel, Above::default(), visit).unwrap_or_default();
     for mut found in rest.into_iter().filter(|found| !found.builder.is_empty()) {
         to.send(Piece::Part(found.builder.finish()));
     }
@@ -332,10 +356,102 @@ impl Branches {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::listing::Listing;
+    use crate::listing::{Item, Listing};
+    use maia_base::can;
     use maia_testkit::{TempFolder, link};
     use std::fs;
-    use std::path::MAIN_SEPARATOR;
+    use std::path::{MAIN_SEPARATOR, MAIN_SEPARATOR_STR};
+
+    /// What is hidden, and what is in something hidden, of the folder and all below it.
+    fn hidden(root: &Path) -> Vec<String> {
+        let options = Options {
+            hidden: true,
+            other_disks: false,
+            threads: 2,
+        };
+        let mut gather = Gather::below(root.to_owned(), options, All, Wake::none());
+        let mut listing = Listing::new(root);
+        while let Some(piece) = gather.take_within(Duration::from_secs(20)) {
+            if let Piece::Part(batch) = piece {
+                listing.push(batch);
+            }
+        }
+        let all = (0..listing.end()).filter_map(|id| Some((listing.path(id)?, listing.item(id)?)));
+        let all = all.filter(|(_, item)| item.is_hidden() || item.is_inside_hidden());
+        let below = |path: PathBuf| path.strip_prefix(root).unwrap().display().to_string();
+        let mut all: Vec<String> = all.map(|(path, _)| below(path)).collect();
+        all.sort();
+        all
+    }
+
+    /// A file `.hidden` in a folder names what it does not want shown, here and in what is listed
+    /// with all below it.
+    #[test]
+    fn a_folder_has_a_list_of_what_is_not_shown() {
+        let dir = tree();
+        let root = dir.path();
+        fs::write(root.join(".hidden"), "a\r\n\ntop\nnot there\nb\n").unwrap();
+        let slash = |names: &[&str]| -> Vec<String> {
+            let names = names
+                .iter()
+                .map(|name| name.replace('/', MAIN_SEPARATOR_STR));
+            names.collect()
+        };
+        let all = if can::LISTS_HIDE {
+            slash(&[".hidden", "a", "a/b", "a/b/deep.txt", "top"])
+        } else if can::DOTS_HIDE {
+            slash(&[".hidden"])
+        } else {
+            Vec::new()
+        };
+        assert_eq!(hidden(root), all);
+        let mut listing = Listing::new(root);
+        listing.push(read_folder(root, Path::new("")).unwrap());
+        let own = (0..listing.end()).filter_map(|id| listing.item(id));
+        let own = own.filter(Item::is_hidden).count();
+        assert_eq!(
+            own,
+            all.iter()
+                .filter(|name| !name.contains(MAIN_SEPARATOR))
+                .count()
+        );
+        // A name in it stands for that one thing in that one folder, also where another is in it.
+        fs::write(root.join(".hidden"), "deep.txt\nA\nto\n").unwrap();
+        assert_eq!(
+            hidden(root),
+            slash(&[".hidden"][..usize::from(can::DOTS_HIDE)])
+        );
+    }
+
+    /// The list could be anything: a folder, a pipe that nobody writes to, a file without end.
+    #[test]
+    fn a_strange_list_hides_nothing_and_holds_nobody_up() {
+        let dir = tree();
+        let list = dir.path().join(".hidden");
+        fs::create_dir(&list).unwrap();
+        fs::write(list.join("top"), "").unwrap();
+        let count = || read_folder(dir.path(), Path::new("")).unwrap().len();
+        assert_eq!(count(), 3);
+        fs::remove_dir_all(&list).unwrap();
+        link(Path::new("top"), &list);
+        fs::write(dir.path().join("top"), "a\n").unwrap();
+        assert_eq!(count(), 3);
+        let shown = hidden(dir.path());
+        assert!(!shown.contains(&"a".to_owned()), "{shown:?}");
+        #[cfg(unix)]
+        {
+            fs::remove_file(&list).unwrap();
+            let mkfifo = maia_base::tool::Tools::system().tool("mkfifo").unwrap();
+            assert!(mkfifo.arg(&list).run().unwrap().ok());
+            let (tell, told) = std::sync::mpsc::channel();
+            let path = dir.path().to_path_buf();
+            start("reader", move || {
+                let count = read_folder(&path, Path::new("")).unwrap().len();
+                tell.send(count).unwrap();
+            });
+            assert_eq!(told.recv_timeout(Duration::from_secs(20)), Ok(3));
+        }
+    }
 
     fn tree() -> TempFolder {
         let folder = TempFolder::new();

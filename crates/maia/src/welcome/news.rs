@@ -2,6 +2,8 @@
 //!
 //! It is read by who uses Maia and not by who makes it: what is there now, in a sentence.
 
+mod older;
+
 use maia_base::can;
 use maia_config::Command;
 use maia_ui::icons;
@@ -132,7 +134,94 @@ impl Line {
 }
 
 /// All that is told of.
-pub static VERSIONS: [Version; 9] = [
+pub static VERSIONS: [Version; 10] = [
+    Version {
+        number: "0.8.9",
+        date: "2 January 2027",
+        words: "Closer to the system it runs on, and Go To takes any path.",
+        first: &[
+            First {
+                on: On::Mac,
+                name: "Quick Look",
+                about: "In the macOS style, Space shows a file large over the window. The arrows go on to the next, and Space or Escape closes it.",
+                picture: Picture::Sign(&icons::EYE),
+                go: Some(Go::Option("macOS style")),
+            },
+            First {
+                on: On::Mac,
+                name: "More of Finder",
+                about: "The macOS style has the order of its sidebar, its tabs and more of its keys. Texts show their first page, and a folder shows whether something is in it.",
+                picture: Picture::Sign(&icons::APP_WINDOW),
+                go: Some(Go::Option("macOS style")),
+            },
+            First {
+                on: On::Windows,
+                name: "It moves like Windows 11",
+                about: "In the Windows style menus slide out, dialogs settle into place, and switches and sliders answer the pointer.",
+                picture: Picture::Sign(&icons::APP_WINDOW),
+                go: Some(Go::Option("Smooth animations")),
+            },
+            First {
+                on: On::Windows,
+                name: "Your contrast theme",
+                about: "With a contrast theme of Windows, the Windows style has the colours that you chose there.",
+                picture: Picture::Sign(&icons::PALETTE),
+                go: None,
+            },
+            First {
+                on: On::NotMac,
+                name: "Go To takes any path",
+                about: "Paste a path in quotes or a file:// address, and Maia goes there.",
+                picture: Picture::Sign(&icons::FOLDER_OPEN),
+                go: Some(Go::Run(Command::GoTo)),
+            },
+        ],
+        groups: &[Group {
+            name: "Everywhere",
+            lines: &[
+                only(
+                    On::Mac,
+                    &icons::TRIANGLE_ALERT,
+                    "Did you copy or move files to another disk with 0.8.0 to 0.8.5? Please read what is told of 0.8.6 here",
+                ),
+                only(
+                    On::Mac,
+                    &icons::KEYBOARD,
+                    "In the macOS style, Command and D duplicates now, and with Shift it is the bookmark. Command and I shows the information. Keys you chose yourself stay",
+                ),
+                only(
+                    On::Mac,
+                    &icons::HARD_DRIVE,
+                    "In the macOS style, the space that macOS can clear counts as available",
+                ),
+                only(
+                    On::Mac,
+                    &icons::FOLDER_OPEN,
+                    "Go To takes a path in quotes, a file:// address, and a path as the terminal writes it",
+                )
+                .go(Go::Run(Command::GoTo)),
+                line(
+                    &icons::FOLDER,
+                    "When the last tab is closed, the folder you chose for new tabs or for the first window opens. It was the home folder always",
+                )
+                .go(Go::Option("A new tab shows")),
+                line(
+                    &icons::INFO,
+                    "Properties says how much of a folder is really on this disk, where much of it is only in the cloud",
+                ),
+                line(
+                    &icons::LIST,
+                    "A long list in Options stays inside a small window",
+                ),
+                only(
+                    On::Linux,
+                    &icons::EYE_OFF,
+                    "What a folder lists in a file called .hidden is hidden, as in other programs of the desktop",
+                )
+                .go(Go::Option("Hidden files")),
+            ],
+        }],
+    },
     Version {
         number: "0.8.8",
         date: "1 January 2027",
@@ -556,190 +645,10 @@ pub static VERSIONS: [Version; 9] = [
             },
         ],
     },
-    Version {
-        number: "0.8.3",
-        date: "30 December 2026",
-        words: "More than twenty faults are mended.",
-        first: &[
-            First {
-                on: On::Windows,
-                name: "Windows style",
-                about: "The whole window in the manner of Windows 11. Off until you turn it on.",
-                picture: Picture::Sign(&icons::APP_WINDOW),
-                go: Some(Go::Option("Windows style")),
-            },
-            First {
-                on: On::All,
-                name: "Undo and Redo keep up",
-                about: "They take the right version of a file, however fast they follow each other.",
-                picture: Picture::Film(&films::UNDO),
-                go: None,
-            },
-        ],
-        groups: &[
-            Group {
-                name: "Your files",
-                lines: &[
-                    line(
-                        &icons::SHIELD,
-                        "Clean Build Folders and Free Up Space no longer take a whole project for something that can be made again",
-                    ),
-                    line(
-                        &icons::PENCIL,
-                        "A folder and what is in it can be renamed in one go",
-                    ),
-                ],
-            },
-            Group {
-                name: "Everywhere",
-                lines: &[
-                    line(
-                        &icons::COLUMNS_2,
-                        "A tab you come back to shows what changed in its folder meanwhile",
-                    ),
-                    line(
-                        &icons::GIT_BRANCH,
-                        "Maia does not fetch or push where a repository would turn an address into a command, and says so",
-                    ),
-                ],
-            },
-        ],
-    },
-    Version {
-        number: "0.8.2",
-        date: "29 December 2026",
-        words: "Folders that never rest are read, and damaged settings are kept.",
-        first: &[First {
-            on: On::Windows,
-            name: "The Recycle Bin opens in Maia",
-            about: "What you threw away on all drives in one list, to look at, put back or delete for good.",
-            picture: Picture::Sign(&icons::TRASH_2),
-            go: None,
-        }],
-        groups: &[
-            Group {
-                name: "On Windows",
-                lines: &[
-                    only(
-                        On::Windows,
-                        &icons::DOWNLOAD,
-                        "Maia updates itself when you ask it to, and the version before goes back if the new one does not start",
-                    )
-                    .go(Go::Run(Command::CheckUpdates)),
-                    only(
-                        On::Windows,
-                        &icons::SHIELD,
-                        "Try again as administrator, when Windows refuses something",
-                    ),
-                    only(
-                        On::Windows,
-                        &icons::SPARKLES,
-                        "Mica and Acrylic behind the window, on Windows 11",
-                    )
-                    .go(Go::Option("Window background")),
-                ],
-            },
-            Group {
-                name: "Everywhere",
-                lines: &[
-                    only(
-                        On::Linux,
-                        &icons::SPARKLES,
-                        "A blurred desktop behind the window, where the desktop can do that",
-                    )
-                    .go(Go::Option("Window background")),
-                    line(
-                        &icons::FOLDER_OPEN,
-                        "A folder in which something changes all the time is read to its end",
-                    ),
-                    line(
-                        &icons::SHIELD,
-                        "Damaged settings are kept in a copy as they were",
-                    ),
-                ],
-            },
-        ],
-    },
-    Version {
-        number: "0.8.1",
-        date: "28 December 2026",
-        words: "Files are safer where a disk has no trash.",
-        first: &[First {
-            on: On::Windows,
-            name: "Folders open in Maia",
-            about: "Those you double-click, drives and Win+E. Off until you turn it on, and Explorer is there again when you turn it off.",
-            picture: Picture::Sign(&icons::FOLDER_OPEN),
-            go: Some(Go::Option("Open folders in Maia")),
-        }],
-        groups: &[Group {
-            name: "Safer",
-            lines: &[
-                only(
-                    On::Mac,
-                    &icons::COPY,
-                    "Documents, Pictures, Desktop and the like can be copied",
-                ),
-                only(
-                    On::Linux,
-                    &icons::FOLDER_OPEN,
-                    "Turning Maia off for folders gives the lists of default programs back as they were",
-                ),
-                only(
-                    On::Windows,
-                    &icons::ZAP,
-                    "Copying many small files is about four times as fast",
-                ),
-                line(
-                    &icons::SHIELD,
-                    "Where a disk has no trash, the new file is safely there before the old one is deleted",
-                ),
-                line(
-                    &icons::PENCIL,
-                    "A name can be changed from É to é where the disk takes both for the same",
-                ),
-            ],
-        }],
-    },
-    Version {
-        number: "0.8.0",
-        date: "26 December 2026",
-        words: "The whole window is new, and so is all that works behind it.",
-        first: &[
-            First {
-                on: On::All,
-                name: "Menus that you can type in",
-                about: "Open the menu of a file and type a few letters of what you want.",
-                picture: Picture::Film(&films::MENU),
-                go: None,
-            },
-            First {
-                on: On::All,
-                name: "Everything can be found",
-                about: "Commands, options, tabs, marks and layouts are found by typing.",
-                picture: Picture::Film(&films::PALETTE),
-                go: Some(Go::Run(Command::Palette)),
-            },
-        ],
-        groups: &[Group {
-            name: "Everywhere",
-            lines: &[
-                line(
-                    &icons::PALETTE,
-                    "Themes show the whole window as you go through them",
-                )
-                .go(Go::Run(Command::ChooseTheme)),
-                line(
-                    &icons::ROTATE_CCW,
-                    "Each option goes back to how it came with one press",
-                )
-                .go(Go::Run(Command::Options)),
-                line(
-                    &icons::EYE,
-                    "Screen readers can read the window and press what is in it",
-                ),
-            ],
-        }],
-    },
+    older::V0_8_3,
+    older::V0_8_2,
+    older::V0_8_1,
+    older::V0_8_0,
 ];
 
 #[cfg(test)]

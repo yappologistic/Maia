@@ -18,8 +18,22 @@ shortcut=$(cygpath "$APPDATA")/Microsoft/Windows/"Start Menu"/Programs/Maia.lnk
 other=$work/other
 entry='HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Maia'
 
-# All below a key, a value to a line with its key before it.
+# All below a key, a value to a line with its key before it. While Windows writes there, `reg` can give an
+# entry twice and leave the end out. So it is read until two readings in a row are the same, and
+# for twenty more at most: what is different after those is compared as it is.
 keys() {
+  local was now
+  was=$(read_keys "$@")
+  for _ in $(seq 20); do
+    now=$(read_keys "$@")
+    [ "$now" != "$was" ] || break
+    was=$now
+    sleep 1
+  done
+  [ -z "$now" ] || printf '%s\n' "$now"
+}
+
+read_keys() {
   { reg query "$@" 2> /dev/null || true; } | tr -d '\r' \
     | awk '/^HKEY_/ { key = $0; print key; next } NF { print key " |" $0 }'
 }
@@ -272,6 +286,21 @@ no_explorer() {
   fi
 }
 
+# Takes away the verbs that were tried for folders and drives, and the keys above them when those came with
+# them: other programs have entries of their own beside the verbs.
+no_verbs() {
+  local kind
+  for kind in Directory Drive; do
+    if reg query "$classes\\$kind\\shell" > /dev/null 2>&1; then
+      reg delete "$classes\\$kind\\shell" /f
+    fi
+    if ! grep -qx "HKEY_CURRENT_USER\\\\Software\\\\Classes\\\\$kind" "$work/before" \
+      && [ -z "$(reg query "$classes\\$kind" 2> /dev/null | tr -d '\r\n')" ]; then
+      reg delete "$classes\\$kind" /f 2> /dev/null || true
+    fi
+  done
+}
+
 # Has Windows refuse to read the key $1 of this person, when $2 is "deny", or allows it again.
 refuse() {
   WHICH=$1 HOW=$2 powershell -NoProfile -Command '
@@ -372,8 +401,7 @@ reg add "$classes\\Directory\\shell\\theirs\\command" /ve /d 'theirs.exe "%1"' /
 reg add "$classes\\Drive\\shell" /ve /d 'missing theirs' /f
 reg add "$classes\\Drive\\shell\\theirs\\command" /ve /d 'theirs.exe "%1"' /f
 comes_back "a list of verbs"
-reg delete "$classes\\Directory" /f
-reg delete "$classes\\Drive" /f
+no_verbs
 
 # What a double click did before is not named any more when its program was removed meanwhile, also
 # when that left its verb there.
@@ -392,7 +420,7 @@ for way in maia uninstaller; do
     echo "a double click runs a program that is gone, after $way" >&2; exit 1
   fi
 done
-reg delete "$classes\\Directory" /f
+no_verbs
 
 # A program of 64 bits in System32 is there, though the uninstaller has 32 and would see another one.
 [ -f "$SYSTEMROOT/System32/smss.exe" ]
@@ -400,7 +428,7 @@ reg delete "$classes\\Directory" /f
 reg add "$classes\\Directory\\shell" /ve /d open /f
 reg add "$classes\\Directory\\shell\\open\\command" /ve /d "\"$SYSTEMROOT\\System32\\smss.exe\" \"%1\"" /f
 comes_back "a program in System32"
-reg delete "$classes\\Directory" /f
+no_verbs
 
 # What stands beside the verb for Win+E is not Maia's to take away.
 for verb in none opennewwindow; do
@@ -488,7 +516,7 @@ uninstall "$folder/uninstall.exe"
 keys "$classes\\Directory" /s > "$work/theirs-now"
 diff "$work/theirs" "$work/theirs-now"
 no_command_left
-reg delete "$classes\\Directory" /f
+no_verbs
 no_explorer
 is_as_before "the uninstaller, beside another program,"
 
@@ -519,8 +547,7 @@ same "a double click on a drive" "$(holds "$classes\\Drive\\shell")" 'later open
 same "the command of another program" "$(holds "$classes\\Drive\\shell\\later\\command")" 'later.exe "%1"'
 no_command_left
 uninstall "$folder/uninstall.exe"
-reg delete "$classes\\Directory" /f
-reg delete "$classes\\Drive" /f
+no_verbs
 is_as_before "the command by hand, beside another program,"
 traces > "$work/traces-after"
 diff "$work/traces-before" "$work/traces-after"

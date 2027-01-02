@@ -41,8 +41,7 @@ impl Theme {
         let Some(accent) = accent.filter(|_| self.takes_accent()) else {
             return theme;
         };
-        let [red, green, blue] = accent.map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8);
-        let mut accent = Color::srgb_u8(red, green, blue);
+        let mut accent = color(accent);
         // macOS says it as it is to be seen, one for light grounds and one for dark ones.
         if self.is_of(OF_WINDOWS) {
             let mut parts = accent.to_oklab();
@@ -58,6 +57,54 @@ impl Theme {
         *own = written(accent);
         theme
     }
+}
+
+impl Theme {
+    /// The same theme with the accent as Windows itself has it in light windows and in dark ones, when it is
+    /// one that goes with Windows.
+    #[must_use]
+    pub fn with_shades(&self, shades: Option<[[f32; 3]; 2]>) -> Self {
+        let mut theme = self.clone();
+        if let Some([light, dark]) = shades.filter(|_| self.is_of(OF_WINDOWS)) {
+            let [_, _, _, _, _, _, _, own, ..] = &mut theme.colors;
+            *own = written(color(if self.is_dark() { dark } else { light }));
+        }
+        theme
+    }
+
+    /// The theme for the strongest contrast in the `colors` of a contrast theme of Windows: the ground, what
+    /// is written on it, what is chosen, and links. This one is for light grounds and `dark` for dark ones.
+    #[must_use]
+    pub fn in_contrast(&self, dark: &Self, colors: [[f32; 3]; 4]) -> Self {
+        let [ground, text, chosen, link] = colors.map(color);
+        let is_dark = crate::contrast(ground, Color::WHITE) > crate::contrast(ground, Color::BLACK);
+        let mut theme = if is_dark { dark } else { self }.clone();
+        let [.., danger] = theme.colors;
+        let warns = crate::contrast(Color::srgb(danger), ground) >= crate::READABLE;
+        let [ground_is, text_is, chosen_is, link_is] = [ground, text, chosen, link].map(written);
+        let under_pointer = written(crate::between(ground, text, 0.2));
+        theme.colors = [
+            ground_is,
+            ground_is,
+            ground_is,
+            ground_is,
+            under_pointer,
+            chosen_is,
+            chosen_is,
+            link_is,
+            text_is,
+            text_is,
+            text_is,
+            if warns { danger } else { text_is },
+        ];
+        theme
+    }
+}
+
+/// The color with these parts from 0 to 1.
+fn color(parts: [f32; 3]) -> Color {
+    let [red, green, blue] = parts.map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8);
+    Color::srgb_u8(red, green, blue)
 }
 
 /// `color` as the table writes it.
@@ -148,6 +195,65 @@ mod tests {
             // The usual blue is much like what Windows makes of it for a light and a dark window.
             let blue = of(Some([0.0, 0.47, 0.83])).accent;
             assert!(crate::difference(blue, of(None).accent) < 0.06);
+        }
+    }
+
+    fn parts(color: u32) -> [f32; 3] {
+        let [_, parts @ ..] = color.to_be_bytes();
+        parts.map(|part| f32::from(part) / 255.0)
+    }
+
+    /// The four that Windows 11 brings, and two that somebody made.
+    const CONTRASTS: [(&str, [u32; 4]); 6] = [
+        ("water", [0x202020, 0xffffff, 0x8ee3f0, 0x75e9fc]),
+        ("sand", [0xfffaef, 0x3d3d3d, 0x903909, 0x1c5e75]),
+        ("dusk", [0x2d3236, 0xffffff, 0xa1bfde, 0x70ebde]),
+        ("night", [0x000000, 0xffffff, 0xd6b4fd, 0x8080ff]),
+        ("green on black", [0x000000, 0x00ff00, 0x008000, 0x00ff00]),
+        ("black on yellow", [0xffff00, 0x000000, 0x0000ff, 0x0000ff]),
+    ];
+
+    #[test]
+    fn a_contrast_theme_has_its_own_colours_and_can_be_read() {
+        let [light, dark] = ["HighContrastLight", "HighContrastDark"].map(by_id);
+        for (name, all) in CONTRASTS {
+            let [ground, ..] = all.map(Color::srgb);
+            let theme = light.in_contrast(dark, all.map(parts));
+            let c = theme.colors();
+            assert!(c.strong, "{name}");
+            let seen = [c.desk, c.sheet, c.raised, c.ink, c.quiet, c.selected].map(written);
+            let [ground_is, text_is, chosen_is, _] = all;
+            let meant = [ground_is, ground_is, ground_is, text_is, text_is, chosen_is];
+            assert_eq!(seen, meant, "{name}");
+            let on_light = contrast(ground, Color::BLACK) > contrast(ground, Color::WHITE);
+            assert_eq!(theme.is_dark(), !on_light, "{name}");
+            let pairs = [
+                (c.ink, c.sheet),
+                (c.ink, c.hover),
+                (c.on_selected, c.selected),
+                (c.accent_text, c.sheet),
+                (c.on_accent, c.accent),
+                (c.danger, c.sheet),
+            ];
+            for (at, (ink, ground)) in pairs.into_iter().enumerate() {
+                let got = contrast(ink, ground);
+                assert!(got >= READABLE, "{name}, {at}: {got:.2}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_shades_of_windows_are_taken_as_they_are() {
+        let shades = Some([0x0067c0, 0x4cc2ff].map(parts));
+        for theme in &THEMES {
+            let took = theme.with_shades(shades);
+            if theme.is_of(OF_WINDOWS) {
+                let is = if theme.is_dark() { 0x4cc2ff } else { 0x0067c0 };
+                assert_eq!(took.colors().accent, Color::srgb(is), "{}", theme.id);
+            } else {
+                assert_eq!(took.colors, theme.colors, "{}", theme.id);
+            }
+            assert_eq!(theme.with_shades(None).colors, theme.colors);
         }
     }
 

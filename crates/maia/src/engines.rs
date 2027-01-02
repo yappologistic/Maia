@@ -21,6 +21,7 @@ use maia_desktop::mime::{Catalogue, Launcher};
 use maia_desktop::network::Network;
 use maia_desktop::place::{Display, Folders, Kernel, Session};
 use maia_desktop::program::Program;
+use maia_fs::filled::filled;
 use maia_fs::learn::Learned;
 use maia_fs::mounts::DriveKinds;
 use maia_fs::origin::{Origin, origins};
@@ -90,7 +91,7 @@ impl Drop for OnItsWay {
 
 /// How long the window waits for what a new dialog asked for. Nobody notices it, and it is enough
 /// to read a few files.
-const MOMENT: Duration = Duration::from_millis(12);
+pub(crate) const MOMENT: Duration = Duration::from_millis(12);
 
 /// Where the engines work. Tests give them a place of their own.
 #[derive(Clone, Debug)]
@@ -196,6 +197,8 @@ pub struct Engines {
     pub tags: Arc<Tags>,
     /// Where downloads came from.
     pub origins: Arc<Learned<Origin>>,
+    /// Which folders have something in them, for icons that show it.
+    pub filled: Learned<()>,
     /// Types of files and the programs that open them.
     pub catalogue: Arc<Catalogue>,
     /// Starts programs.
@@ -306,6 +309,7 @@ impl Engines {
             totals,
             tags,
             origins,
+            filled: filled(wake.clone()),
             catalogue,
             launcher,
             disks,

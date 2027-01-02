@@ -171,7 +171,7 @@ pub fn system_signs(codes: &[char]) -> Vec<Option<String>> {
 /// not have. Blocks.
 pub fn system_symbols(names: &[(&str, u16)]) -> Vec<Option<String>> {
     let outline = |mask: Option<trace::Mask>| trace::outline(&mask?, SIGN);
-    sys::symbols(names).into_iter().map(outline).collect()
+    sys::symbols(names, outline)
 }
 
 /// The square that [`system_signs`] and [`system_symbols`] are in.

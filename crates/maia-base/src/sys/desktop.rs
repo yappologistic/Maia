@@ -42,8 +42,13 @@ pub struct Look {
     pub dark: Option<bool>,
     /// The accent colour in sRGB, each part from 0 to 1.
     pub accent: Option<[f32; 3]>,
+    /// The accent colour as Windows has it in light windows and in dark ones.
+    pub shades: Option<[[f32; 3]; 2]>,
     /// More contrast is asked for.
     pub high_contrast: bool,
+    /// The colours that a contrast theme of Windows has: the ground, what is written on it, what is chosen,
+    /// and links.
+    pub contrast: Option<[[f32; 3]; 4]>,
     /// Windows may let through what is behind them. The person, a battery that runs low or a
     /// remote session can be against it.
     pub translucent: bool,

@@ -12,8 +12,10 @@ use super::{FRAME, Stage};
 use crate::list::STOPS;
 use crate::scenes::manner::put_on_mac;
 
+mod mac;
+
 /// Frames in which everything that moves has come to rest, and a few more.
-const LONG: usize = 24;
+pub(super) const LONG: usize = 24;
 
 fn smooth(files: &[&str]) -> Stage {
     let mut stage = Stage::new(files);
@@ -30,7 +32,7 @@ fn smooth(files: &[&str]) -> Stage {
 }
 
 /// What differs from one frame to the next in `frames` frames, and in how many of them.
-fn moving(stage: &mut Stage, frames: usize) -> HashMap<String, usize> {
+pub(super) fn moving(stage: &mut Stage, frames: usize) -> HashMap<String, usize> {
     let mut last = HashMap::new();
     let mut steps = HashMap::new();
     for _ in 0..frames {
@@ -60,6 +62,23 @@ fn glides(stage: &mut Stage, part: &str) -> bool {
 fn is_drawn(stage: &Stage, part: &str) -> bool {
     let all = stage.window.elements();
     all.iter().any(|el| el.path.contains(part))
+}
+
+/// Every program of Windows and macOS moves, so the window does in their manner. It asks for that in a
+/// setting of its own: who turned it off there, or on elsewhere, said nothing of the others.
+#[test]
+fn in_the_manner_of_a_system_things_glide_until_somebody_turns_it_off() {
+    let mut stage = styled(WIDE, &["a.txt"]);
+    assert!(!stage.app().settings.smooth_animations);
+    assert!(stage.app().look.is_windows() && stage.app().look.smooth);
+    stage.run(Command::ToggleSmooth);
+    assert!(!stage.app().look.smooth && !stage.app().settings.style_animations);
+    assert!(!stage.app().settings.smooth_animations);
+    stage.run(Command::ToggleSmooth);
+    assert!(stage.app().look.smooth);
+    stage.window.set_system_reduced_motion(true);
+    stage.pause();
+    assert!(!stage.app().look.smooth, "the system has the last word");
 }
 
 #[test]
@@ -101,6 +120,7 @@ fn nothing_goes_on_for_long_and_then_nothing_is_drawn() {
         });
         let frames = frames.count();
         assert!(frames <= 2 * LONG, "it goes on for long after {key}");
+        stage.hush();
         stage.rest();
         stage.window.frame(FRAME);
         assert!(!stage.window.frame(FRAME), "at rest after {key}");
@@ -319,38 +339,4 @@ fn what_is_called_back_half_way_turns_round_where_it_is() {
             "{turns_at}: it is at rest"
         );
     }
-}
-
-/// In how many frames the element at the end of whose path is `end`, with `part` in it, was in
-/// another place than in the one before.
-fn steps_of(stage: &mut Stage, part: &str, end: &str) -> usize {
-    let mut places = Vec::new();
-    for _ in 0..LONG {
-        stage.window.frame(FRAME);
-        let all = stage.window.elements();
-        let is_it = |path: &str| path.contains(part) && path.ends_with(end);
-        let mut found = all.iter().filter(|el| is_it(&el.path));
-        places.extend(found.next().map(|el| el.rect));
-        assert!(found.next().is_none(), "there is one {end} only");
-    }
-    let went = |two: &&[[f32; 4]]| (0..4).any(|at| (two[0][at] - two[1][at]).abs() > 0.01);
-    places.windows(2).filter(went).count()
-}
-
-#[test]
-fn a_mark_and_a_knob_go_to_their_other_place() {
-    let mut stage = styled(WIDE, &["a.txt"]);
-    stage.app().settings.smooth_animations = true;
-    stage.app().keep_settings();
-    stage.click(&stage.called("link", "Computer"));
-    stage.window.click(&stage.called("link", "Home"));
-    assert!(steps_of(&mut stage, "", "/mark") > 2, "in the sidebar");
-    stage.run(Command::Options);
-    stage.rest();
-    stage.window.click(&stage.called("tab", "Preview"));
-    assert!(steps_of(&mut stage, "options", "/mark") > 2, "in the rail");
-    stage.click(&stage.called("tab", "Appearance"));
-    let switch = stage.called("switch", "Command bar");
-    stage.window.click(&switch);
-    assert!(steps_of(&mut stage, &switch, "/knob") > 2, "in a switch");
 }

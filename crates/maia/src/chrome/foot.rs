@@ -285,17 +285,25 @@ fn listed(app: &App, tab: &Tab) -> String {
             say::count(shown.folders, "drive", "drives")
         };
     }
+    // Finder counts all together, and says no size.
+    let is_mac = app.look.is_mac();
     let mut parts = Vec::new();
-    if shown.folders > 0 {
-        parts.push(say::count(shown.folders, "folder", "folders"));
-    }
-    if shown.files > 0 || shown.folders == 0 {
-        parts.push(say::count(shown.files, "file", "files"));
+    if is_mac {
+        parts.push(say::count(shown.folders + shown.files, "item", "items"));
+    } else {
+        if shown.folders > 0 {
+            parts.push(say::count(shown.folders, "folder", "folders"));
+        }
+        if shown.files > 0 || shown.folders == 0 {
+            parts.push(say::count(shown.files, "file", "files"));
+        }
     }
     if all.folders + all.files == 0 && tab.view.hidden == 0 {
         // What is in a folder that cannot be read is not known.
         return if tab.is_busy() || tab.trouble.is_some() {
             String::new()
+        } else if is_mac {
+            say::count(0, "item", "items")
         } else {
             "Empty".into()
         };
@@ -309,9 +317,11 @@ fn listed(app: &App, tab: &Tab) -> String {
         words.push_str(BETWEEN);
         words.push_str(&more);
     };
-    let folders = folders(tab);
-    if let Some(size) = taken(app, shown.bytes, folders.as_ref().map(|all| all.iter())) {
-        add(size);
+    if !is_mac {
+        let folders = folders(tab);
+        if let Some(size) = taken(app, shown.bytes, folders.as_ref().map(|all| all.iter())) {
+            add(size);
+        }
     }
     // A list of what is in all folders never has the folders themselves.
     let settings = &tab.settings;
@@ -329,6 +339,10 @@ fn listed(app: &App, tab: &Tab) -> String {
         add(format!("{} in closed groups", say::number(folded as u64)));
     }
     if tab.view.hidden > 0 && tab.view.hidden >= filtered {
+        // Nearly every folder of macOS has something hidden, of which Finder does not speak.
+        if is_mac {
+            return words;
+        }
         add(format!("{} hidden", say::number(tab.view.hidden as u64)));
     } else if filtered > 0 {
         add(format!("{} filtered out", say::number(filtered as u64)));

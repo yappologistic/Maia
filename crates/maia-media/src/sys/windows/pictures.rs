@@ -12,6 +12,12 @@ use crate::thumbnail::Surroundings;
 /// One that takes longer is given up on.
 const PATIENCE: Duration = Duration::from_secs(20);
 
+/// Whether files with this ending are text whose first page stands for them, which Explorer has
+/// for none.
+pub(crate) fn has_page(_: &str) -> bool {
+    false
+}
+
 /// Whether files with this ending can have one, with a codec that the system has or that can be
 /// had for it.
 pub(crate) fn can(end: &str) -> bool {

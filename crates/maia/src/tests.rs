@@ -17,6 +17,7 @@ use rune::{Env, Key, KeyEvent, Mods, PointerButton, Runtime};
 use crate::app::App;
 use crate::engines::Surroundings;
 
+mod as_windows;
 mod asks;
 mod astray;
 mod bars;
@@ -366,6 +367,13 @@ impl Stage {
             self.window.frame(0.1);
         }
         self.rest();
+    }
+
+    /// Takes away what is said at the foot of the window. It leaves by itself after some seconds, and
+    /// in a test that wants to see nothing move that could be now.
+    pub fn hush(&mut self) {
+        self.window
+            .update(|app, _| app.notices = crate::notice::Notices::default());
     }
 
     pub fn run(&mut self, command: Command) {
