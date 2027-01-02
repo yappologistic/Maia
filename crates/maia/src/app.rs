@@ -545,8 +545,10 @@ impl App {
                 let panel = self.panels.get(id);
                 panel.is_some_and(|panel| panel.tabs().len() > 1)
             };
-            let size = (wide, (high - foot).max(0.0));
-            return Frame::of_macos(size, side, under, &self.panels.tree, has_tabs);
+            let covered = self.ground.covered();
+            let size = (wide, (high - foot - covered).max(0.0));
+            return Frame::of_macos(size, side, under, &self.panels.tree, has_tabs)
+                .lowered(covered);
         }
         // The answer to a question for a file stands below everything.
         if self.picking.is_none() {
@@ -676,7 +678,8 @@ impl App {
         changed |= self.poll_held(tx);
         self.poll_answer(tx);
         changed |= self.poll_daily(tx);
-        changed |= self.notices.poll(self.is_covered(), self.is_asking(), tx);
+        let waits = self.is_asking() || !self.ground.is_in_front();
+        changed |= self.notices.poll(self.is_covered(), waits, tx);
         changed |= self.poll_hints(tx);
         changed |= self.poll_pressed(clock, tx);
         changed |= self.input.pressed.forget(clock);
@@ -733,12 +736,14 @@ impl App {
             let (rules, shop) = (&self.rules, &self.engines.shop);
             self.views.changed(folder, rules, shop);
             self.engines.totals.forget(folder);
+            self.engines.filled.forget(folder);
             self.repository_changed(folder);
             self.trash_changed(folder);
         }
         for file in &changes.files {
             self.engines.tags.forget(file);
             self.engines.origins.forget(file);
+            self.engines.filled.forget(file);
             self.engines.knowledge.insides.forget(file);
             self.engines.knowledge.colours.forget(file);
         }

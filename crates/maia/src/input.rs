@@ -138,6 +138,9 @@ impl App {
         if is_free && self.holds_key(event) {
             return Some(true);
         }
+        if is_free && !in_field && event.key == Key::Escape && self.close_quick_look() {
+            return Some(true);
+        }
         if is_free
             && (self.viewer_key(event, tx)
                 || self.terminal_key(event, tx)
@@ -244,6 +247,10 @@ impl App {
         };
         if command == Command::Activate && by_key && self.first_was_hidden() {
             return;
+        }
+        // Only the style of macOS has a key for it, which may be played on another system.
+        if command == Command::QuickLook && self.look.is_mac() {
+            return self.quick_look();
         }
         self.run(command, tx);
     }

@@ -51,6 +51,11 @@ impl Contents {
         }
     }
 
+    /// How many items there are, those that are hidden left out.
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
     /// What is in the folder at `path`. Blocks.
     pub fn of_folder(path: &Path) -> std::io::Result<Self> {
         let batch = read_folder(path, Path::new(""))?;

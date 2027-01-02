@@ -131,6 +131,7 @@ version = "0.8.8"
 dependencies = [
  "maia-base",
  "maia-fs",
+ "maia-testkit",
  "serde",
  "serde_json",
 ]

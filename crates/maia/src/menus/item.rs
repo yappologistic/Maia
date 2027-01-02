@@ -181,6 +181,9 @@ impl App {
         if chosen.any(|one| !one.is_folder()) {
             lines.more("Open With", Some(&icons::EXTERNAL_LINK), self.programs());
         }
+        if self.can(Command::QuickLook) {
+            lines.offer(self, Command::QuickLook, None);
+        }
         let inner = self.named_lines(&OPEN_IN, true);
         lines
             .more("Open In", Some(&icons::APP_WINDOW), inner)

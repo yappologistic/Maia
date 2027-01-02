@@ -30,6 +30,7 @@ impl App {
             Command::ViewPictures => {
                 self.view_pictures();
             }
+            Command::QuickLook => self.quick_look(),
             _ => return false,
         }
         true

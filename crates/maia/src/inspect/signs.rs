@@ -73,7 +73,8 @@ fn sign_on(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32, on_accent:
         // its own way.
         let can_show = tint.is_none() || matches!(wears, Wears::Finder { .. });
         if let Some(icon) = can_show.then(|| themed(label)).flatten() {
-            icon
+            let sheet = app.shows_sheet(item, &path, size);
+            icon.children(sheet.then(|| sheet_in(size)))
         } else {
             // The usual one is in the accent, and would not be seen on it.
             let tint = tint.or(on_accent.then_some(look.colors.on_selected));
@@ -81,6 +82,7 @@ fn sign_on(app: &App, tab: &Tab, id: u32, item: &Item<'_>, size: f32, on_accent:
         }
     } else {
         match thumbnail {
+            Some(page) if app.shows_page(&item.text(), size) => page_sign(app, &page, size),
             Some(thumbnail) => picture(app, &thumbnail, item.kind(), size),
             _ => themed(None).unwrap_or_else(|| {
                 if on_accent {
@@ -130,7 +132,10 @@ fn small_picture(
     size: f32,
 ) -> Option<Thumbnail> {
     let pictures = &app.engines.pictures;
-    (item.special().is_none() && pictures.shows_in(tab.id))
+    let name = item.text();
+    // One that was made for the style of macOS stays there.
+    let is_shown = !pictures.thumbnails.has_page(&name) || app.shows_page(&name, size);
+    (is_shown && item.special().is_none() && pictures.shows_in(tab.id))
         .then(|| pictures.thumbnail(path, time_of(item.modified()), size))
         .flatten()
 }
@@ -197,6 +202,14 @@ fn mac_picture(app: &App, thumbnail: &Thumbnail, kind: Kind, size: f32) -> El {
         .child(sheet.child(line).children(badge))
 }
 
+/// The first page of a text in place of its icon. The sheet, its shadow and what is free around them
+/// are in the picture, as in any icon of the Finder.
+fn page_sign(app: &App, page: &Thumbnail, size: f32) -> El {
+    let pixels = app.engines.pictures.textures.of(page.id, &page.pixels);
+    let sheet = rune::el().key(format!("page/{}", page.id));
+    square(size).child(sheet.size(size, size).pixels_fit(&pixels, SurfaceFit::Fill))
+}
+
 /// A small picture in a square of `size` points: filling it in rows and when the person wants
 /// that, else whole, standing on the lower edge so that the names below it are equally far.
 fn picture(app: &App, thumbnail: &Thumbnail, kind: Kind, size: f32) -> El {
@@ -245,6 +258,24 @@ fn icon_in(icon: &Pixels, size: f32, room: f32, density: f32) -> El {
     let [wide, high] = icon_shown(sides, room, density);
     let icon = rune::el().key("icon/theme").size(wide, high).pixels(icon);
     square(size).justify_center().child(icon)
+}
+
+/// The sheet of paper that looks out of a folder with something in it, over its icon in a square of
+/// `size` points. macOS has no such icon to give away: this is where its sheet is, which is narrower
+/// in the drawing for rows.
+fn sheet_in(size: f32) -> El {
+    let part = |of_256: f32| size * of_256 / 256.0;
+    let [aside, top, high, round] = if size <= ROW {
+        [32.0, 48.0, 16.0, 6.0]
+    } else {
+        [19.0, 59.0, 9.0, 4.0]
+    }
+    .map(part);
+    rune::el()
+        .pin(Some(aside), Some(top), Some(aside), None)
+        .h(high)
+        .corners([round, round, 0.0, 0.0])
+        .fill(rune::Color::WHITE)
 }
 
 /// How large an icon of `sides` pixels is shown in a square of `room` points, `density` pixels to

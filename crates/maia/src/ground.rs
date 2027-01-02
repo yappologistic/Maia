@@ -33,6 +33,11 @@ pub struct Ground {
     pub posed_behind: bool,
     /// Whether the system rounds the window as one with a toolbar.
     round: bool,
+    /// How many points at the top of the window the system covers now.
+    covered: f32,
+    /// The same as a test says it.
+    #[cfg(test)]
+    pub posed_cover: f32,
 }
 
 impl Default for Ground {
@@ -46,6 +51,9 @@ impl Default for Ground {
             #[cfg(any(test, feature = "pictures"))]
             posed_behind: false,
             round: false,
+            covered: 0.0,
+            #[cfg(test)]
+            posed_cover: 0.0,
         }
     }
 }
@@ -74,6 +82,11 @@ impl Ground {
     /// Whether the window has the keyboard.
     pub fn is_in_front(&self) -> bool {
         self.front
+    }
+
+    /// How many points at the top of the window the system covers while that fills the screen.
+    pub fn covered(&self) -> f32 {
+        self.covered
     }
 
     /// Whether a material was chosen and there is none.
@@ -136,6 +149,26 @@ impl App {
         }
     }
 
+    /// Sees how far the bars of macOS are down over a window that fills the screen. True when that
+    /// is another number, which is followed at once: they move by themselves.
+    fn poll_cover(&mut self, tx: &mut Tx) -> bool {
+        let covered = if self.look.is_mac() {
+            maia_desktop::window::covered(&self.engines.bell.wake())
+        } else {
+            0.0
+        };
+        #[cfg(test)]
+        let covered = covered.max(self.ground.posed_cover);
+        // What the system covers is as large at every size of the text.
+        let covered = (covered / self.zoom()).ceil();
+        let is_new = covered.total_cmp(&self.ground.covered).is_ne();
+        if is_new {
+            self.ground.covered = covered;
+            tx.instant();
+        }
+        is_new
+    }
+
     /// Asks for what is set, and takes in what the system has made of it.
     pub(crate) fn poll_ground(&mut self, tx: &mut Tx) -> bool {
         self.round_window();
@@ -160,8 +193,9 @@ impl App {
         let desktop = self.engines.appearance.as_ref().map(Watch::get);
         let is_let = desktop.is_some_and(|it| it.translucent && !it.high_contrast);
         let through = wanted.is_active() && is_let && self.ground.there.get();
+        let is_new = self.poll_cover(tx);
         if through == self.ground.through {
-            return false;
+            return is_new;
         }
         self.ground.through = through;
         self.look = Rc::new(self.dressed(self.theme()));
