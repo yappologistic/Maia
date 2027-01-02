@@ -45,7 +45,7 @@ const LARGE: f32 = 8.0 / SCALE;
 /// A ground with more contrast than this to what it lies on is one that calls, as the accent is.
 const STANDS_OUT: f32 = 2.0;
 /// The bar at what is chosen.
-const BAR: [f32; 2] = [3.0 / SCALE, 16.0 / SCALE];
+pub(crate) const BAR: [f32; 2] = [3.0 / SCALE, 16.0 / SCALE];
 
 impl Look {
     /// Whether the parts are drawn in the manner of Windows 11.
@@ -165,19 +165,21 @@ impl Look {
 
     /// The bar at the left edge of a row that is chosen. Maia's own style has none.
     pub fn accent_bar(&self) -> Option<El> {
-        let [wide, long] = BAR;
         self.is_windows().then(|| {
-            let bar = rune::el()
-                .size(wide, long)
-                .radius(self.corner(wide / 2.0))
-                .fill(self.colors.accent);
             rune::col()
                 .pin(Some(0.0), Some(0.0), None, Some(0.0))
                 .justify_center()
                 .inert()
                 .a11y_hidden()
-                .child(bar)
+                .child(self.bar(BAR[1]))
         })
+    }
+
+    /// That bar alone, `long` points long.
+    pub(crate) fn bar(&self, long: f32) -> El {
+        let wide = BAR[0];
+        let bar = rune::el().size(wide, long);
+        bar.radius(self.corner(wide / 2.0)).fill(self.colors.accent)
     }
 
     /// What becomes of a `ground` under the pointer and while it is pressed, where this style has

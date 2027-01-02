@@ -2,13 +2,17 @@
 
 use std::rc::Rc;
 
-use rune::{Align, El, ScrollSpec, Side, Tx};
+use rune::{Align, Color, El, ScrollSpec, Side, Tx};
 
 use crate::icons;
 use crate::look::Look;
 use crate::mac;
+use crate::motion::FADES;
 use crate::show::line;
 use crate::style;
+
+/// How wide the knob of a switch of Windows is at rest, while the pointer is at it, and while it is held.
+const SWITCH_KNOB: [f32; 3] = [12.0, 14.0, 17.0];
 
 /// The box of something that is chosen or not. It does nothing itself: put it in a row that is
 /// [`ticked`](Look::ticked).
@@ -57,13 +61,15 @@ fn check_of(look: &Look, on: bool, some: bool, side: f32) -> El {
     } else {
         look.corner(4.5)
     };
+    let sign = filled.then(|| look.ticks(rune::icon(sign, 12.0).color(c.on_accent)));
     rune::row()
+        .mount_whole()
         .size(side, side)
         .center()
         .radius(corner)
         .fill(if filled { c.accent } else { c.sheet })
         .border(1.0, if filled { c.accent } else { c.faint })
-        .children(filled.then(|| rune::icon(sign, 12.0).color(c.on_accent)))
+        .children(sign)
 }
 
 /// Something that is on or off at once. `label` is what it switches.
@@ -109,9 +115,23 @@ pub fn switch<S: 'static>(
             .radius(look.corner(side * 0.5 + more))
             .fill(knob)
     };
-    // The knob of Windows grows a little when the pointer comes to it.
-    let grown = is_windows.then(|| round(look.seen(1.0)).group_opacity(0.0, 1.0));
-    let knob = if is_windows {
+    // The knob of Windows grows a little when the pointer comes to it, and is drawn out towards the
+    // other side while it is pressed.
+    let grown = is_windows && !look.smooth;
+    let grown = grown.then(|| round(look.seen(1.0)).group_opacity(0.0, 1.0));
+    let knob = if is_windows && look.smooth {
+        let [rest, over, held] = SWITCH_KNOB;
+        let aside = if on { 0.5 } else { -0.5 };
+        let place = round(0.0).fill(Color::TRANSPARENT);
+        let inner = rune::el().size(side, side).radius(look.corner(side * 0.5));
+        place.child(look.swells(
+            inner.fill(knob),
+            over / rest,
+            [held / over, 1.0],
+            aside,
+            FADES,
+        ))
+    } else if is_windows {
         round(0.0)
     } else {
         round(0.0).shadow(1.0, 2.0, c.shadow.alpha(0.25))
@@ -138,7 +158,7 @@ pub fn switch<S: 'static>(
         .checked(on);
     let whole = if is_windows {
         // The track answers in place of what is around it.
-        look.takes_keys(whole).hover_group()
+        look.takes_keys(whole).hover_group().press_group()
     } else {
         look.answers(whole, None)
     };

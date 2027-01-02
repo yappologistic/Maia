@@ -4,11 +4,29 @@ use rune::{El, FocusGroupAxis, Icon, ScrollSpec};
 
 use crate::look::Look;
 use crate::mac;
+use crate::motion::Went;
 use crate::show::line;
 use crate::style;
 
 /// How wide a rail is with names and with signs only.
 pub const RAIL: [f32; 2] = [168.0, 48.0];
+
+/// What is between two parts.
+const GAP: f32 = 2.0;
+
+/// How high a part is, but for macOS.
+fn high(look: &Look) -> f32 {
+    if look.is_windows() {
+        look.seen(36.0)
+    } else {
+        30.0
+    }
+}
+
+/// How far below the first part of a rail the one at the place `at` is.
+pub fn in_rail(look: &Look, at: usize) -> f32 {
+    at as f32 * (high(look) + GAP)
+}
 
 /// One part in a rail.
 pub struct Part {
@@ -27,8 +45,8 @@ pub struct Part {
 }
 
 impl Part {
-    /// The element; `wide` with its name.
-    pub fn el(self, look: &Look, wide: bool) -> El {
+    /// The element; `wide` with its name. `went` knows which part is chosen and which was.
+    pub fn el(self, look: &Look, went: &Went, wide: bool) -> El {
         let c = &look.colors;
         if look.is_mac() {
             return self.mac_el(look, wide);
@@ -40,14 +58,12 @@ impl Part {
             (false, false) => c.quiet,
         };
         let sign = rune::icon(self.icon, 15.0).color(if self.on { c.accent_text } else { ink });
+        let high = high(look);
+        let mark = look.bar_at(went, &self.key, high);
         let row = rune::row()
             .key(self.key)
             .w_full()
-            .h(if look.is_windows() {
-                look.seen(36.0)
-            } else {
-                30.0
-            })
+            .h(high)
             .px(if look.is_windows() { 10.0 } else { 8.0 })
             .gap(9.0)
             .items_center()
@@ -55,8 +71,6 @@ impl Part {
             .a11y_selected(self.on)
             .focus_selected(self.on)
             .radius(look.corner(style::CONTROL));
-        let mark = look.accent_bar().filter(|_| self.on);
-        let mark = mark.map(|mark| look.follows(mark, "rail"));
         let row = look
             .answers(row, self.on.then_some(look.chosen()))
             .children(mark)
@@ -114,7 +128,7 @@ pub fn rail(look: &Look, key: &str, label: &str, wide: f32, parts: Vec<El>) -> E
         .w(wide)
         .h_full()
         .padding(if look.is_mac() { mac::AROUND } else { 8.0 })
-        .gap(if look.is_mac() { 0.0 } else { 2.0 })
+        .gap(if look.is_mac() { 0.0 } else { GAP })
         .role("tablist")
         .label(label)
         .focus_group()

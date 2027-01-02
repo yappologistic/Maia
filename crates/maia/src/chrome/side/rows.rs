@@ -42,7 +42,7 @@ fn sign_size(look: &Look) -> f32 {
 }
 
 /// How high a row with one line is, and what is between two.
-fn step(look: &Look) -> [f32; 2] {
+pub(super) fn step(look: &Look) -> [f32; 2] {
     if look.is_mac() {
         [(MAC_ROW * look.room).round(), 0.0]
     } else {
@@ -136,8 +136,7 @@ fn dressed(app: &App, spot: &Spot<'_>, dress: Dress, here: bool) -> El {
         inks.name = c.quiet;
     }
     let words = named(look, spot, inks, here, dress.end).children(dress.second);
-    let mark = look.accent_bar().filter(|_| here);
-    let mark = mark.map(|mark| look.follows(mark, "side"));
+    let mark = look.bar_at(&app.sidebar.went, &spot.key, high);
     let mut row = rune::row()
         .key(spot.key.clone())
         .h(high)

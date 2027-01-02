@@ -94,7 +94,7 @@ pub fn popup(app: &App, cx: &Cx<App>, (wide, high): (f32, f32)) -> Option<El> {
             let whole = rune::col()
                 .h(height(popup, &app.look))
                 .max_h(high - EDGE * 2.0)
-                .child(menu.shrink().min_h(0.0));
+                .child(menu.mount_whole().shrink().min_h(0.0));
             match hook {
                 Hook::Under(key) => {
                     whole.anchored_fit(key.clone(), Side::Bottom, Align::Start, 2.0)

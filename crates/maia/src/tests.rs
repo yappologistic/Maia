@@ -17,6 +17,7 @@ use rune::{Env, Key, KeyEvent, Mods, PointerButton, Runtime};
 use crate::app::App;
 use crate::engines::Surroundings;
 
+mod as_windows;
 mod asks;
 mod astray;
 mod bars;
